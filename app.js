@@ -42,7 +42,7 @@ const ENUMS = {
     ['SINGLE', 'SINGLE (ヒットスキャン / 即時命中)'],
     ['PROJECTILE_EFFECT', 'PROJECTILE_EFFECT (飛翔体)'],
     ['PROJECTILE_EXPLOSIVE', 'PROJECTILE_EXPLOSIVE (爆発飛翔体)'],
-    ['SPECIAL', 'SPECIAL (周囲範囲攻撃のみ)'],
+    ['SPECIAL', 'SPECIAL (周囲攻撃のみ)'],
     ['PIERCING_SINGLE', 'PIERCING_SINGLE (互換: ヒットスキャン)'],
     ['SHOTGUN', 'SHOTGUN (互換: 散弾)'],
     ['BURST', 'BURST (互換: バースト)'],
@@ -1206,6 +1206,9 @@ function renderWeaponForm(w, i) {
       ${numberInput(`${pfx}.onHitPotionEffects.${ei}.durationTicks`, '持続時間', { min: 1, hint: ticks(ef.durationTicks) })}
       ${numberInput(`${pfx}.onHitPotionEffects.${ei}.amplifier`, 'レベル (0=Lv1)', { min: 0 })}
     </div>
+    <div style="margin-top:8px">
+      ${checkInput(`${pfx}.onHitPotionEffects.${ei}.criticalOnly`, '発動条件', { text: 'クリティカルヒット（HS）時のみ適用', tip: 'ONにするとヘッドショット（クリティカルヒット）時のみ付与します。OFFなら通常命中時にも付与されます。' })}
+    </div>
   </div>`).join('');
 
   const isProj = mode === 'PROJECTILE_EXPLOSIVE' || mode === 'PROJECTILE_EFFECT';
@@ -1224,84 +1227,84 @@ function renderWeaponForm(w, i) {
   const moduleCards = [];
   if (isProj) {
     moduleCards.push(`<div class="subcard">
-      <div class="subcard-head"><strong>飛翔体パラメータ</strong></div>
+      <div class="subcard-head"><strong>飛翔体パラメータ ${helpTip('雪玉などの飛翔体を飛ばす際の外見や速度を設定します。')}</strong></div>
       <div class="field-grid two">
-        ${textInput(`${pfx}.projectileVisualMaterial`, '飛翔体見た目素材', { mono: true, datalist: 'dl-materials', tip: 'ロケット弾などの飛翔体アイテム素材。' })}
-        ${numberInput(`${pfx}.projectileSpeed`, '弾速', { min: 0.1, step: 0.1 })}
+        ${textInput(`${pfx}.projectileVisualMaterial`, '飛翔体見た目素材', { mono: true, datalist: 'dl-materials', tip: 'ロケット弾などの飛翔体アイテム素材。空欄で標準の雪玉になります。' })}
+        ${numberInput(`${pfx}.projectileSpeed`, '弾速', { min: 0.1, step: 0.1, tip: '1tickあたりの飛翔速度の倍率（1.5前後が標準）。' })}
       </div>
     </div>`);
   }
   if (activeModules.shotgun) {
     moduleCards.push(`<div class="subcard">
-      <div class="subcard-head"><strong>散弾（マルチペレット）</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="shotgun" data-enable="false">×</button></div>
+      <div class="subcard-head"><strong>散弾（マルチペレット） ${helpTip('1回の射撃で複数の弾をランダムに拡散させて同時発射します。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="shotgun" data-enable="false">×</button></div>
       <div class="field-grid two">
-        ${numberInput(`${pfx}.pelletCount`, 'ペレット数', { min: 1, tip: '1射撃の散弾数。' })}
-        ${numberInput(`${pfx}.spreadDegrees`, '拡散角度', { min: 0, step: 0.5, tip: '散弾の広がり角度（度）。' })}
+        ${numberInput(`${pfx}.pelletCount`, 'ペレット数', { min: 1, tip: '1射撃で発射する弾数。' })}
+        ${numberInput(`${pfx}.spreadDegrees`, '拡散角度', { min: 0, step: 0.5, tip: '弾が広がる最大角度（度）。' })}
       </div>
     </div>`);
   }
   if (activeModules.burst) {
     moduleCards.push(`<div class="subcard">
-      <div class="subcard-head"><strong>バースト連射</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="burst" data-enable="false">×</button></div>
+      <div class="subcard-head"><strong>バースト連射 ${helpTip('1回のクリックで指定回数だけ一定間隔で自動連射します（弾薬も都度消費）。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="burst" data-enable="false">×</button></div>
       <div class="field-grid two">
-        ${numberInput(`${pfx}.burstCount`, 'バースト数', { min: 1, tip: '1クリックで連射する弾数。' })}
-        ${numberInput(`${pfx}.burstIntervalTicks`, 'バースト間隔', { min: 1, hint: ticks(w.burstIntervalTicks), tip: '連射中の各発の間隔tick。' })}
+        ${numberInput(`${pfx}.burstCount`, 'バースト数', { min: 1, tip: '1クリックで連射する回数。' })}
+        ${numberInput(`${pfx}.burstIntervalTicks`, 'バースト間隔', { min: 1, hint: ticks(w.burstIntervalTicks), tip: '連射中の各発の間隔tick（20tick=1秒）。' })}
       </div>
     </div>`);
   }
   if (activeModules.chain) {
     moduleCards.push(`<div class="subcard">
-      <div class="subcard-head"><strong>連鎖電撃</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="chain" data-enable="false">×</button></div>
+      <div class="subcard-head"><strong>連鎖電撃 ${helpTip('命中した敵から周囲の別の敵へ電撃のように追加ヒットが連鎖します。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="chain" data-enable="false">×</button></div>
       <div class="field-grid three">
         ${numberInput(`${pfx}.chainTargets`, '連鎖数', { min: 0, tip: '初弾後に連鎖する最大敵数。' })}
         ${numberInput(`${pfx}.chainRadius`, '連鎖半径', { min: 0, step: 0.5, tip: '次の敵を探す距離（ブロック）。' })}
-        ${numberInput(`${pfx}.chainDamageMultiplier`, '連鎖ダメージ倍率', { min: 0, step: 0.1, tip: 'chainDamage=-1の時に使われる倍率。' })}
-        ${numberInput(`${pfx}.chainDamage`, '連鎖固定ダメージ (-1で倍率使用)', { min: -1, step: 0.5 })}
-        ${numberInput(`${pfx}.chainKnockback`, '連鎖ノックバック (-1で通常)', { min: -1, step: 0.1 })}
-        ${checkInput(`${pfx}.chainGold`, '連鎖Gold', { text: '連鎖ヒットでもGold付与' })}
+        ${numberInput(`${pfx}.chainDamageMultiplier`, '連鎖ダメージ倍率', { min: 0, step: 0.1, tip: '連鎖固定ダメージが -1 のときに基礎ダメージへ掛ける倍率。' })}
+        ${numberInput(`${pfx}.chainDamage`, '連鎖固定ダメージ (-1で倍率使用)', { min: -1, step: 0.5, tip: '0以上で固定ダメージを指定、-1なら上の倍率を使用。' })}
+        ${numberInput(`${pfx}.chainKnockback`, '連鎖ノックバック (-1で通常)', { min: -1, step: 0.1, tip: '連鎖ヒット時のノックバック。-1で武器の通常ノックバックを使用。' })}
+        ${checkInput(`${pfx}.chainGold`, '連鎖Gold', { text: '連鎖ヒットでもGold付与', tip: 'ONにすると連鎖で当たった敵からも命中Goldを獲得します。' })}
       </div>
     </div>`);
   }
   if (activeModules.explosion) {
     moduleCards.push(`<div class="subcard">
-      <div class="subcard-head"><strong>着弾爆発</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="explosion" data-enable="false">×</button></div>
+      <div class="subcard-head"><strong>着弾爆発 ${helpTip('弾や飛翔体が当たった地点（または最大射程）で爆発を起こし、周囲の敵に範囲ダメージを与えます。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="explosion" data-enable="false">×</button></div>
       <div class="field-grid two">
-        ${numberInput(`${pfx}.explosionRadius`, '爆発半径', { min: 0, step: 0.5 })}
-        ${numberInput(`${pfx}.explosionDamage`, '爆発ダメージ (0で基礎ダメ)', { min: 0, step: 0.5 })}
+        ${numberInput(`${pfx}.explosionRadius`, '爆発半径', { min: 0, step: 0.5, tip: '爆発ダメージが届く半径（ブロック）。' })}
+        ${numberInput(`${pfx}.explosionDamage`, '爆発ダメージ (0で基礎ダメ)', { min: 0, step: 0.5, tip: '0を指定すると武器の基礎ダメージが使われます。' })}
       </div>
     </div>`);
   }
   if (activeModules.special) {
     moduleCards.push(`<div class="subcard">
-      <div class="subcard-head"><strong>周囲範囲攻撃（衝撃波）</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="special" data-enable="false">×</button></div>
+      <div class="subcard-head"><strong>周囲攻撃（衝撃波） ${helpTip('発射時に自分の周囲にいる敵へダメージと強いノックバックを与えます。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="special" data-enable="false">×</button></div>
       <div class="field-grid two">
-        ${numberInput(`${pfx}.specialRadius`, '特殊範囲半径', { min: 0, step: 0.5 })}
-        ${numberInput(`${pfx}.specialMaxTargets`, '特殊最大対象数', { min: 0 })}
-        ${numberInput(`${pfx}.specialCooldownTicks`, '特殊クールダウン', { min: 0, hint: ticks(w.specialCooldownTicks) })}
-        ${numberInput(`${pfx}.specialKnockback`, '特殊ノックバック', { min: 0, step: 0.1 })}
+        ${numberInput(`${pfx}.specialRadius`, '攻撃半径', { min: 0, step: 0.5, tip: '自分の周囲で攻撃が届く半径（ブロック）。' })}
+        ${numberInput(`${pfx}.specialMaxTargets`, '最大対象数', { min: 0, tip: '1回の発動で巻き込める最大モブ数（近い順）。' })}
+        ${numberInput(`${pfx}.specialCooldownTicks`, 'ノックバッククールダウン', { min: 0, hint: ticks(w.specialCooldownTicks), tip: '強い吹き飛ばしノックバックが再発動するまでの待機tick。' })}
+        ${numberInput(`${pfx}.specialKnockback`, '衝撃ノックバック', { min: 0, step: 0.1, tip: 'クールダウン完了時に敵を吹き飛ばす強さ。' })}
       </div>
     </div>`);
   }
   if (activeModules.fire) {
     moduleCards.push(`<div class="subcard">
-      <div class="subcard-head"><strong>炎上付与</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="fire" data-enable="false">×</button></div>
+      <div class="subcard-head"><strong>炎上付与 ${helpTip('命中した敵を炎上させ、継続ダメージを与えます。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="fire" data-enable="false">×</button></div>
       <div class="field-grid two">
-        ${numberInput(`${pfx}.fireTicks`, '炎上時間', { min: 0, hint: ticks(w.fireTicks), tip: '命中した敵を燃やすtick。' })}
+        ${numberInput(`${pfx}.fireTicks`, '炎上時間', { min: 0, hint: ticks(w.fireTicks), tip: '命中した敵が燃え続ける時間（20tick=1秒）。' })}
       </div>
     </div>`);
   }
   if (activeModules.typeEffective) {
     moduleCards.push(`<div class="subcard">
-      <div class="subcard-head"><strong>特効倍率</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="typeEffective" data-enable="false">×</button></div>
+      <div class="subcard-head"><strong>特効倍率 ${helpTip('指定したモブIDに対して与えるダメージを倍率で増減させます。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="typeEffective" data-enable="false">×</button></div>
       <div class="field-grid two">
         ${arrayInput(`${pfx}.targetMobIds`, '特効対象モブID', { mono: true, tip: '倍率を適用するモブID（カンマ区切り）。' })}
-        ${numberInput(`${pfx}.targetMultiplier`, '特効ダメージ倍率', { min: 0, step: 0.1 })}
+        ${numberInput(`${pfx}.targetMultiplier`, '特効ダメージ倍率', { min: 0, step: 0.1, tip: '対象モブに命中したときのダメージ倍率（例: 1.5で1.5倍）。' })}
       </div>
     </div>`);
   }
   if (activeModules.recoil) {
     moduleCards.push(`<div class="subcard">
-      <div class="subcard-head"><strong>リコイル（視点跳ね）</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="recoil" data-enable="false">×</button></div>
+      <div class="subcard-head"><strong>リコイル（視点跳ね） ${helpTip('発射ごとにプレイヤーの視点を跳ね上げます。ランダム幅を指定すると散弾のようにブレます。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="recoil" data-enable="false">×</button></div>
       <div class="field-grid two">
         ${numberInput(`${pfx}.recoilYaw`, 'Yaw基準 (度)', { step: 0.5, tip: '発射ごとの左右角度変化（正で右、負で左）。' })}
         ${numberInput(`${pfx}.recoilYawSpread`, 'Yawランダム幅 (度)', { min: 0, step: 0.5, tip: '散弾と同じく ±(幅/2) の範囲で左右にランダムブレを加えます。' })}
@@ -1312,7 +1315,7 @@ function renderWeaponForm(w, i) {
   }
   if (activeModules.recoilPush) {
     moduleCards.push(`<div class="subcard">
-      <div class="subcard-head"><strong>反動吹き飛び（視点基準）</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="recoilPush" data-enable="false">×</button></div>
+      <div class="subcard-head"><strong>反動吹き飛び（視点基準） ${helpTip('発射した瞬間にプレイヤー自身を視点基準の向きへ加速させます（後方ノックバックやロケットジャンプ等）。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="recoilPush" data-enable="false">×</button></div>
       <div class="field-grid three">
         ${numberInput(`${pfx}.recoilPushForward`, '前後 (負で後方)', { step: 0.1, tip: '視点の正面方向への加速度（負で後ろへノックバック、正で前へ突進）。' })}
         ${numberInput(`${pfx}.recoilPushRight`, '左右 (正で右)', { step: 0.1, tip: '視点の右方向への加速度（正で右、負で左）。' })}
@@ -1322,17 +1325,17 @@ function renderWeaponForm(w, i) {
   }
 
   const addModuleButtons = [
-    ['shotgun', '散弾'],
-    ['burst', 'バースト'],
-    ['chain', '連鎖'],
-    ['explosion', '爆発'],
-    ['special', '周囲範囲'],
-    ['fire', '炎上'],
-    ['typeEffective', '特効'],
-    ['recoil', 'リコイル'],
-    ['recoilPush', '反動吹き飛び']
+    ['shotgun', '散弾', '1回の射撃で複数ペレットを拡散発射します'],
+    ['burst', 'バースト', '1クリックで複数回自動連射します'],
+    ['chain', '連鎖', '命中した敵から周囲の敵へ電撃を連鎖させます'],
+    ['explosion', '爆発', '着弾地点で範囲爆発ダメージを与えます'],
+    ['special', '周囲攻撃', '発射時に周囲の敵へ衝撃波ダメージとノックバックを与えます'],
+    ['fire', '炎上', '命中した敵を炎上させます'],
+    ['typeEffective', '特効', '特定のモブIDへのダメージ倍率を設定します'],
+    ['recoil', 'リコイル', '発射ごとにプレイヤーの視点を跳ねさせます'],
+    ['recoilPush', '反動吹き飛び', '発射時に視点基準の方向へ自分を吹き飛ばします']
   ].filter(([k]) => !activeModules[k])
-   .map(([k, label]) => btn('toggle-weapon-module', `＋ ${label}`, 'secondary small', `data-path="${pfx}" data-module="${k}" data-enable="true"`))
+   .map(([k, label, titleText]) => btn('toggle-weapon-module', `＋ ${label}`, 'secondary small', `data-path="${pfx}" data-module="${k}" data-enable="true" title="${esc(titleText)}"`))
    .join('');
 
   return `
@@ -2361,7 +2364,7 @@ function makeDefaultObject(kind) {
     luckyChests: () => ({ chestId: nextId('chest', spatialArr('luckyChests').map(x => x.chestId)), globalTemplateId: '', displayName: 'Lucky Chest', areaId: area0, location: defaultLocation(world), price: 1000, enabled: true, requiresPower: false, rollTicks: 80, claimTicks: 100, moveEnabled: true, moveAfterUses: 0, slotFullPolicy: 'REPLACE_HELD', weaponPool: [{ weaponId: weapon0, weight: 1 }], hologram: defaultHologram() }),
     leaderboardHolograms: () => ({ hologramId: nextId('lb', spatialArr('leaderboardHolograms').map(x => x.hologramId)), location: defaultLocation(world), metric: 'wins', difficultyId: '', period: 'lifetime', clickAction: 'period', enabled: true, hologram: defaultHologram(3.25) }),
     scriptedInteractions: () => ({ interactionId: nextId('script', spatialArr('scriptedInteractions').map(x => x.interactionId)), areaId: area0, location: defaultLocation(world), interactionRange: 2.0, enabled: true, oneTimeScope: 'ARENA', randomGroup: '', actions: [], wrongActions: [] }),
-    weaponPotion: () => ({ type: 'SLOWNESS', durationTicks: 100, amplifier: 0 }),
+    weaponPotion: () => ({ type: 'SLOWNESS', durationTicks: 100, amplifier: 0, criticalOnly: false }),
     teamOption: () => ({ optionId: 'opt', displayName: 'New Option', type: 'AMMO_SUPPLY', material: 'NETHER_STAR', slot: 13, price: 1000, priceIncreasePerUse: 0, delayTicks: 0, cooldownTicks: 0, range: 0, damage: 0, lore: [] }),
     chestWeapon: () => ({ weaponId: weapon0, weight: 1 }),
     scriptedAction: () => ({ type: 'MESSAGE', delayTicks: 0, message: '', amount: 0, minAmount: 0, maxAmount: 0, effect: 'SPEED', durationTicks: 100, amplifier: 0, destination: defaultLocation(world), sound: 'ENTITY_EXPERIENCE_ORB_PICKUP', title: '', subtitle: '' }),
