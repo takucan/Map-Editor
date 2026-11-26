@@ -612,7 +612,7 @@ function renderNav() {
     ? 'Ready.'
     : isDirty()
       ? '未保存の変更あり'
-      : '同期済み';
+      : '変更なし';
   save.innerHTML = `<span class="status-dot"></span>${statusText}`;
 
   if (p) {
