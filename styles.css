@@ -105,6 +105,16 @@ code {
 h1 { margin: 0; font-size: 13px; font-weight: 700; line-height: 1.2; color: var(--text); }
 h1 span { color: var(--subtle); font-weight: 500; margin-left: 4px; font-size: 11px; }
 .top-actions { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; justify-content: flex-end; }
+.server-sync-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 3px;
+  margin-left: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--chrome-alt);
+}
 .save-state {
   display: inline-flex;
   align-items: center;
@@ -532,6 +542,73 @@ h1 span { color: var(--subtle); font-weight: 500; margin-left: 4px; font-size: 1
   height: 30px;
   justify-content: flex-start;
   padding: 0 11px;
+}
+.welcome-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.welcome-local-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  justify-content: center;
+  margin-top: 6px;
+}
+.welcome-aux-link {
+  margin-top: 4px;
+  font-size: 11px;
+}
+.draft-banner {
+  margin-bottom: 12px;
+  justify-content: space-between;
+}
+.draft-banner-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.modal.compact {
+  width: min(400px, 100%);
+}
+.file-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.file-menu-sep {
+  height: 1px;
+  background: var(--border-soft);
+  margin: 4px 0;
+}
+.file-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: var(--panel-alt);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color .12s ease, border-color .12s ease;
+}
+.file-menu-item:hover {
+  background: var(--chrome-bar);
+  border-color: var(--border);
+}
+.file-menu-meta {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.file-menu-meta.warn {
+  color: #f87171;
 }
 .drop-zone, .dropzone {
   border: 1px dashed var(--border);

@@ -39,16 +39,16 @@ const state = {
 // ---------------------------------------------------------------------------
 const ENUMS = {
   fireMode: [
-    ['SINGLE', 'SINGLE (単発ヒットスキャン)'],
-    ['PIERCING_SINGLE', 'PIERCING_SINGLE (貫通)'],
-    ['SHOTGUN', 'SHOTGUN (散弾)'],
-    ['BURST', 'BURST (バースト連射)'],
-    ['CHAIN', 'CHAIN (連鎖電撃)'],
-    ['FIRE', 'FIRE (炎上付与)'],
-    ['TYPE_EFFECTIVE', 'TYPE_EFFECTIVE (特効倍率)'],
-    ['PROJECTILE_EXPLOSIVE', 'PROJECTILE_EXPLOSIVE (爆発弾)'],
-    ['PROJECTILE_EFFECT', 'PROJECTILE_EFFECT (効果付与弾)'],
-    ['SPECIAL', 'SPECIAL (特殊範囲ノックバック)']
+    ['SINGLE', 'SINGLE (ヒットスキャン / 即時命中)'],
+    ['PROJECTILE_EFFECT', 'PROJECTILE_EFFECT (飛翔体)'],
+    ['PROJECTILE_EXPLOSIVE', 'PROJECTILE_EXPLOSIVE (爆発飛翔体)'],
+    ['SPECIAL', 'SPECIAL (周囲範囲攻撃のみ)'],
+    ['PIERCING_SINGLE', 'PIERCING_SINGLE (互換: ヒットスキャン)'],
+    ['SHOTGUN', 'SHOTGUN (互換: 散弾)'],
+    ['BURST', 'BURST (互換: バースト)'],
+    ['CHAIN', 'CHAIN (互換: 連鎖)'],
+    ['FIRE', 'FIRE (互換: 炎上)'],
+    ['TYPE_EFFECTIVE', 'TYPE_EFFECTIVE (互換: 特効)']
   ],
   projectileType: ['DEFAULT', 'NONE', 'SHOTGUN_SMOKE', 'DOUBLE_BARREL_LAVA', 'RAINBOW_DUST', 'ZAPPER_MAGIC'],
   mobTargetRule: ['NEAREST_ALIVE', 'RANDOM_ALIVE', 'LOWEST_HEALTH', 'NONE'],
@@ -156,6 +156,7 @@ function defaultWeapon(weaponId = 'pistol') {
     chainTargets: 0, chainRadius: 0, chainDamageMultiplier: 1, chainDamage: -1, chainKnockback: -1, chainGold: false,
     fireTicks: 0, targetMobIds: [], targetMultiplier: 1, explosionRadius: 0, explosionDamage: 0,
     specialRadius: 0, specialMaxTargets: 0, specialCooldownTicks: 100, specialKnockback: 2,
+    recoilYaw: 0, recoilPitch: 0, recoilYawSpread: 0, recoilPitchSpread: 0, recoilPushForward: 0, recoilPushRight: 0, recoilPushUp: 0,
     projectileVisualMaterial: '', projectileSpeed: 1.5, onHitPotionEffects: [], projectile: { type: 'DEFAULT' }
   };
 }
@@ -183,9 +184,9 @@ function createEmptyProject(mapId = 'new_map', displayName = '新しいマップ
     contentRevision: 0,
     spatialRevision: 0,
     content: {
-      schemaVersion: 2, maxRounds: 1, barricadeTickIntervalTicks: 20, windowBreakPower: 1,
-      windowEscapeTicks: 80, interruptRepairWhenMobNearBarricade: true, repairIntervalTicks: 20,
-      repairGold: 10, barricadeMaterial: 'OAK_SLAB', mobSpawnRange: 50, requiredPlayers: 1, maxPlayers: 4,
+      schemaVersion: 2, maxRounds: 1, barricadeTickIntervalTicks: 20, windowBreakPower: 100,
+      windowEscapeTicks: 300, interruptRepairWhenMobNearBarricade: true, repairIntervalTicks: 20,
+      repairGold: 10, barricadeMaterial: 'OAK_SLAB', mobSpawnRange: 50, requiredPlayers: 1, maxPlayers: 4, lobbyCountdownSeconds: 90,
       defaultDifficulty: 'normal', difficultyProfiles: [], mobAttackDamageMode: 'CONFIGURED_ONLY',
       initialAreas: ['spawn'], initialGunSlots: [2, 3], initialWeaponId: 'pistol',
       initialWeaponIds: [], initialArmorTier: 0, initialArmorPieces: null, initialPerkIds: [], initialSkillId: '',
@@ -638,27 +639,40 @@ function renderNav() {
 }
 
 function renderWelcome() {
-  let hasDraft = false;
-  try { hasDraft = !!localStorage.getItem(DRAFT_STORAGE_KEY); } catch (_) {}
-  return pageHeader('', 'プロジェクトを開く', 'マップJSONまたは外部共有コードを読み込んで編集を開始します。') + `
+  let draftInfo = null;
+  try {
+    const saved = JSON.parse(localStorage.getItem(DRAFT_STORAGE_KEY) || 'null');
+    if (saved?.project) draftInfo = saved.filename || saved.project.mapId || '前回の編集';
+  } catch (_) {}
+  const draftBanner = draftInfo ? `
+    <div class="status-banner draft-banner">
+      <div class="draft-banner-main">
+        <div class="status-symbol">↺</div>
+        <div><strong>前回の自動バックアップがあります（${esc(draftInfo)}）</strong><p>ブラウザに自動保存された前回の作業状態から再開できます。</p></div>
+      </div>
+      ${btn('restore-draft', '復元する', 'secondary small')}
+    </div>` : '';
+
+  return pageHeader('', 'プロジェクトを開く', 'サーバーの参照コード、またはローカルのマップJSONから編集を開始します。') + draftBanner + `
     <div class="welcome">
       <section class="card start-card">
-        <div class="card-header"><div><h3>読み込み / 新規作成</h3><p>形式: oyasai-zombies.map-project v1</p></div></div>
+        <div class="card-header"><div><h3>サーバーから読み込む</h3><p>ゲーム内の「ウェブエディタに移る」で発行された参照コードや共有URLを読み込みます</p></div></div>
         <div class="card-body">
-          <div class="start-actions-grid">
-            ${btn('open-map', '＋ マップJSONを開く', 'primary')}
-            ${btn('open-transfer', '↕ 共有コードから読み込む', 'secondary')}
-            ${btn('new-map', '＋ 新規マップ作成', 'secondary')}
-            ${btn('open-shared', '＋ weapons / globals読込', 'secondary')}
-            ${hasDraft ? btn('restore-draft', '前回の自動下書きを復元', 'secondary') : ''}
+          <div class="welcome-stack">
+            ${btn('paste-open', '↓ 参照コードで読み込む', 'primary')}
+            <p class="muted-note">編集後は右上の「↑ サーバーへ送信」で参照コードを発行し、ゲーム内で取り込めます。編集中の変更は自動でブラウザにバックアップされます。</p>
           </div>
         </div>
       </section>
       <div class="drop-zone" id="dropZone">
-        <div class="drop-icon">↑</div>
-        <strong>maps/*.json / エクスポートJSONをドロップ</strong>
-        <span>ローカル処理・変更時は自動下書き保存</span>
-        <button class="text-button" data-action="open-map">ファイルを選択</button>
+        <div class="drop-icon">📁</div>
+        <strong>ローカルファイルで作業する</strong>
+        <span>maps/*.json をドロップして開くこともできます</span>
+        <div class="welcome-local-actions">
+          ${btn('open-map', 'マップJSONを開く', 'secondary small')}
+          ${btn('new-map', '＋ 新規マップ作成', 'secondary small')}
+        </div>
+        <button class="text-button welcome-aux-link" data-action="open-shared">共有定義 (weapons / globals) を追加読込</button>
       </div>
     </div>`;
 }
@@ -670,7 +684,7 @@ function renderOverview() {
   const p = state.project;
   const issue = state.lastIssues;
   const banner = issue.errors.length === 0
-    ? `<div class="status-banner ok"><div class="status-symbol">✓</div><div><strong>検証エラー 0 件（プレイ可能）</strong><p>右上の「書き出し」または検証レビューから完成版JSONをダウンロードし、maps/ に配置してください。</p></div></div>`
+    ? `<div class="status-banner ok"><div class="status-symbol">✓</div><div><strong>検証エラー 0 件（プレイ可能）</strong><p>右上の「↑ サーバーへ送信」で参照コードを発行するか、「📁 ファイル → 完成版JSONを書き出す」で保存してください。</p></div></div>`
     : `<div class="status-banner error"><div class="status-symbol">!</div><div><strong>${issue.errors.length} 件のエラーがあります</strong><p>「検証・保存前レビュー」タブから該当項目へジャンプして修正できます。</p></div></div>`;
 
   const areas = spatialArr('areas');
@@ -757,8 +771,7 @@ function renderOverview() {
     esc(p.displayName || p.mapId || 'マップ概要'),
     'マップの基本情報・初期装備・難易度・進行設定を管理します。',
     btn('toggle-detail', state.detailMode ? '通常表示' : '詳細キー表示', 'secondary small') +
-    btn('show-json', '{} JSONプレビュー', 'secondary small') +
-    btn('download', '✓ 完成版JSON書き出し', 'primary')
+    btn('show-json', '{} JSONプレビュー', 'secondary small')
   ) + banner + `
   <div class="stat-grid" style="margin-bottom:16px">
     <div class="stat-card cyan"><span class="stat-label">ラウンド</span><strong class="stat-value">${contentArr('rounds').length} / ${p.content.maxRounds}</strong><span class="stat-note">現在 / 最大ラウンド</span></div>
@@ -776,6 +789,7 @@ function renderOverview() {
         ${numberInput('content.maxRounds', '最大ラウンド数', { min: 1, tip: 'このラウンドをクリアすると勝利になります。1〜maxRoundsのラウンド定義が必要です。' })}
         ${numberInput('content.requiredPlayers', '必要人数', { min: 1, tip: '自動開始カウントダウンに必要な最小人数。' })}
         ${numberInput('content.maxPlayers', '最大定員', { min: 1, tip: 'アリーナに参加できる最大人数（通常4人）。' })}
+        ${numberInput('content.lobbyCountdownSeconds', 'ロビー待機時間 (秒)', { min: 1, tip: '必要人数に達してからゲームが自動開始するまでの待機秒数（初期値: 90秒）。' })}
         ${textInput('content.defaultDifficulty', '標準難易度ID', { mono: true, tip: '投票無し・同数時に適用される難易度ID（例: normal）。' })}
         ${selectInput('content.mobAttackDamageMode', 'モブ攻撃力計算', ENUMS.mobAttackDamageMode, { tip: 'モブの攻撃力に手持ち装備の攻撃属性を加算するか設定します。' })}
         ${selectInput('content.roundSetId', '共有ラウンドセット', roundSetChoices, { tip: 'globals/rounds.json のラウンドセットを使う場合に指定します（ローカルroundsが空の時に適用）。' })}
@@ -1194,13 +1208,140 @@ function renderWeaponForm(w, i) {
     </div>
   </div>`).join('');
 
+  const isProj = mode === 'PROJECTILE_EXPLOSIVE' || mode === 'PROJECTILE_EFFECT';
+  const activeModules = {
+    shotgun: (w.pelletCount || 1) > 1 || (w.spreadDegrees || 0) > 0 || mode === 'SHOTGUN',
+    burst: (w.burstCount || 1) > 1 || mode === 'BURST',
+    chain: (w.chainTargets || 0) > 0 || (w.chainRadius || 0) > 0 || mode === 'CHAIN',
+    explosion: (w.explosionRadius || 0) > 0 || mode === 'PROJECTILE_EXPLOSIVE',
+    special: (w.specialRadius || 0) > 0 || mode === 'SPECIAL',
+    fire: (w.fireTicks || 0) > 0 || mode === 'FIRE',
+    typeEffective: (w.targetMobIds || []).length > 0 || (w.targetMultiplier != null && w.targetMultiplier !== 1) || mode === 'TYPE_EFFECTIVE',
+    recoil: (w.recoilYaw || 0) !== 0 || (w.recoilPitch || 0) !== 0 || (w.recoilYawSpread || 0) > 0 || (w.recoilPitchSpread || 0) > 0,
+    recoilPush: (w.recoilPushForward || 0) !== 0 || (w.recoilPushRight || 0) !== 0 || (w.recoilPushUp || 0) !== 0
+  };
+
+  const moduleCards = [];
+  if (isProj) {
+    moduleCards.push(`<div class="subcard">
+      <div class="subcard-head"><strong>飛翔体パラメータ</strong></div>
+      <div class="field-grid two">
+        ${textInput(`${pfx}.projectileVisualMaterial`, '飛翔体見た目素材', { mono: true, datalist: 'dl-materials', tip: 'ロケット弾などの飛翔体アイテム素材。' })}
+        ${numberInput(`${pfx}.projectileSpeed`, '弾速', { min: 0.1, step: 0.1 })}
+      </div>
+    </div>`);
+  }
+  if (activeModules.shotgun) {
+    moduleCards.push(`<div class="subcard">
+      <div class="subcard-head"><strong>散弾（マルチペレット）</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="shotgun" data-enable="false">×</button></div>
+      <div class="field-grid two">
+        ${numberInput(`${pfx}.pelletCount`, 'ペレット数', { min: 1, tip: '1射撃の散弾数。' })}
+        ${numberInput(`${pfx}.spreadDegrees`, '拡散角度', { min: 0, step: 0.5, tip: '散弾の広がり角度（度）。' })}
+      </div>
+    </div>`);
+  }
+  if (activeModules.burst) {
+    moduleCards.push(`<div class="subcard">
+      <div class="subcard-head"><strong>バースト連射</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="burst" data-enable="false">×</button></div>
+      <div class="field-grid two">
+        ${numberInput(`${pfx}.burstCount`, 'バースト数', { min: 1, tip: '1クリックで連射する弾数。' })}
+        ${numberInput(`${pfx}.burstIntervalTicks`, 'バースト間隔', { min: 1, hint: ticks(w.burstIntervalTicks), tip: '連射中の各発の間隔tick。' })}
+      </div>
+    </div>`);
+  }
+  if (activeModules.chain) {
+    moduleCards.push(`<div class="subcard">
+      <div class="subcard-head"><strong>連鎖電撃</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="chain" data-enable="false">×</button></div>
+      <div class="field-grid three">
+        ${numberInput(`${pfx}.chainTargets`, '連鎖数', { min: 0, tip: '初弾後に連鎖する最大敵数。' })}
+        ${numberInput(`${pfx}.chainRadius`, '連鎖半径', { min: 0, step: 0.5, tip: '次の敵を探す距離（ブロック）。' })}
+        ${numberInput(`${pfx}.chainDamageMultiplier`, '連鎖ダメージ倍率', { min: 0, step: 0.1, tip: 'chainDamage=-1の時に使われる倍率。' })}
+        ${numberInput(`${pfx}.chainDamage`, '連鎖固定ダメージ (-1で倍率使用)', { min: -1, step: 0.5 })}
+        ${numberInput(`${pfx}.chainKnockback`, '連鎖ノックバック (-1で通常)', { min: -1, step: 0.1 })}
+        ${checkInput(`${pfx}.chainGold`, '連鎖Gold', { text: '連鎖ヒットでもGold付与' })}
+      </div>
+    </div>`);
+  }
+  if (activeModules.explosion) {
+    moduleCards.push(`<div class="subcard">
+      <div class="subcard-head"><strong>着弾爆発</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="explosion" data-enable="false">×</button></div>
+      <div class="field-grid two">
+        ${numberInput(`${pfx}.explosionRadius`, '爆発半径', { min: 0, step: 0.5 })}
+        ${numberInput(`${pfx}.explosionDamage`, '爆発ダメージ (0で基礎ダメ)', { min: 0, step: 0.5 })}
+      </div>
+    </div>`);
+  }
+  if (activeModules.special) {
+    moduleCards.push(`<div class="subcard">
+      <div class="subcard-head"><strong>周囲範囲攻撃（衝撃波）</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="special" data-enable="false">×</button></div>
+      <div class="field-grid two">
+        ${numberInput(`${pfx}.specialRadius`, '特殊範囲半径', { min: 0, step: 0.5 })}
+        ${numberInput(`${pfx}.specialMaxTargets`, '特殊最大対象数', { min: 0 })}
+        ${numberInput(`${pfx}.specialCooldownTicks`, '特殊クールダウン', { min: 0, hint: ticks(w.specialCooldownTicks) })}
+        ${numberInput(`${pfx}.specialKnockback`, '特殊ノックバック', { min: 0, step: 0.1 })}
+      </div>
+    </div>`);
+  }
+  if (activeModules.fire) {
+    moduleCards.push(`<div class="subcard">
+      <div class="subcard-head"><strong>炎上付与</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="fire" data-enable="false">×</button></div>
+      <div class="field-grid two">
+        ${numberInput(`${pfx}.fireTicks`, '炎上時間', { min: 0, hint: ticks(w.fireTicks), tip: '命中した敵を燃やすtick。' })}
+      </div>
+    </div>`);
+  }
+  if (activeModules.typeEffective) {
+    moduleCards.push(`<div class="subcard">
+      <div class="subcard-head"><strong>特効倍率</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="typeEffective" data-enable="false">×</button></div>
+      <div class="field-grid two">
+        ${arrayInput(`${pfx}.targetMobIds`, '特効対象モブID', { mono: true, tip: '倍率を適用するモブID（カンマ区切り）。' })}
+        ${numberInput(`${pfx}.targetMultiplier`, '特効ダメージ倍率', { min: 0, step: 0.1 })}
+      </div>
+    </div>`);
+  }
+  if (activeModules.recoil) {
+    moduleCards.push(`<div class="subcard">
+      <div class="subcard-head"><strong>リコイル（視点跳ね）</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="recoil" data-enable="false">×</button></div>
+      <div class="field-grid two">
+        ${numberInput(`${pfx}.recoilYaw`, 'Yaw基準 (度)', { step: 0.5, tip: '発射ごとの左右角度変化（正で右、負で左）。' })}
+        ${numberInput(`${pfx}.recoilYawSpread`, 'Yawランダム幅 (度)', { min: 0, step: 0.5, tip: '散弾と同じく ±(幅/2) の範囲で左右にランダムブレを加えます。' })}
+        ${numberInput(`${pfx}.recoilPitch`, 'Pitch基準 (度)', { step: 0.5, tip: '発射ごとの上下角度変化（正で上向き）。' })}
+        ${numberInput(`${pfx}.recoilPitchSpread`, 'Pitchランダム幅 (度)', { min: 0, step: 0.5, tip: '散弾と同じく ±(幅/2) の範囲で上下にランダムブレを加えます。' })}
+      </div>
+    </div>`);
+  }
+  if (activeModules.recoilPush) {
+    moduleCards.push(`<div class="subcard">
+      <div class="subcard-head"><strong>反動吹き飛び（視点基準）</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="recoilPush" data-enable="false">×</button></div>
+      <div class="field-grid three">
+        ${numberInput(`${pfx}.recoilPushForward`, '前後 (負で後方)', { step: 0.1, tip: '視点の正面方向への加速度（負で後ろへノックバック、正で前へ突進）。' })}
+        ${numberInput(`${pfx}.recoilPushRight`, '左右 (正で右)', { step: 0.1, tip: '視点の右方向への加速度（正で右、負で左）。' })}
+        ${numberInput(`${pfx}.recoilPushUp`, '上下 (正で上)', { step: 0.1, tip: '視点の上方向への加速度（正で上方向へ浮く）。' })}
+      </div>
+    </div>`);
+  }
+
+  const addModuleButtons = [
+    ['shotgun', '散弾'],
+    ['burst', 'バースト'],
+    ['chain', '連鎖'],
+    ['explosion', '爆発'],
+    ['special', '周囲範囲'],
+    ['fire', '炎上'],
+    ['typeEffective', '特効'],
+    ['recoil', 'リコイル'],
+    ['recoilPush', '反動吹き飛び']
+  ].filter(([k]) => !activeModules[k])
+   .map(([k, label]) => btn('toggle-weapon-module', `＋ ${label}`, 'secondary small', `data-path="${pfx}" data-module="${k}" data-enable="true"`))
+   .join('');
+
   return `
   <div class="section-title"><div><h2>基本性能</h2></div></div>
   <div class="field-grid three">
     ${textInput(`${pfx}.weaponId`, '武器ID', { mono: true, tip: 'ショップや初期武器で参照するID。' })}
     ${textInput(`${pfx}.displayName`, '表示名', { tip: 'アイテム名やショップ表示名（&色コード可）。' })}
     ${textInput(`${pfx}.material`, '素材', { mono: true, datalist: 'dl-materials', tip: '銃アイコンとなるBukkit Material名。' })}
-    ${selectInput(`${pfx}.fireMode`, '射撃方式', ENUMS.fireMode, { tip: '弾の飛び方・特殊挙動の種類。' })}
+    ${selectInput(`${pfx}.fireMode`, 'ベース発射形態', ENUMS.fireMode, { tip: '基本の発射形態。下の攻撃モジュールは方式に関係なく複数組み合わせられます。' })}
     ${numberInput(`${pfx}.damage`, '基礎ダメージ', { min: 0.1, step: 0.5, tip: '1発（ショットガンは1ペレット）あたりのダメージ。' })}
     ${numberInput(`${pfx}.magazineSize`, 'マガジン装弾数', { min: 1, tip: '1リロードで撃てる弾数。' })}
     ${numberInput(`${pfx}.reserveAmmo`, '予備弾薬数', { min: 0, tip: '所持できる予備弾薬の最大数。' })}
@@ -1220,30 +1361,9 @@ function renderWeaponForm(w, i) {
     ${checkInput(`${pfx}.headshotArmorPierce`, 'HS防具貫通', { text: 'HS時に防具無視', tip: 'ヘッドショット時に敵の防御を貫通します。' })}
   </div>
 
-  <div class="section-title"><div><h2>方式別詳細パラメータ (方式: ${esc(mode)})</h2><p>該当しない方式の項目はデフォルトのままで構いません</p></div></div>
-  <div class="field-grid three">
-    ${numberInput(`${pfx}.pelletCount`, 'ペレット数 (SHOTGUN)', { min: 1, tip: 'ショットガン1射撃の散弾数。' })}
-    ${numberInput(`${pfx}.spreadDegrees`, '拡散角度 (SHOTGUN)', { min: 0, step: 0.5, tip: '散弾の広がり角度（度）。' })}
-    ${numberInput(`${pfx}.burstCount`, 'バースト数 (BURST)', { min: 1, tip: '1クリックで連射する弾数。' })}
-    ${numberInput(`${pfx}.burstIntervalTicks`, 'バースト間隔 (BURST)', { min: 1, hint: ticks(w.burstIntervalTicks), tip: '連射中の各発の間隔tick。' })}
-    ${numberInput(`${pfx}.chainTargets`, '連鎖数 (CHAIN)', { min: 0, tip: '初弾後に連鎖する最大敵数。' })}
-    ${numberInput(`${pfx}.chainRadius`, '連鎖半径 (CHAIN)', { min: 0, step: 0.5, tip: '次の敵を探す距離（ブロック）。' })}
-    ${numberInput(`${pfx}.chainDamageMultiplier`, '連鎖ダメージ倍率', { min: 0, step: 0.1, tip: 'chainDamage=-1の時に使われる倍率。' })}
-    ${numberInput(`${pfx}.chainDamage`, '連鎖固定ダメージ (-1で倍率使用)', { min: -1, step: 0.5, tip: '固定値を指定したい場合に入力。' })}
-    ${numberInput(`${pfx}.chainKnockback`, '連鎖ノックバック (-1で通常)', { min: -1, step: 0.1 })}
-    ${checkInput(`${pfx}.chainGold`, '連鎖Gold', { text: '連鎖ヒットでもGold付与' })}
-    ${numberInput(`${pfx}.fireTicks`, '炎上時間 (FIRE)', { min: 0, hint: ticks(w.fireTicks), tip: '命中した敵を燃やすtick。' })}
-    ${arrayInput(`${pfx}.targetMobIds`, '特効対象モブID (TYPE_EFFECTIVE)', { mono: true, tip: '倍率を適用するモブID（カンマ区切り）。' })}
-    ${numberInput(`${pfx}.targetMultiplier`, '特効ダメージ倍率', { min: 0, step: 0.1 })}
-    ${numberInput(`${pfx}.explosionRadius`, '爆発半径 (PROJECTILE_EXPLOSIVE)', { min: 0, step: 0.5 })}
-    ${numberInput(`${pfx}.explosionDamage`, '爆発ダメージ (0で基礎ダメ)', { min: 0, step: 0.5 })}
-    ${textInput(`${pfx}.projectileVisualMaterial`, '飛翔体見た目素材', { mono: true, datalist: 'dl-materials', tip: 'ロケット弾などの飛翔体アイテム素材。' })}
-    ${numberInput(`${pfx}.projectileSpeed`, '弾速 (PROJECTILE)', { min: 0.1, step: 0.1 })}
-    ${numberInput(`${pfx}.specialRadius`, '特殊範囲半径 (SPECIAL)', { min: 0, step: 0.5 })}
-    ${numberInput(`${pfx}.specialMaxTargets`, '特殊最大対象数 (SPECIAL)', { min: 0 })}
-    ${numberInput(`${pfx}.specialCooldownTicks`, '特殊クールダウン (SPECIAL)', { min: 0, hint: ticks(w.specialCooldownTicks) })}
-    ${numberInput(`${pfx}.specialKnockback`, '特殊ノックバック (SPECIAL)', { min: 0, step: 0.1 })}
-  </div>
+  <div class="section-title"><div><h2>攻撃モジュール（複数同時組み合わせ可能）</h2><p>必要なモジュールだけ追加して自由に組み合わせられます</p></div></div>
+  ${moduleCards.length ? moduleCards.join('') : '<div class="muted-row">追加モジュールはありません（下のボタンから追加できます）。</div>'}
+  ${addModuleButtons ? `<div class="header-actions" style="margin-top:8px">${addModuleButtons}</div>` : ''}
 
   <div class="section-title"><div><h2>命中時ポーション効果 (${(w.onHitPotionEffects || []).length})</h2></div>${btn('add-nested-arr', '＋ 効果追加', 'secondary small', `data-path="${pfx}.onHitPotionEffects" data-kind="weaponPotion"`)}</div>
   ${potionRows || '<div class="muted-row">命中時ポーション効果はありません。</div>'}
@@ -2072,6 +2192,7 @@ function validate() {
   if (c.schemaVersion !== 2) err('content.schemaVersion は 2 が必要です。', 'overview');
   if ((c.maxRounds || 0) < 1) err('最大ラウンド数 (maxRounds) は1以上が必要です。', 'overview');
   if ((c.requiredPlayers || 0) < 1 || (c.maxPlayers || 0) < (c.requiredPlayers || 0)) err('必要人数と最大定員の値が不正です。', 'overview');
+  if ((c.lobbyCountdownSeconds ?? 90) < 1) err('ロビー待機時間は1秒以上が必要です。', 'overview');
 
   const checkUnique = (list, idKey, label, view) => {
     const ids = new Set();
@@ -2184,8 +2305,8 @@ function renderReview() {
   const errHtml = issue.errors.map(e => `<div class="issue error"><span class="issue-icon">!</span><p>${esc(e.msg)}</p><button data-action="go-view" data-view="${e.view}">修正へ移動 →</button></div>`).join('') || '<div class="issue"><span class="issue-icon">✓</span><p>エラーはありません！完成版として書き出せます。</p></div>';
   const warnHtml = issue.warnings.map(w => `<div class="issue warning"><span class="issue-icon">△</span><p>${esc(w.msg)}</p><button data-action="go-view" data-view="${w.view}">確認 →</button></div>`).join('') || '<div class="issue"><span class="issue-icon">✓</span><p>警告はありません。</p></div>';
 
-  return pageHeader('QUALITY GATE', '検証・保存前レビュー', 'Paperサーバーへ反映する前の整合性チェックと外部共有・書き出しを行います。',
-    btn('open-transfer', '↕ サーバーへ送る', 'secondary') + btn('download-draft', '↓ 下書き保存', 'secondary') + btn('download', '✓ 完成版JSON書き出し', 'primary')) + `
+  return pageHeader('QUALITY GATE', '検証・保存前レビュー', 'Paperサーバーへ反映する前の整合性チェックと送信・ファイル書き出しを行います。',
+    btn('download', '✓ 完成版JSON書き出し', 'secondary') + btn('paste-upload', '↑ サーバーへ送信', 'primary')) + `
   <div class="review-columns">
     ${card('検証結果', 'エラー 0 件で完成版を書き出せます', `
       <div class="issue-group"><h4><span>エラー</span><span class="chip ${issue.errors.length ? 'red' : 'green'}">${issue.errors.length}</span></h4><div class="issue-list">${errHtml}</div></div>
@@ -2198,11 +2319,11 @@ function renderReview() {
         <div class="diff-pill remove"><strong>${diff.removed}</strong><span>削除</span></div>
       </div>
         <div class="callout">
-        <strong>外部共有サービス経由でサーバーへ保存する（推奨）:</strong><br>
-        1. 「サーバーへ送る」で参照コードを発行<br>
+        <strong>参照コードでサーバーへ送信する（推奨）:</strong><br>
+        1. 「↑ サーバーへ送信」で参照コードを発行<br>
         2. ゲーム内の総合メニュー「ウェブから取り込む」または <code>/zombies editor import &lt;参照コード&gt;</code> を実行<br>
-        <strong>ファイル手動配置で反映する場合:</strong><br>
-        「完成版JSON書き出し」で保存したファイルを <code>plugins/Zombies/maps/${esc(state.project.mapId)}.json</code> へ配置し <code>/zombies reload</code>
+        <strong>ローカルファイルで管理・手動配置する場合:</strong><br>
+        「完成版JSON書き出し」で保存したファイルを <code>plugins/Zombies/maps/${esc(state.project.mapId)}.json</code> へ配置し <code>/zombies reload</code>（途中保存は「📁 ファイル → 下書きJSONを保存」）
       </div>
     `)}
   </div>
@@ -2417,7 +2538,8 @@ document.addEventListener('click', e => {
   if (act === 'close-modal') { modalRoot.innerHTML = ''; return; }
   if (act === 'open-map') { document.querySelector('#mapFileInput').click(); return; }
   if (act === 'open-shared') { document.querySelector('#sharedFileInput').click(); return; }
-  if (act === 'open-transfer') { openTransferModal(); return; }
+  if (act === 'open-file-modal') { openFileModal(); return; }
+  if (act === 'open-transfer') { openFileModal(); return; }
   if (act === 'paste-upload') { uploadPaste(); return; }
   if (act === 'paste-open') { openPasteLoadModal(); return; }
   if (act === 'paste-load') { loadPasteFromModal(); return; }
@@ -2493,6 +2615,44 @@ document.addEventListener('click', e => {
   }
   if (act === 'del-nested-arr') {
     mutate(() => { pathGet(state.project, el.dataset.path).splice(Number(el.dataset.index), 1); });
+    return;
+  }
+  if (act === 'toggle-weapon-module') {
+    const target = pathGet(state.project, el.dataset.path);
+    if (!target) return;
+    const mod = el.dataset.module;
+    const enable = el.dataset.enable === 'true';
+    mutate(() => {
+      const defaults = enable ? {
+        shotgun: { pelletCount: 6, spreadDegrees: 15 },
+        burst: { burstCount: 3, burstIntervalTicks: 2 },
+        chain: { chainTargets: 3, chainRadius: 5, chainDamageMultiplier: 0.8 },
+        explosion: { explosionRadius: 3, explosionDamage: 0 },
+        special: { specialRadius: 4, specialMaxTargets: 5, specialCooldownTicks: 100, specialKnockback: 2 },
+        fire: { fireTicks: 80 },
+        typeEffective: { targetMultiplier: 1.5 },
+        recoil: { recoilYaw: 0, recoilPitch: 2.5, recoilYawSpread: 3, recoilPitchSpread: 1 },
+        recoilPush: { recoilPushForward: -0.6, recoilPushRight: 0, recoilPushUp: 0.25 }
+      } : {
+        shotgun: { pelletCount: 1, spreadDegrees: 0 },
+        burst: { burstCount: 1 },
+        chain: { chainTargets: 0, chainRadius: 0 },
+        explosion: { explosionRadius: 0, explosionDamage: 0 },
+        special: { specialRadius: 0, specialMaxTargets: 0 },
+        fire: { fireTicks: 0 },
+        typeEffective: { targetMobIds: [], targetMultiplier: 1 },
+        recoil: { recoilYaw: 0, recoilPitch: 0, recoilYawSpread: 0, recoilPitchSpread: 0 },
+        recoilPush: { recoilPushForward: 0, recoilPushRight: 0, recoilPushUp: 0 }
+      };
+      Object.assign(target, defaults[mod] || {});
+      if (!enable && ((mod === 'shotgun' && target.fireMode === 'SHOTGUN') ||
+          (mod === 'burst' && target.fireMode === 'BURST') ||
+          (mod === 'chain' && target.fireMode === 'CHAIN') ||
+          (mod === 'fire' && target.fireMode === 'FIRE') ||
+          (mod === 'typeEffective' && target.fireMode === 'TYPE_EFFECTIVE'))) {
+        target.fireMode = 'SINGLE';
+      }
+    });
     return;
   }
   if (act === 'toggle-melee') {
@@ -2755,6 +2915,7 @@ function readSharedFile(file) {
       mergeSharedCatalog(json);
       toast(`共有定義 ${file.name} を読み込みました。`, 'ok');
       render();
+      if (modalRoot.querySelector('.modal-header h3')?.textContent === 'ファイル') openFileModal();
     } catch (err) {
       toast(`共有定義の読み込みに失敗しました: ${err.message}`, 'error');
     }
@@ -2793,6 +2954,7 @@ function loadProject(raw, filename) {
   state.selected = {};
   state.selectedIndices = { rounds: 0 };
   state.view = 'overview';
+  modalRoot.innerHTML = '';
   toast(`${state.filename} を読み込みました。`, 'ok');
   render();
 }
@@ -2828,35 +2990,34 @@ function showJson() {
 
 function showHelp() {
   modalRoot.innerHTML = `<div class="modal-backdrop"><section class="modal">
-    <div class="modal-header"><h3>Map Studio 使い方ガイド</h3><button class="modal-close" data-action="close-modal">×</button></div>
+    <div class="modal-header"><h3>Zombies Map Editor 使い方ガイド</h3><button class="modal-close" data-action="close-modal">×</button></div>
     <div class="modal-body"><div class="checklist">
-      <div class="check-item done"><span class="check">1</span><span><strong>外部共有から開く</strong><br>ゲーム内の「ウェブエディタに移る」で発行されたリンクまたは参照コードを「外部共有」から読み込みます（JSONファイル直接読込も可）。</span></div>
-      <div class="check-item done"><span class="check">2</span><span><strong>全項目をGUIで設定</strong><br>各項目のタイトル横にある <strong>?</strong> にカーソルを合わせると設定方法の説明が表示されます。</span></div>
-      <div class="check-item done"><span class="check">3</span><span><strong>外部共有またはJSONでサーバーへ戻す</strong><br>「外部共有 → 参照コードを作る」でコードを発行し、ゲーム内で「ウェブから取り込む」または <code>/zombies editor import &lt;コード&gt;</code> を実行します。</span></div>
+      <div class="check-item done"><span class="check">1</span><span><strong>参照コードで読み込む</strong><br>ゲーム内の「ウェブエディタに移る」で発行されたリンクを開くか、「参照コードで読み込む」からコード/URLを入力します（ローカルのJSONファイルも開けます）。</span></div>
+      <div class="check-item done"><span class="check">2</span><span><strong>全項目をGUIで設定（自動バックアップ）</strong><br>各項目のタイトル横にある <strong>?</strong> にカーソルを合わせると設定方法の説明が表示されます。変更は自動でブラウザにバックアップされます。</span></div>
+      <div class="check-item done"><span class="check">3</span><span><strong>サーバーへ送信（またはJSON保存）</strong><br>編集が終わったら右上の「↑ サーバーへ送信」で参照コードを発行し、ゲーム内で「ウェブから取り込む」または <code>/zombies editor import &lt;コード&gt;</code> を実行します。ローカル管理する場合は「📁 ファイル」からJSONを保存できます。</span></div>
     </div></div>
     <div class="modal-footer">${btn('close-modal', '閉じる', 'secondary')}</div>
   </section></div>`;
 }
 
-function openTransferModal() {
+function openFileModal() {
   const hasMap = !!state.project;
-  modalRoot.innerHTML = `<div class="modal-backdrop"><section class="modal">
-    <div class="modal-header"><h3>外部共有・サーバー受渡</h3><button class="modal-close" data-action="close-modal">×</button></div>
+  const errCount = state.lastIssues?.errors?.length || 0;
+  const sharedCount = (state.shared?.weapons?.length || 0) + (state.shared?.mobs?.length || 0) + (state.shared?.perks?.length || 0) + (state.shared?.skills?.length || 0) + (state.shared?.powerUps?.length || 0) + (state.shared?.armorTiers?.length || 0);
+  modalRoot.innerHTML = `<div class="modal-backdrop"><section class="modal compact">
+    <div class="modal-header"><h3>ファイル</h3><button class="modal-close" data-action="close-modal">×</button></div>
     <div class="modal-body">
-      <div class="transfer-card">
-        <div><h4>サーバーへ送る（参照コード発行）</h4><p>編集した全設定を外部共有サービス（dpaste）へアップロードし、サーバー取込用コードを作ります。</p></div>
-        ${btn('paste-upload', '参照コードを作る', hasMap ? 'primary' : 'secondary', hasMap ? '' : 'disabled')}
+      <div class="file-menu">
+        <button class="file-menu-item" data-action="open-map"><span>📂 マップJSONを開く</span><span class="file-menu-meta">ローカル</span></button>
+        <button class="file-menu-item" data-action="new-map"><span>＋ 新規マップ作成</span></button>
+        ${hasMap ? `
+        <div class="file-menu-sep"></div>
+        <button class="file-menu-item" data-action="download"><span>✓ 完成版JSONを書き出す</span><span class="file-menu-meta ${errCount ? 'warn' : ''}">${errCount ? `エラー ${errCount}件` : '書き出し可'}</span></button>
+        <button class="file-menu-item" data-action="download-draft"><span>↓ 下書きJSONを保存</span><span class="file-menu-meta">途中保存</span></button>
+        ` : ''}
+        <div class="file-menu-sep"></div>
+        <button class="file-menu-item" data-action="open-shared"><span>＋ 共有定義 (weapons / globals) 読込</span><span class="file-menu-meta">${sharedCount}件</span></button>
       </div>
-      <div class="transfer-card">
-        <div><h4>ゲームから読み込む</h4><p>ゲーム内の「ウェブエディタに移る」で発行された参照コードや共有URLを読み込みます。</p></div>
-        ${btn('paste-open', 'コード・URLを入力', 'secondary')}
-      </div>
-      <div class="callout">外部共有が使えない環境では「JSONファイルとして保存 / 開く」で直接受け渡しできます。</div>
-    </div>
-    <div class="modal-footer">
-      ${hasMap ? btn('download-draft', '↓ JSONファイル保存', 'secondary') : ''}
-      ${btn('open-map', '＋ JSONファイルを開く', 'secondary')}
-      ${btn('close-modal', '閉じる', 'secondary')}
     </div>
   </section></div>`;
 }
@@ -2989,15 +3150,14 @@ function showPasteFallback(content, reason = '') {
 
 function openPasteLoadModal() {
   modalRoot.innerHTML = `<div class="modal-backdrop"><section class="modal">
-    <div class="modal-header"><h3>参照コード・共有URLから読み込む</h3><button class="modal-close" data-action="close-modal">×</button></div>
+    <div class="modal-header"><h3>参照コードで読み込む</h3><button class="modal-close" data-action="close-modal">×</button></div>
     <div class="modal-body">
       <div class="field">
-        <div class="field-label"><span>参照コードまたはURL ${helpTip('dpaste.com:XXXX / pastes.dev:XXXX / paste.rs:XXXX / 短い英数字コード / 各サービスのURL に対応しています。')}</span></div>
+        <div class="field-label"><span>参照コードまたは共有URL ${helpTip('dpaste.com:XXXX / pastes.dev:XXXX / paste.rs:XXXX / 短い英数字コード / 各サービスのURL に対応しています。')}</span></div>
         <input id="pasteReference" class="control mono" placeholder="例: dpaste.com:AbCdEf または https://dpaste.com/AbCdEf">
       </div>
-      <div class="callout" style="margin-top:12px">ローカルのJSONファイルを読み込む場合は「ファイルを選択」ボタンを使えます。</div>
     </div>
-    <div class="modal-footer">${btn('open-map', 'ファイルを選択', 'secondary')}${btn('paste-load', '読み込む', 'primary')}${btn('close-modal', 'キャンセル', 'secondary')}</div>
+    <div class="modal-footer">${btn('close-modal', 'キャンセル', 'secondary')}${btn('paste-load', '読み込む', 'primary')}</div>
   </section></div>`;
 }
 

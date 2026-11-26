@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>Zombies Map Editor</title>
-  <link rel="stylesheet" href="./styles.css?v=4">
+  <link rel="stylesheet" href="./styles.css?v=5">
 </head>
 <body>
   <div class="app-shell">
@@ -18,9 +18,11 @@
         <div id="saveState" class="save-state"><span class="status-dot"></span>Ready.</div>
         <button class="button ghost" data-action="undo" title="Ctrl+Z">↶ <span>元に戻す</span></button>
         <button class="button ghost" data-action="redo" title="Ctrl+Y">↷ <span>やり直す</span></button>
-        <button class="button secondary" data-action="open-shared" title="weapons.json や globals/*.json を補助読込">＋ <span>共有定義</span></button>
-        <button class="button secondary" data-action="open-transfer" title="外部共有サービス経由でサーバーとやり取り">↕ <span>外部共有</span></button>
-        <button class="button primary" data-action="download-draft">↓ 下書き保存</button>
+        <button class="button secondary" data-action="open-file-modal" title="ローカルJSONの開く・保存・共有定義の読込">📁 <span>ファイル</span></button>
+        <div class="server-sync-group" role="group" aria-label="サーバー連携">
+          <button class="button secondary" data-action="paste-open" title="参照コードや共有URLから読み込む">↓ <span>サーバーから読込</span></button>
+          <button class="button primary" data-action="paste-upload" title="参照コードを発行してサーバーへ送信">↑ <span>サーバーへ送信</span></button>
+        </div>
       </div>
     </header>
 
@@ -30,7 +32,7 @@
           <div class="project-switcher">
             <div class="file-icon">⌁</div>
             <div class="project-copy"><span>編集中のマップ</span><strong id="projectName">No map</strong></div>
-            <button class="icon-button" data-action="open-map" title="マップJSONを開く">＋</button>
+            <button class="icon-button" data-action="open-file-modal" title="マップを切り替え / ファイル管理">⇄</button>
           </div>
           <nav class="main-nav" aria-label="カテゴリ">
             <p class="nav-label">GAME CONTENT</p>
@@ -49,7 +51,7 @@
         </div>
         <div class="sidebar-footer">
           <button class="help-link" data-action="show-help">? <span>使い方ガイド</span></button>
-          <div class="privacy-note"><span>●</span> 通常編集はブラウザ完結・外部共有は操作時のみ送信</div>
+          <div class="privacy-note"><span>●</span> 通常編集は自動保存・「サーバーへ送信」時のみ外部送信</div>
         </div>
       </aside>
 
@@ -72,6 +74,6 @@
   <datalist id="dl-sounds"></datalist>
   <datalist id="dl-particles"></datalist>
   <datalist id="dl-potions"></datalist>
-  <script src="./app.js?v=4"></script>
+  <script src="./app.js?v=5"></script>
 </body>
 </html>
