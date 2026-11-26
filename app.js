@@ -1,0 +1,2974 @@
+/* Zombies Map Studio — Complete GUI MapProjectConfig v1 Editor (no raw JSON required). */
+'use strict';
+
+const app = document.querySelector('#app');
+const toastRegion = document.querySelector('#toastRegion');
+const modalRoot = document.querySelector('#modalRoot');
+
+const DRAFT_STORAGE_KEY = 'zombies-map-studio-project-draft-v1';
+const PASTE_API = 'https://dpaste.com/api/v2/';
+const PASTE_ORIGIN = 'https://dpaste.com';
+
+const state = {
+  project: null,       // { format, formatVersion, mapId, displayName, contentRevision, spatialRevision, content, spatial }
+  original: null,
+  filename: '',
+  shared: {
+    weapons: [], ultimates: [], perks: [], skills: [], armorTiers: [],
+    luckyChests: [], powerUps: [], powerUpRoundPatternDefinitions: [], mobs: [], roundSets: []
+  },
+  view: 'overview',
+  subtabs: {
+    weapons: 'weapons',
+    facilities: 'shops',
+    progression: 'armorTiers',
+    spatial: 'basic'
+  },
+  selected: {},
+  selectedIndices: { rounds: 0 },
+  query: '',
+  sort: 'default',
+  detailMode: false,
+  history: [],
+  future: [],
+  lastIssues: { errors: [], warnings: [] }
+};
+
+// ---------------------------------------------------------------------------
+// Catalogs & Constants (aligned with ConfigModels.kt & ConfigValidator.kt)
+// ---------------------------------------------------------------------------
+const ENUMS = {
+  fireMode: [
+    ['SINGLE', 'SINGLE (単発ヒットスキャン)'],
+    ['PIERCING_SINGLE', 'PIERCING_SINGLE (貫通)'],
+    ['SHOTGUN', 'SHOTGUN (散弾)'],
+    ['BURST', 'BURST (バースト連射)'],
+    ['CHAIN', 'CHAIN (連鎖電撃)'],
+    ['FIRE', 'FIRE (炎上付与)'],
+    ['TYPE_EFFECTIVE', 'TYPE_EFFECTIVE (特効倍率)'],
+    ['PROJECTILE_EXPLOSIVE', 'PROJECTILE_EXPLOSIVE (爆発弾)'],
+    ['PROJECTILE_EFFECT', 'PROJECTILE_EFFECT (効果付与弾)'],
+    ['SPECIAL', 'SPECIAL (特殊範囲ノックバック)']
+  ],
+  projectileType: ['DEFAULT', 'NONE', 'SHOTGUN_SMOKE', 'DOUBLE_BARREL_LAVA', 'RAINBOW_DUST', 'ZAPPER_MAGIC'],
+  mobTargetRule: ['NEAREST_ALIVE', 'RANDOM_ALIVE', 'LOWEST_HEALTH', 'NONE'],
+  mobAiType: ['VANILLA', 'NO_AI', 'CUSTOM_CHASE', 'BOSS'],
+  mobAttackDamageMode: [
+    ['CONFIGURED_ONLY', 'CONFIGURED_ONLY (設定attackDamageのみ)'],
+    ['INCLUDE_EQUIPMENT', 'INCLUDE_EQUIPMENT (手持ち装備攻撃力を含む)']
+  ],
+  bossBarColor: ['PINK', 'BLUE', 'RED', 'GREEN', 'YELLOW', 'PURPLE', 'WHITE'],
+  bossBarStyle: ['SOLID', 'SEGMENTED_6', 'SEGMENTED_10', 'SEGMENTED_12', 'SEGMENTED_20'],
+  abilityType: ['EXPLOSION', 'DAMAGE_AREA', 'SPAWN_MOBS', 'SPAWN_AT_TARGET', 'IGNITE_TARGET', 'POTION_EFFECT', 'BEAM', 'PROJECTILE_BURST', 'TELEPORT_TO_TARGET', 'FIRE_TRAIL', 'ACCELERATE'],
+  abilityTrigger: ['DEATH', 'TICK', 'ATTACK', 'DAMAGE', 'PROJECTILE_HIT'],
+  legacyMobHooks: ['FIRE_IMMUNE', 'EXPLODE_ON_DEATH', 'IGNITE_TARGET'],
+  shopType: ['WEAPON', 'AMMO', 'ARMOR', 'PERK', 'SKILL'],
+  purchaseMode: [['AUTO', 'AUTO (自動判定)'], ['SINGLE', 'SINGLE (1回購入)'], ['UPGRADE', 'UPGRADE (段階強化)']],
+  ammoTarget: ['HELD_WEAPON', 'ALL_WEAPONS'],
+  perkEffectType: ['MAX_HEALTH', 'SPEED', 'FIRE_BULLETS', 'FROZEN_BULLETS', 'QUICK_FIRE', 'FAST_REVIVE', 'EXTRA_WEAPON'],
+  skillType: ['HEAL', 'LIGHTNING'],
+  teamOptionType: ['AMMO_SUPPLY', 'FULL_REVIVE', 'DRAGON_WRATH'],
+  slotFullPolicy: ['REPLACE_HELD', 'REPLACE_FIRST', 'REJECT'],
+  powerUpType: ['MAX_AMMO', 'INSTA_KILL', 'DOUBLE_GOLD', 'CARPENTER', 'BONUS_GOLD'],
+  oneTimeScope: ['NONE', 'ARENA', 'PLAYER'],
+  scriptedActionType: ['MESSAGE', 'GOLD', 'RANDOM_GOLD', 'POTION', 'TELEPORT', 'SOUND', 'TITLE'],
+  boundaryBehavior: ['CANCEL', 'TELEPORT_TO_SPAWN', 'ELIMINATE'],
+  ammoPolicy: ['KEEP', 'FULL_REFILL', 'PARTIAL_REFILL'],
+  goldPolicy: ['KEEP', 'LOSE_ALL'],
+  weaponPolicy: ['KEEP', 'REMOVE_ALL'],
+  lbMetric: ['wins', 'losses', 'rounds', 'kills', 'knocks', 'deaths', 'shots_fired', 'hits', 'headshots', 'players_revived', 'revives_received', 'highest_round', 'fastest_win', 'fastest_round_10', 'fastest_round_20'],
+  lbPeriod: ['lifetime', 'monthly', 'weekly', 'daily'],
+  lbClickAction: [['period', '期間切替 (period)'], ['difficulty', '難易度切替 (difficulty)']],
+  equipSlots: ['mainhand', 'offhand'],
+  armorSlots: ['helmet', 'chestplate', 'leggings', 'boots'],
+  entityTypes: ['ZOMBIE', 'HUSK', 'DROWNED', 'ZOMBIFIED_PIGLIN', 'SKELETON', 'STRAY', 'WITHER_SKELETON', 'SPIDER', 'CAVE_SPIDER', 'WOLF', 'BLAZE', 'MAGMA_CUBE', 'SLIME', 'ENDERMAN', 'ENDERMITE', 'GUARDIAN', 'ELDER_GUARDIAN', 'SILVERFISH', 'CREEPER', 'VINDICATOR', 'PILLAGER', 'RAVAGER', 'IRON_GOLEM', 'WITHER']
+};
+
+const SUGGESTIONS = {
+  materials: ['WOODEN_HOE', 'STONE_HOE', 'IRON_HOE', 'GOLDEN_HOE', 'DIAMOND_HOE', 'NETHERITE_HOE', 'IRON_SWORD', 'DIAMOND_SWORD', 'WOODEN_AXE', 'STONE_AXE', 'IRON_AXE', 'FLINT_AND_STEEL', 'BLAZE_ROD', 'STICK', 'BONE', 'SUGAR', 'REDSTONE', 'GOLDEN_APPLE', 'BLAZE_POWDER', 'SNOWBALL', 'CLOCK', 'CHEST', 'NETHER_STAR', 'GOLD_INGOT', 'GOLD_BLOCK', 'ARROW', 'OAK_SLAB', 'OAK_PLANKS', 'TNT', 'LEATHER_HELMET', 'LEATHER_CHESTPLATE', 'LEATHER_LEGGINGS', 'LEATHER_BOOTS', 'GOLDEN_HELMET', 'GOLDEN_CHESTPLATE', 'GOLDEN_LEGGINGS', 'GOLDEN_BOOTS', 'IRON_HELMET', 'IRON_CHESTPLATE', 'IRON_LEGGINGS', 'IRON_BOOTS', 'DIAMOND_HELMET', 'DIAMOND_CHESTPLATE', 'DIAMOND_LEGGINGS', 'DIAMOND_BOOTS'],
+  sounds: ['ENTITY_FIREWORK_ROCKET_BLAST', 'ENTITY_FIREWORK_ROCKET_LARGE_BLAST', 'ENTITY_IRON_GOLEM_HURT', 'ENTITY_GENERIC_EXPLODE', 'ENTITY_WITHER_SPAWN', 'ENTITY_ENDER_DRAGON_DEATH', 'ENTITY_LIGHTNING_BOLT_THUNDER', 'BLOCK_NOTE_BLOCK_HAT', 'ENTITY_EXPERIENCE_ORB_PICKUP', 'UI_TOAST_CHALLENGE_COMPLETE'],
+  particles: ['CRIT', 'ELECTRIC_SPARK', 'FLAME', 'SMOKE', 'LARGE_SMOKE', 'EXPLOSION', 'EXPLOSION_EMITTER', 'ENCHANT', 'DUST', 'HEART', 'SOUL_FIRE_FLAME', 'WITCH'],
+  potions: ['SPEED', 'SLOWNESS', 'HASTE', 'MINING_FATIGUE', 'STRENGTH', 'INSTANT_HEALTH', 'INSTANT_DAMAGE', 'JUMP_BOOST', 'NAUSEA', 'REGENERATION', 'RESISTANCE', 'FIRE_RESISTANCE', 'WATER_BREATHING', 'INVISIBILITY', 'BLINDNESS', 'NIGHT_VISION', 'HUNGER', 'WEAKNESS', 'POISON', 'WITHER', 'HEALTH_BOOST', 'ABSORPTION', 'SATURATION', 'GLOWING', 'LEVITATION', 'SLOW_FALLING']
+};
+
+function populateDatalists() {
+  const map = {
+    'dl-materials': SUGGESTIONS.materials,
+    'dl-entities': ENUMS.entityTypes,
+    'dl-sounds': SUGGESTIONS.sounds,
+    'dl-particles': SUGGESTIONS.particles,
+    'dl-potions': SUGGESTIONS.potions
+  };
+  Object.entries(map).forEach(([id, items]) => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = items.map(v => `<option value="${esc(v)}">`).join('');
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Utilities & Defaults
+// ---------------------------------------------------------------------------
+const clone = v => v == null ? v : JSON.parse(JSON.stringify(v));
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ticks = v => `${Number(v || 0)} tick (${(Number(v || 0) / 20).toFixed(2)}秒)`;
+const nextId = (prefix, ids) => { let n = 1; while (ids.includes(`${prefix}_${n}`)) n++; return `${prefix}_${n}`; };
+
+function pathGet(obj, path) {
+  if (!path) return obj;
+  return path.split('.').reduce((cur, k) => (cur == null ? undefined : cur[k]), obj);
+}
+
+function pathSet(obj, path, value) {
+  const keys = path.split('.');
+  let cur = obj;
+  for (let i = 0; i < keys.length - 1; i++) {
+    const k = keys[i];
+    if (cur[k] == null || typeof cur[k] !== 'object') {
+      cur[k] = /^\d+$/.test(keys[i + 1]) ? [] : {};
+    }
+    cur = cur[k];
+  }
+  cur[keys[keys.length - 1]] = value;
+}
+
+const contentArr = key => (state.project?.content?.[key] ?? []);
+const spatialArr = key => (state.project?.spatial?.[key] ?? []);
+const ensureContentArr = key => { state.project.content[key] ??= []; return state.project.content[key]; };
+const ensureSpatialArr = key => { state.project.spatial[key] ??= []; return state.project.spatial[key]; };
+
+function defaultLocation(world) {
+  return { world: world || state.project?.spatial?.world || 'world', x: 0.5, y: 64, z: 0.5, yaw: 0, pitch: 0 };
+}
+
+function defaultHologram(yOffset = 1.25) {
+  return { enabled: true, yOffset, lineSpacing: 0.25 };
+}
+
+function defaultWeapon(weaponId = 'pistol') {
+  return {
+    weaponId, displayName: weaponId === 'pistol' ? 'Pistol' : '新しい武器', material: 'WOODEN_HOE',
+    fireMode: 'SINGLE', magazineSize: 10, reserveAmmo: 70, infiniteAmmo: false, damage: 6,
+    fireCooldownTicks: 10, reloadTicks: 30, range: 50, pierceCount: 0, knockback: 0.5,
+    goldPerHit: 10, headshotGold: -1, headshotDamageMultiplier: 1, headshotKnockbackMultiplier: 1,
+    particle: 'CRIT', sound: 'ENTITY_FIREWORK_ROCKET_BLAST', soundVolume: 0.5, soundPitch: 1.4,
+    autoReloadOnEmpty: true, emptySound: 'BLOCK_NOTE_BLOCK_HAT', emptySoundVolume: 0.45, emptySoundPitch: 1.8,
+    headshotArmorPierce: true, pelletCount: 1, spreadDegrees: 0, burstCount: 1, burstIntervalTicks: 2,
+    chainTargets: 0, chainRadius: 0, chainDamageMultiplier: 1, chainDamage: -1, chainKnockback: -1, chainGold: false,
+    fireTicks: 0, targetMobIds: [], targetMultiplier: 1, explosionRadius: 0, explosionDamage: 0,
+    specialRadius: 0, specialMaxTargets: 0, specialCooldownTicks: 100, specialKnockback: 2,
+    projectileVisualMaterial: '', projectileSpeed: 1.5, onHitPotionEffects: [], projectile: { type: 'DEFAULT' }
+  };
+}
+
+function defaultMob(mobId = 'normal_zombie') {
+  return {
+    mobId, displayName: mobId === 'normal_zombie' ? 'Normal Zombie' : '新しいモブ',
+    spawnMessage: '', deathMessage: '', entityType: 'ZOMBIE', maxHealth: 20, movementSpeed: 0.23,
+    attackDamage: 3, size: -1, baby: false, silent: false, glowing: false, persistentFire: false,
+    scale: 1, awardsHitGold: true, immuneWeaponEffectsFrom: [], immunePotionEffects: [],
+    immuneToInstaKill: null, goldReward: 10, equipment: {}, armor: {}, equipmentItems: {}, armorItems: {},
+    disableGunKnockback: null, despawnTicks: 0, boss: false,
+    bossBar: { enabled: false, title: '', color: 'RED', style: 'SOLID', visibleToTeam: true },
+    abilities: [], abilityConfigs: [], explosion: null, beam: null, fire: null, deathSummon: null,
+    roundModifiers: [], tags: [], targetRule: 'NEAREST_ALIVE', aiType: 'VANILLA'
+  };
+}
+
+function createEmptyProject(mapId = 'new_map', displayName = '新しいマップ', world = 'world') {
+  return {
+    format: 'oyasai-zombies.map-project',
+    formatVersion: 1,
+    mapId,
+    displayName,
+    contentRevision: 0,
+    spatialRevision: 0,
+    content: {
+      schemaVersion: 2, maxRounds: 1, barricadeTickIntervalTicks: 20, windowBreakPower: 1,
+      windowEscapeTicks: 80, interruptRepairWhenMobNearBarricade: true, repairIntervalTicks: 20,
+      repairGold: 10, barricadeMaterial: 'OAK_SLAB', mobSpawnRange: 50, requiredPlayers: 1, maxPlayers: 4,
+      defaultDifficulty: 'normal', difficultyProfiles: [], mobAttackDamageMode: 'CONFIGURED_ONLY',
+      initialAreas: ['spawn'], initialGunSlots: [2, 3], initialWeaponId: 'pistol',
+      resetInventory: true, trackStats: false, roundSetId: '', alwaysActivePotionEffects: [],
+      meleeWeapon: { meleeId: 'knife', displayName: '&fKnife', material: 'IRON_SWORD', slot: 0, damage: 6, cooldownTicks: 10, goldPerHit: 10, knockback: 0.4 },
+      rounds: [{ roundNumber: 1, waves: [{ spawnAtTick: 40, entries: [{ mobId: 'normal_zombie', count: 5, fixedSpawn: null }] }] }],
+      weapons: [defaultWeapon('pistol')],
+      mobs: [defaultMob('normal_zombie')],
+      progression: { maxPerks: 3, skillSlot: 5 },
+      armorTiers: [], perks: [], skills: [], ultimates: [], powerUps: [], powerUpRoundPatterns: [],
+      ui: { scoreboardTitle: '', scoreboardLines: [], roundTitle: '&cRound {round}', roundSubtitle: '', roundSound: 'ENTITY_WITHER_SPAWN', roundSoundVolume: 1, roundSoundPitch: 0.8, victoryTitle: '&aYou Win!', victorySubtitle: '&7You made it to Round {round}!', victorySound: 'ENTITY_ENDER_DRAGON_DEATH', victorySoundVolume: 1, victorySoundPitch: 0.8 },
+      arenaRules: { allowedCommands: ['zombies', 'z'], commandDeniedMessage: 'You cannot use that command while in a Zombies arena.', boundaryBehavior: 'CANCEL', boundaryMessage: 'You cannot leave the Zombies arena.', suppressNaturalMobSpawns: true },
+      deathPolicy: { losePerks: true, loseSkills: false, loseArmor: false, ammoPolicy: 'KEEP', ammoRefillFraction: 0.5, goldPolicy: 'KEEP', weaponPolicy: 'KEEP', keepExtraWeaponSlot: false },
+      victoryCondition: { type: 'final_round' },
+      defeatCondition: { type: 'all_players_down_or_dead' },
+      mapRules: {}
+    },
+    spatial: {
+      world, bounds: null, lobbyLocation: defaultLocation(world), playerSpawns: [defaultLocation(world)],
+      playerSpawnFallbackToWorldSpawn: false, spectatorLocation: { ...defaultLocation(world), y: 70 },
+      areas: [{ areaId: 'spawn', displayName: 'Spawn', bounds: [] }],
+      doors: [], windows: [], mobSpawns: [], shops: [], powerSwitches: [],
+      teamMachines: [], ultimateMachines: [], luckyChests: [], leaderboardHolograms: [], scriptedInteractions: [],
+      aiGraph: {
+        enabled: true,
+        settings: { directChaseRange: 16, localPathChaseRange: 20, nodeReachDistance: 1.4, repathIntervalTicks: 30, moveUpdateIntervalTicks: 10, stuckCheckIntervalTicks: 20, stuckDistanceThreshold: 0.4 },
+        nodes: [], edges: [], windowExitBindings: []
+      }
+    }
+  };
+}
+
+function normalizeProjectInput(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('JSONオブジェクトではありません。');
+  if (raw.shared && typeof raw.shared === 'object') {
+    mergeSharedCatalog(raw.shared);
+  }
+  const base = createEmptyProject(raw.mapId || 'map', raw.displayName || raw.mapId || 'Map', raw.spatial?.world || raw.world || 'world');
+  if (raw.format === 'oyasai-zombies.map-project' && raw.content && raw.spatial) {
+    base.mapId = raw.mapId ?? base.mapId;
+    base.displayName = raw.displayName ?? base.displayName;
+    base.contentRevision = raw.contentRevision ?? 0;
+    base.spatialRevision = raw.spatialRevision ?? 0;
+    Object.assign(base.content, raw.content);
+    Object.assign(base.spatial, raw.spatial);
+  } else {
+    throw new Error('oyasai-zombies.map-project 形式（content / spatial を含む）のJSONを指定してください。');
+  }
+  // Ensure nested defaults exist
+  base.content.progression = { maxPerks: 3, skillSlot: 5, ...(base.content.progression || {}) };
+  base.content.ui = { ...createEmptyProject().content.ui, ...(base.content.ui || {}) };
+  base.content.arenaRules = { ...createEmptyProject().content.arenaRules, ...(base.content.arenaRules || {}) };
+  base.content.deathPolicy = { ...createEmptyProject().content.deathPolicy, ...(base.content.deathPolicy || {}) };
+  base.content.victoryCondition = { type: 'final_round', ...(base.content.victoryCondition || {}) };
+  base.content.defeatCondition = { type: 'all_players_down_or_dead', ...(base.content.defeatCondition || {}) };
+  base.content.mapRules = base.content.mapRules || {};
+  ['rounds', 'weapons', 'mobs', 'difficultyProfiles', 'initialAreas', 'initialGunSlots', 'alwaysActivePotionEffects', 'armorTiers', 'perks', 'skills', 'ultimates', 'powerUps', 'powerUpRoundPatterns'].forEach(k => {
+    base.content[k] ??= [];
+  });
+  ['playerSpawns', 'areas', 'doors', 'windows', 'mobSpawns', 'shops', 'powerSwitches', 'teamMachines', 'ultimateMachines', 'luckyChests', 'leaderboardHolograms', 'scriptedInteractions'].forEach(k => {
+    base.spatial[k] ??= [];
+  });
+  base.spatial.areas.forEach(a => { a.bounds ??= []; });
+  base.spatial.aiGraph = {
+    enabled: true,
+    settings: { directChaseRange: 16, localPathChaseRange: 20, nodeReachDistance: 1.4, repathIntervalTicks: 30, moveUpdateIntervalTicks: 10, stuckCheckIntervalTicks: 20, stuckDistanceThreshold: 0.4, ...(base.spatial.aiGraph?.settings || {}) },
+    nodes: base.spatial.aiGraph?.nodes || [],
+    edges: base.spatial.aiGraph?.edges || [],
+    windowExitBindings: base.spatial.aiGraph?.windowExitBindings || [],
+    ...(base.spatial.aiGraph || {})
+  };
+  base.content.mobs.forEach(promoteLegacyMobFields);
+  return base;
+}
+
+function promoteLegacyMobFields(m) {
+  if (!m || typeof m !== 'object') return m;
+  const promoteSlots = target => {
+    target.equipmentItems = target.equipmentItems && typeof target.equipmentItems === 'object' ? { ...target.equipmentItems } : {};
+    target.armorItems = target.armorItems && typeof target.armorItems === 'object' ? { ...target.armorItems } : {};
+    const equipAlias = { hand: 'mainhand', weapon: 'mainhand', mainhand: 'mainhand', offhand: 'offhand' };
+    const armorAlias = { head: 'helmet', helmet: 'helmet', chest: 'chestplate', chestplate: 'chestplate', legs: 'leggings', leggings: 'leggings', feet: 'boots', boots: 'boots' };
+    const ingest = (rawMap) => {
+      if (!rawMap || typeof rawMap !== 'object') return;
+      Object.entries(rawMap).forEach(([k, mat]) => {
+        const cleanMat = String(mat || '').trim();
+        if (!cleanMat) return;
+        const lower = k.toLowerCase();
+        if (equipAlias[lower]) {
+          const slot = equipAlias[lower];
+          if (!target.equipmentItems[slot]?.material) {
+            target.equipmentItems[slot] = { material: cleanMat, displayName: '', leatherColor: '', customModelData: null, unbreakable: true, glint: false, enchantments: {}, headTexture: '', ...(target.equipmentItems[slot] || {}) };
+          }
+        } else if (armorAlias[lower]) {
+          const slot = armorAlias[lower];
+          if (!target.armorItems[slot]?.material) {
+            target.armorItems[slot] = { material: cleanMat, displayName: '', leatherColor: '', customModelData: null, unbreakable: true, glint: false, enchantments: {}, headTexture: '', ...(target.armorItems[slot] || {}) };
+          }
+        }
+      });
+    };
+    ingest(target.equipment);
+    ingest(target.armor);
+    target.equipment = {};
+    target.armor = {};
+  };
+  promoteSlots(m);
+  (m.roundModifiers || []).forEach(promoteSlots);
+
+  if (Array.isArray(m.abilities)) {
+    const remaining = [];
+    m.abilities.forEach(hook => {
+      const upper = String(hook || '').toUpperCase();
+      if (upper === 'BABY') m.baby = true;
+      else if (upper === 'GLOWING') m.glowing = true;
+      else if (upper === 'SILENT') m.silent = true;
+      else if (upper === 'NO_AI') { if (!m.aiType || m.aiType === 'VANILLA') m.aiType = 'NO_AI'; }
+      else if (upper) remaining.push(upper);
+    });
+    m.abilities = [...new Set(remaining)];
+  } else {
+    m.abilities = [];
+  }
+  return m;
+}
+
+function mergeSharedCatalog(shared) {
+  const keys = ['weapons', 'ultimates', 'perks', 'skills', 'armorTiers', 'luckyChests', 'powerUps', 'powerUpRoundPatternDefinitions', 'mobs', 'roundSets'];
+  keys.forEach(k => {
+    if (Array.isArray(shared[k])) {
+      state.shared[k] = clone(shared[k]);
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// History & Mutation
+// ---------------------------------------------------------------------------
+function pushHistory() {
+  if (!state.project) return;
+  state.history.push(clone(state.project));
+  if (state.history.length > 50) state.history.shift();
+  state.future = [];
+}
+
+function mutate(fn) {
+  pushHistory();
+  fn(state.project);
+  render();
+}
+
+function undo() {
+  if (!state.project || !state.history.length) return toast('これ以上元に戻せません。', 'warn');
+  state.future.push(clone(state.project));
+  state.project = state.history.pop();
+  render();
+}
+
+function redo() {
+  if (!state.project || !state.future.length) return toast('これ以上やり直せません。', 'warn');
+  state.history.push(clone(state.project));
+  state.project = state.future.pop();
+  render();
+}
+
+function isDirty() {
+  return state.project && state.original && JSON.stringify(state.project) !== JSON.stringify(state.original);
+}
+
+function persistDraft() {
+  if (!state.project || !isDirty()) return;
+  try {
+    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({
+      filename: state.filename,
+      project: state.project,
+      shared: state.shared,
+      savedAt: new Date().toISOString()
+    }));
+  } catch (_) { /* ignore storage errors */ }
+}
+
+// ---------------------------------------------------------------------------
+// Reusable UI Field Helpers (with (?) hover tooltips!)
+// ---------------------------------------------------------------------------
+function helpTip(tip) {
+  if (!tip) return '';
+  return `<span class="help-tip" tabindex="0" aria-label="説明">?<span class="help-tip-bubble">${esc(tip)}</span></span>`;
+}
+
+function fieldBox(path, title, controlHtml, opts = {}) {
+  const key = opts.key || path.split('.').pop();
+  const labelHtml = state.detailMode ? `${esc(title)} <code>${esc(key)}</code>` : esc(title);
+  const hintHtml = opts.hint ? `<span class="hint">${esc(opts.hint)}</span>` : '';
+  return `<div class="field ${opts.span ? `span-${opts.span}` : ''}">
+    <div class="field-label"><span class="field-title">${labelHtml}${helpTip(opts.tip)}</span>${hintHtml}</div>
+    ${controlHtml}
+  </div>`;
+}
+
+function textInput(path, title, opts = {}) {
+  const val = pathGet(state.project, path);
+  const listAttr = opts.datalist ? `list="${opts.datalist}"` : '';
+  return fieldBox(path, title, `<input class="control ${opts.mono ? 'mono' : ''}" data-path="${path}" type="text" value="${esc(val ?? opts.default ?? '')}" placeholder="${esc(opts.placeholder || '')}" ${listAttr}>`, opts);
+}
+
+function numberInput(path, title, opts = {}) {
+  const val = pathGet(state.project, path);
+  const shown = val === null || val === undefined ? '' : val;
+  const nullableAttr = opts.nullable ? 'data-nullable="true"' : '';
+  return fieldBox(path, title, `<input class="control mono" data-path="${path}" ${nullableAttr} type="number" value="${esc(shown)}" placeholder="${esc(opts.placeholder ?? '')}" ${opts.step != null ? `step="${opts.step}"` : ''} ${opts.min != null ? `min="${opts.min}"` : ''} ${opts.max != null ? `max="${opts.max}"` : ''}>`, opts);
+}
+
+function selectInput(path, title, choices, opts = {}) {
+  const val = pathGet(state.project, path);
+  const optionsHtml = choices.map(c => {
+    const [v, label] = Array.isArray(c) ? c : [c, c];
+    return `<option value="${esc(v)}" ${String(v) === String(val ?? '') ? 'selected' : ''}>${esc(label)}</option>`;
+  }).join('');
+  return fieldBox(path, title, `<select class="control" data-path="${path}">${optionsHtml}</select>`, opts);
+}
+
+function triBoolInput(path, title, opts = {}) {
+  const val = pathGet(state.project, path);
+  const current = val === true ? 'true' : val === false ? 'false' : 'null';
+  return fieldBox(path, title, `<select class="control" data-path="${path}" data-tribool="true">
+    <option value="null" ${current === 'null' ? 'selected' : ''}>自動 / デフォルト (null)</option>
+    <option value="true" ${current === 'true' ? 'selected' : ''}>有効 (true)</option>
+    <option value="false" ${current === 'false' ? 'selected' : ''}>無効 (false)</option>
+  </select>`, opts);
+}
+
+function checkInput(path, title, opts = {}) {
+  const val = !!pathGet(state.project, path);
+  const id = `chk-${path.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+  return fieldBox(path, title, `<div class="check-control"><input id="${id}" data-path="${path}" type="checkbox" ${val ? 'checked' : ''}><label for="${id}">${esc(opts.text || title)}</label></div>`, opts);
+}
+
+function arrayInput(path, title, opts = {}) {
+  const val = pathGet(state.project, path);
+  const str = Array.isArray(val) ? val.join(', ') : (val ?? '');
+  return fieldBox(path, title, `<input class="control ${opts.mono ? 'mono' : ''}" data-path="${path}" data-array="true" ${opts.numeric ? 'data-array-num="true"' : ''} type="text" value="${esc(str)}" placeholder="${esc(opts.placeholder || 'カンマ区切りで入力')}">`, opts);
+}
+
+function textareaLinesInput(path, title, opts = {}) {
+  const val = pathGet(state.project, path);
+  const str = Array.isArray(val) ? val.join('\n') : (val ?? '');
+  return fieldBox(path, title, `<textarea class="control" data-path="${path}" data-lines="true" rows="${opts.rows || 3}" placeholder="${esc(opts.placeholder || '1行ずつ入力')}">${esc(str)}</textarea>`, opts);
+}
+
+function locationEditor(prefix, title, locObj, opts = {}) {
+  const l = locObj || defaultLocation();
+  const rotHtml = opts.hideRotation ? '' :
+    `${numberInput(`${prefix}.yaw`, 'Yaw (横向き)', { step: 1, tip: 'プレイヤーやMobの向く水平角度（度）。' })}
+     ${numberInput(`${prefix}.pitch`, 'Pitch (上下向き)', { step: 1, tip: 'プレイヤーやMobの向く上下角度（度）。' })}`;
+  return `<div class="subcard">
+    <div class="subcard-head"><strong>${esc(title)} ${helpTip(opts.tip || 'ワールド名とXYZ座標。ゲーム内エディタでも設定・更新できます。')}</strong>${opts.actions || ''}</div>
+    <div class="field-grid ${opts.hideRotation ? 'four' : 'three'}">
+      ${textInput(`${prefix}.world`, 'ワールド名', { mono: true, placeholder: state.project?.spatial?.world || 'world', tip: '空欄時はマップのデフォルトワールドを使用します。' })}
+      ${numberInput(`${prefix}.x`, 'X座標', { step: 0.1, tip: '東西方向の座標。' })}
+      ${numberInput(`${prefix}.y`, 'Y座標', { step: 0.1, tip: '高さ方向の座標。' })}
+      ${numberInput(`${prefix}.z`, 'Z座標', { step: 0.1, tip: '南北方向の座標。' })}
+      ${rotHtml}
+    </div>
+  </div>`;
+}
+
+function hologramFields(prefix) {
+  return `<div class="subcard">
+    <div class="subcard-head"><strong>ホログラム表示設定 ${helpTip('ワールド上のアーマースタンドホログラムの有効化と高さ・行間隔。')}</strong></div>
+    <div class="field-grid three">
+      ${checkInput(`${prefix}.enabled`, '表示', { text: 'ホログラムを表示する', tip: 'falseにすると表示されません。' })}
+      ${numberInput(`${prefix}.yOffset`, '高さオフセット', { step: 0.05, tip: '設置基準座標からの高さ（ブロック）。標準: 1.25' })}
+      ${numberInput(`${prefix}.lineSpacing`, '行間隔', { step: 0.05, min: 0.05, tip: '複数行表示の縦間隔（ブロック）。標準: 0.25' })}
+    </div>
+  </div>`;
+}
+
+function btn(action, text, cls = 'secondary', attrs = '') {
+  return `<button class="button ${cls}" data-action="${action}" ${attrs}>${text}</button>`;
+}
+
+function card(title, subtitle, body, actions = '') {
+  return `<section class="card">
+    <div class="card-header"><div><h3>${title}</h3>${subtitle ? `<p>${subtitle}</p>` : ''}</div><div class="inline-actions">${actions}</div></div>
+    <div class="card-body">${body}</div>
+  </section>`;
+}
+
+function pageHeader(_kicker, title, desc, actions = '') {
+  return `<div class="page-header">
+    <div class="page-header-copy"><h2 class="page-title">${title}</h2>${desc ? `<p class="page-description">${desc}</p>` : ''}</div>
+    ${actions ? `<div class="header-actions">${actions}</div>` : ''}
+  </div>`;
+}
+
+// ---------------------------------------------------------------------------
+// Option Builders (Local + Shared!)
+// ---------------------------------------------------------------------------
+function allWeapons() {
+  const local = contentArr('weapons');
+  const shared = state.shared.weapons || [];
+  return [...local, ...shared.filter(g => !local.some(l => l.weaponId === g.weaponId))];
+}
+
+function allMobs() {
+  const local = contentArr('mobs');
+  const shared = state.shared.mobs || [];
+  return [...local, ...shared.filter(g => !local.some(l => l.mobId === g.mobId))];
+}
+
+function allPerks() {
+  const local = contentArr('perks');
+  const shared = state.shared.perks || [];
+  return [...local, ...shared.filter(g => !local.some(l => l.perkId === g.perkId))];
+}
+
+function allSkills() {
+  const local = contentArr('skills');
+  const shared = state.shared.skills || [];
+  return [...local, ...shared.filter(g => !local.some(l => l.skillId === g.skillId))];
+}
+
+function allPowerUps() {
+  const local = contentArr('powerUps');
+  const shared = state.shared.powerUps || [];
+  return [...local, ...shared.filter(g => !local.some(l => l.powerUpId === g.powerUpId))];
+}
+
+function areaChoices(includeBlank = true) {
+  const list = spatialArr('areas').map(a => [a.areaId, `${a.displayName || a.areaId} (${a.areaId})`]);
+  return includeBlank ? [['', '-- 未選択 --'], ...list] : list;
+}
+
+function weaponChoices(includeBlank = true) {
+  const localIds = new Set(contentArr('weapons').map(w => w.weaponId));
+  const list = allWeapons().map(w => [w.weaponId, `${w.displayName || w.weaponId} (${w.weaponId})${localIds.has(w.weaponId) ? '' : ' [共有]'}`]);
+  return includeBlank ? [['', '-- 選択 --'], ...list] : list;
+}
+
+function mobChoices(includeBlank = true) {
+  const localIds = new Set(contentArr('mobs').map(m => m.mobId));
+  const list = allMobs().map(m => [m.mobId, `${m.displayName || m.mobId} (${m.mobId})${localIds.has(m.mobId) ? '' : ' [共有]'}`]);
+  return includeBlank ? [['', '-- 選択 --'], ...list] : list;
+}
+
+function perkChoices() {
+  const localIds = new Set(contentArr('perks').map(p => p.perkId));
+  return [['', '-- 選択 --'], ...allPerks().map(p => [p.perkId, `${p.displayName || p.perkId} (${p.perkId})${localIds.has(p.perkId) ? '' : ' [共有]'}`])];
+}
+
+function skillChoices() {
+  const localIds = new Set(contentArr('skills').map(s => s.skillId));
+  return [['', '-- 選択 --'], ...allSkills().map(s => [s.skillId, `${s.displayName || s.skillId} (${s.skillId})${localIds.has(s.skillId) ? '' : ' [共有]'}`])];
+}
+
+// ---------------------------------------------------------------------------
+// Views
+// ---------------------------------------------------------------------------
+function render() {
+  persistDraft();
+  renderNav();
+  if (!state.project) {
+    app.innerHTML = renderWelcome();
+    bindDynamic();
+    return;
+  }
+  const pages = {
+    overview: renderOverview,
+    rounds: renderRounds,
+    mobs: renderMobs,
+    weapons: renderWeaponsView,
+    facilities: renderFacilitiesView,
+    progression: renderProgressionView,
+    rules: renderRulesView,
+    spatial: renderSpatialView,
+    review: renderReview
+  };
+  app.innerHTML = (pages[state.view] || renderOverview)();
+  const mobTitle = document.querySelector('#mobileViewName');
+  if (mobTitle) mobTitle.textContent = viewTitle(state.view);
+  bindDynamic();
+}
+
+function viewTitle(view) {
+  return {
+    overview: '概要・基本設定',
+    rounds: 'ラウンド・ウェーブ',
+    mobs: 'モブ定義',
+    weapons: '武器・アルティメット',
+    facilities: 'ショップ・設置物',
+    progression: 'パーク・スキル・防具',
+    rules: 'ルール・UI・窓設定',
+    spatial: 'エリア・ドア・窓・AI',
+    review: '検証・保存前レビュー'
+  }[view] || '概要';
+}
+
+function renderNav() {
+  const issue = validate();
+  state.lastIssues = issue;
+  const p = state.project;
+  document.querySelector('#projectName').textContent = p ? `${state.filename || p.mapId || 'map.json'}` : 'No map';
+  const save = document.querySelector('#saveState');
+  save.className = `save-state ${p ? (issue.errors.length ? 'dirty' : 'ready') : ''}`;
+  const statusText = !p
+    ? 'Ready.'
+    : isDirty()
+      ? '未保存の変更あり'
+      : '同期済み';
+  save.innerHTML = `<span class="status-dot"></span>${statusText}`;
+
+  if (p) {
+    const badges = {
+      overview: `v${p.content.schemaVersion}`,
+      rounds: contentArr('rounds').length,
+      mobs: contentArr('mobs').length,
+      weapons: contentArr('weapons').length + contentArr('ultimates').length,
+      facilities: spatialArr('shops').length + spatialArr('powerSwitches').length + spatialArr('teamMachines').length + spatialArr('ultimateMachines').length + spatialArr('luckyChests').length + spatialArr('leaderboardHolograms').length + spatialArr('scriptedInteractions').length,
+      progression: contentArr('armorTiers').length + contentArr('perks').length + contentArr('skills').length + contentArr('powerUps').length,
+      spatial: spatialArr('areas').length + spatialArr('doors').length + spatialArr('windows').length + spatialArr('mobSpawns').length + (p.spatial.aiGraph?.nodes?.length || 0),
+      review: issue.errors.length + issue.warnings.length
+    };
+    Object.entries(badges).forEach(([k, val]) => {
+      const el = document.querySelector(`#${k}Badge`);
+      if (el) el.textContent = val;
+    });
+    const rb = document.querySelector('#reviewBadge');
+    if (rb) rb.classList.toggle('warning', issue.errors.length > 0 || issue.warnings.length > 0);
+  }
+  document.querySelectorAll('.nav-item').forEach(el => {
+    el.classList.toggle('active', el.dataset.view === state.view);
+  });
+}
+
+function renderWelcome() {
+  let hasDraft = false;
+  try { hasDraft = !!localStorage.getItem(DRAFT_STORAGE_KEY); } catch (_) {}
+  return pageHeader('', 'プロジェクトを開く', 'マップJSONまたは外部共有コードを読み込んで編集を開始します。') + `
+    <div class="welcome">
+      <section class="card start-card">
+        <div class="card-header"><div><h3>読み込み / 新規作成</h3><p>形式: oyasai-zombies.map-project v1</p></div></div>
+        <div class="card-body">
+          <div class="start-actions-grid">
+            ${btn('open-map', '＋ マップJSONを開く', 'primary')}
+            ${btn('open-transfer', '↕ 共有コードから読み込む', 'secondary')}
+            ${btn('new-map', '＋ 新規マップ作成', 'secondary')}
+            ${btn('open-shared', '＋ weapons / globals読込', 'secondary')}
+            ${hasDraft ? btn('restore-draft', '前回の自動下書きを復元', 'secondary') : ''}
+          </div>
+        </div>
+      </section>
+      <div class="drop-zone" id="dropZone">
+        <div class="drop-icon">↑</div>
+        <strong>maps/*.json / エクスポートJSONをドロップ</strong>
+        <span>ローカル処理・変更時は自動下書き保存</span>
+        <button class="text-button" data-action="open-map">ファイルを選択</button>
+      </div>
+    </div>`;
+}
+
+// ---------------------------------------------------------------------------
+// 1. Overview & General Settings
+// ---------------------------------------------------------------------------
+function renderOverview() {
+  const p = state.project;
+  const issue = state.lastIssues;
+  const banner = issue.errors.length === 0
+    ? `<div class="status-banner ok"><div class="status-symbol">✓</div><div><strong>検証エラー 0 件（プレイ可能）</strong><p>右上の「書き出し」または検証レビューから完成版JSONをダウンロードし、maps/ に配置してください。</p></div></div>`
+    : `<div class="status-banner error"><div class="status-symbol">!</div><div><strong>${issue.errors.length} 件のエラーがあります</strong><p>「検証・保存前レビュー」タブから該当項目へジャンプして修正できます。</p></div></div>`;
+
+  const areas = spatialArr('areas');
+  const initialAreasSet = new Set(p.content.initialAreas || []);
+  const gunSlotsSet = new Set(p.content.initialGunSlots || []);
+
+  const areaPills = areas.length
+    ? areas.map(a => `<label class="check-pill ${initialAreasSet.has(a.areaId) ? 'checked' : ''}"><input type="checkbox" data-toggle-initial-area="${esc(a.areaId)}" ${initialAreasSet.has(a.areaId) ? 'checked' : ''}>${esc(a.displayName || a.areaId)} (${esc(a.areaId)})</label>`).join('')
+    : '<span class="muted-row">エリアが未作成です（「エリア・ドア・窓・AI」で作成できます）。</span>';
+
+  const slotPills = [2, 3, 4].map(slot => `<label class="check-pill ${gunSlotsSet.has(slot) ? 'checked' : ''}"><input type="checkbox" data-toggle-gun-slot="${slot}" ${gunSlotsSet.has(slot) ? 'checked' : ''}>スロット ${slot}</label>`).join('');
+
+  const diffProfiles = contentArr('difficultyProfiles');
+  const diffRows = diffProfiles.map((d, i) => `<div class="subcard">
+    <div class="subcard-head"><strong>難易度: ${esc(d.difficultyId || '未設定')}</strong><button class="tiny-button danger" data-action="del-arr" data-root="content" data-key="difficultyProfiles" data-index="${i}">×</button></div>
+    <div class="field-grid three">
+      ${textInput(`content.difficultyProfiles.${i}.difficultyId`, '難易度ID', { mono: true, tip: '投票やdefaultDifficultyで参照するID（例: normal, hard, rip）。' })}
+      ${numberInput(`content.difficultyProfiles.${i}.mobHealthMultiplier`, '体力倍率', { step: 0.1, min: 0.1, tip: 'モブ最大HPへの倍率。' })}
+      ${numberInput(`content.difficultyProfiles.${i}.mobSpeedMultiplier`, '速度倍率', { step: 0.05, min: 0.1, tip: 'モブ移動速度への倍率。' })}
+      ${numberInput(`content.difficultyProfiles.${i}.mobDamageMultiplier`, '攻撃力倍率', { step: 0.1, min: 0.1, tip: 'モブ攻撃力への倍率。' })}
+      ${numberInput(`content.difficultyProfiles.${i}.spawnCountMultiplier`, '出現数倍率', { step: 0.1, min: 0.1, tip: '各ウェーブのモブ数への倍率。' })}
+    </div>
+  </div>`).join('');
+
+  const potionEffects = contentArr('alwaysActivePotionEffects');
+  const potionRows = potionEffects.map((ef, i) => `<div class="subcard">
+    <div class="subcard-head"><strong>常時ポーション #${i + 1}</strong><button class="tiny-button danger" data-action="del-arr" data-root="content" data-key="alwaysActivePotionEffects" data-index="${i}">×</button></div>
+    <div class="field-grid">
+      ${textInput(`content.alwaysActivePotionEffects.${i}.type`, '効果タイプ', { mono: true, datalist: 'dl-potions', placeholder: 'SPEED', tip: 'Bukkit PotionEffectType名（例: SPEED, NIGHT_VISION, JUMP_BOOST）。' })}
+      ${numberInput(`content.alwaysActivePotionEffects.${i}.amplifier`, 'レベル (0=Lv1)', { min: 0, tip: '0がLv1、1がLv2になります。' })}
+    </div>
+  </div>`).join('');
+
+  const melee = p.content.meleeWeapon;
+  const meleeBody = melee ? `
+    <div class="field-grid three">
+      ${textInput('content.meleeWeapon.meleeId', '近接ID', { mono: true, tip: '近接武器の識別ID（例: knife）。' })}
+      ${textInput('content.meleeWeapon.displayName', '表示名', { tip: '&記号の色コードが使えます（例: &fKnife）。' })}
+      ${textInput('content.meleeWeapon.material', 'アイテム素材', { mono: true, datalist: 'dl-materials', tip: 'Material名（例: IRON_SWORD）。' })}
+      ${numberInput('content.meleeWeapon.slot', 'ホットバースロット (0-8)', { min: 0, max: 8, tip: '通常0番（左端）に設定します。gunSlotsと重複不可。' })}
+      ${numberInput('content.meleeWeapon.damage', 'ダメージ', { min: 0.1, step: 0.5, tip: '近接攻撃1回の基礎ダメージ。' })}
+      ${numberInput('content.meleeWeapon.cooldownTicks', 'クールダウン', { min: 0, hint: ticks(melee.cooldownTicks), tip: '再攻撃できるまでのtick（20tick=1秒）。' })}
+      ${numberInput('content.meleeWeapon.goldPerHit', '命中Gold', { min: 0, tip: 'モブに命中した時に獲得するGold。' })}
+      ${numberInput('content.meleeWeapon.knockback', 'ノックバック', { min: 0, step: 0.1, tip: '吹き飛ばし強さ。' })}
+    </div>
+  ` : '<div class="empty-state"><div><strong>近接武器は無効です</strong><p>右上のボタンから有効化できます。</p></div></div>';
+
+  const roundSetChoices = [['', '-- マップ固有のroundsを使用 --'], ...(state.shared.roundSets || []).map(r => [r.roundSetId, `${r.roundSetId} (${r.rounds?.length || 0}ラウンド) [共有]`])];
+
+  return pageHeader(
+    'MAP OVERVIEW',
+    esc(p.displayName || p.mapId || 'マップ概要'),
+    'マップの基本情報・初期装備・難易度・進行設定を管理します。',
+    btn('toggle-detail', state.detailMode ? '通常表示' : '詳細キー表示', 'secondary small') +
+    btn('show-json', '{} JSONプレビュー', 'secondary small') +
+    btn('download', '✓ 完成版JSON書き出し', 'primary')
+  ) + banner + `
+  <div class="stat-grid" style="margin-bottom:16px">
+    <div class="stat-card cyan"><span class="stat-label">ラウンド</span><strong class="stat-value">${contentArr('rounds').length} / ${p.content.maxRounds}</strong><span class="stat-note">現在 / 最大ラウンド</span></div>
+    <div class="stat-card"><span class="stat-label">定義モブ / 武器</span><strong class="stat-value">${contentArr('mobs').length} / ${contentArr('weapons').length}</strong><span class="stat-note">ローカル定義数</span></div>
+    <div class="stat-card"><span class="stat-label">エリア / ドア / 窓</span><strong class="stat-value">${areas.length} / ${spatialArr('doors').length} / ${spatialArr('windows').length}</strong><span class="stat-note">空間枠組み</span></div>
+    <div class="stat-card ${issue.errors.length ? 'warn' : 'ok'}"><span class="stat-label">検証状態</span><strong class="stat-value">${issue.errors.length ? issue.errors.length + ' エラー' : 'OK'}</strong><span class="stat-note">警告 ${issue.warnings.length} 件</span></div>
+  </div>
+
+  <div class="overview-grid">
+    ${card('基本メタデータ', 'マップ識別と参加人数・難易度・ワールド設定', `
+      <div class="field-grid">
+        ${textInput('mapId', 'マップID', { mono: true, tip: '半角英数字・_・- のみ使用可。コマンドの指定名になります。' })}
+        ${textInput('displayName', '表示名', { tip: 'スコアボードやタイトル等に表示される名前。' })}
+        ${textInput('spatial.world', 'ワールド名', { mono: true, tip: 'このマップが存在するMinecraftワールド名。' })}
+        ${numberInput('content.maxRounds', '最大ラウンド数', { min: 1, tip: 'このラウンドをクリアすると勝利になります。1〜maxRoundsのラウンド定義が必要です。' })}
+        ${numberInput('content.requiredPlayers', '必要人数', { min: 1, tip: '自動開始カウントダウンに必要な最小人数。' })}
+        ${numberInput('content.maxPlayers', '最大定員', { min: 1, tip: 'アリーナに参加できる最大人数（通常4人）。' })}
+        ${textInput('content.defaultDifficulty', '標準難易度ID', { mono: true, tip: '投票無し・同数時に適用される難易度ID（例: normal）。' })}
+        ${selectInput('content.mobAttackDamageMode', 'モブ攻撃力計算', ENUMS.mobAttackDamageMode, { tip: 'モブの攻撃力に手持ち装備の攻撃属性を加算するか設定します。' })}
+        ${selectInput('content.roundSetId', '共有ラウンドセット', roundSetChoices, { tip: 'globals/rounds.json のラウンドセットを使う場合に指定します（ローカルroundsが空の時に適用）。' })}
+        ${numberInput('content.mobSpawnRange', '通常スポーン範囲', { min: 1, step: 1, tip: '生存プレイヤーからこの距離以内の窓・スポーン地点が優先されます。' })}
+      </div>
+      <div class="field-grid three" style="margin-top:12px">
+        ${checkInput('content.resetInventory', '開始時インベントリ初期化', { text: '開始時にインベントリを空にする', tip: '通常true。退出・終了時に元のインベントリへ復元されます。' })}
+        ${checkInput('content.trackStats', '戦績・ランキング記録', { text: '統計・ランキングに記録する', tip: 'trueにするとプレイヤー統計やリーダーボードに記録されます。' })}
+        ${checkInput('spatial.playerSpawnFallbackToWorldSpawn', 'ワールドスポーン代替', { text: '未設定時はワールドスポーンを使用', tip: 'テスト用フラグ。通常マップでは個別のスポーン座標を設定します。' })}
+      </div>
+    `)}
+
+    ${card('初期装備・初期エリア・進行設定', 'ゲーム開始時のプレイヤー設定', `
+      <div class="field-grid">
+        ${selectInput('content.initialWeaponId', '初期武器', weaponChoices(true), { tip: 'ゲーム開始時に最初に所持する銃。ローカルまたは共有武器から選択できます。' })}
+        ${numberInput('content.progression.maxPerks', 'パーク最大所持数', { min: 0, tip: 'プレイヤーが同時に持てるパーク数の上限（標準: 3）。' })}
+        ${numberInput('content.progression.skillSlot', 'スキルスロット (1-9)', { min: 1, max: 9, tip: 'アクティブスキルを配置するホットバー位置（1〜9の可視番号、標準: 5）。' })}
+      </div>
+      <div class="field" style="margin-top:12px">
+        <div class="field-label"><span class="field-title">初期銃スロット (2〜4) ${helpTip('初期状態で解放されている銃スロット番号（1-based、標準: 2, 3）。4はEXTRA_WEAPONパーク用です。')}</span></div>
+        <div class="check-pills">${slotPills}</div>
+      </div>
+      <div class="field" style="margin-top:12px">
+        <div class="field-label"><span class="field-title">初期開放エリア ${helpTip('ゲーム開始時点で最初から開いているエリア。少なくとも1つ選択推奨。')}</span></div>
+        <div class="check-pills">${areaPills}</div>
+      </div>
+    `)}
+
+    <div class="full">${card('近接武器 (Melee)', 'スロット0に常備される近接武器の設定', meleeBody,
+      melee ? btn('toggle-melee', '無効にする', 'danger small') : btn('toggle-melee', '＋ 有効にする', 'secondary small'))}</div>
+
+    ${card('難易度プロファイル', '投票で選べる難易度ごとの倍率設定', diffRows || '<div class="muted-row">プロファイルがありません（標準設定で動作します）。</div>',
+      btn('add-arr', '＋ 難易度追加', 'secondary small', 'data-root="content" data-key="difficultyProfiles"'))}
+
+    ${card('マップ常時ポーション効果', 'アリーナ滞在中に全員へ付与し続ける効果', potionRows || '<div class="muted-row">常時ポーション効果はありません。</div>',
+      btn('add-arr', '＋ 効果追加', 'secondary small', 'data-root="content" data-key="alwaysActivePotionEffects"'))}
+  </div>`;
+}
+
+// ---------------------------------------------------------------------------
+// 2. Rounds & Waves
+// ---------------------------------------------------------------------------
+function renderRounds() {
+  const rounds = contentArr('rounds');
+  const idx = (state.selectedIndices.rounds ?? 0);
+  const safeIdx = idx >= 0 && idx < rounds.length ? idx : (rounds.length ? 0 : -1);
+  const round = safeIdx >= 0 ? rounds[safeIdx] : null;
+
+  const listHtml = rounds.map((r, i) => {
+    const mobTotal = (r.waves || []).reduce((s, w) => s + (w.entries || []).reduce((es, e) => es + Number(e.count || 0), 0), 0);
+    return `<button class="item-row ${i === safeIdx ? 'active' : ''}" data-action="select-round" data-index="${i}">
+      <span class="item-avatar">◷</span>
+      <span class="item-main"><strong>Round ${esc(r.roundNumber)}</strong><span>${(r.waves || []).length} ウェーブ · 計 ${mobTotal} 体</span></span>
+      <span class="item-meta">
+        <span class="tiny-button" data-action="move-arr" data-root="content" data-key="rounds" data-index="${i}" data-dir="-1" title="上へ">↑</span>
+        <span class="tiny-button" data-action="move-arr" data-root="content" data-key="rounds" data-index="${i}" data-dir="1" title="下へ">↓</span>
+      </span>
+    </button>`;
+  }).join('') || '<div class="empty-state"><div><strong>ラウンドがありません</strong><p>右上の「＋ ラウンド追加」で作成します。</p></div></div>';
+
+  const sharedSetButtons = (state.shared.roundSets || []).map(rs =>
+    btn('import-shared-roundset', `共有セット「${esc(rs.roundSetId)}」を取り込む`, 'secondary small', `data-id="${esc(rs.roundSetId)}"`)
+  ).join('');
+
+  let formHtml = '<div class="card"><div class="empty-state"><div><strong>ラウンドを選択してください</strong></div></div></div>';
+  if (round) {
+    const wavesHtml = (round.waves || []).map((w, wi) => {
+      const entriesHtml = (w.entries || []).map((e, ei) => {
+        const fs = e.fixedSpawn;
+        const fsPanel = fs ? `<div class="subcard" style="margin-top:6px;background:rgba(102,215,209,.06)">
+          <div class="subcard-head"><strong>固定スポーン設定 ${helpTip('通常の窓/湧き地点を使わず、指定座標に強制出現させます（ボス戦など）。')}</strong>
+            <button class="tiny-button" data-action="add-fixed-loc" data-r="${safeIdx}" data-w="${wi}" data-e="${ei}">＋ 座標追加</button>
+          </div>
+          <div class="field-grid">${selectInput(`content.rounds.${safeIdx}.waves.${wi}.entries.${ei}.fixedSpawn.areaId`, '所属エリア', areaChoices(true), { tip: 'この固定スポーンが属するエリアID。' })}</div>
+          ${(fs.locations || []).map((loc, li) => locationEditor(
+            `content.rounds.${safeIdx}.waves.${wi}.entries.${ei}.fixedSpawn.locations.${li}`,
+            `固定出現座標 #${li + 1}`,
+            loc,
+            { actions: `<button class="tiny-button danger" data-action="del-fixed-loc" data-r="${safeIdx}" data-w="${wi}" data-e="${ei}" data-l="${li}">×</button>` }
+          )).join('')}
+        </div>` : '';
+        return `<tr>
+          <td><select class="control" data-path="content.rounds.${safeIdx}.waves.${wi}.entries.${ei}.mobId">${mobChoices(true).map(([v, l]) => `<option value="${esc(v)}" ${v === e.mobId ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></td>
+          <td><input class="control mono inline-number" type="number" min="1" data-path="content.rounds.${safeIdx}.waves.${wi}.entries.${ei}.count" value="${esc(e.count ?? 1)}"></td>
+          <td><button class="button small ${fs ? 'primary' : 'secondary'}" data-action="toggle-fixed-spawn" data-r="${safeIdx}" data-w="${wi}" data-e="${ei}">${fs ? '固定ON' : '通常湧き'}</button></td>
+          <td><button class="tiny-button danger" data-action="del-entry" data-r="${safeIdx}" data-w="${wi}" data-e="${ei}">×</button></td>
+        </tr>${fs ? `<tr><td colspan="4">${fsPanel}</td></tr>` : ''}`;
+      }).join('');
+
+      return `<div class="subcard">
+        <div class="subcard-head">
+          <strong>Wave ${wi + 1} <span class="hint">(${ticks(w.spawnAtTick)})</span></strong>
+          <div class="inline-actions">
+            <button class="tiny-button danger" data-action="del-wave" data-r="${safeIdx}" data-w="${wi}">×</button>
+          </div>
+        </div>
+        <div class="field-grid" style="margin-bottom:10px">
+          ${numberInput(`content.rounds.${safeIdx}.waves.${wi}.spawnAtTick`, '出現開始時刻 (tick)', { min: 0, hint: ticks(w.spawnAtTick), tip: 'ラウンド開始（または前ウェーブからの絶対tick）でウェーブが出現するタイミング。20tick=1秒。' })}
+        </div>
+        <div class="table-wrap"><table><thead><tr><th>出現モブ</th><th>出現数</th><th>固定座標湧き</th><th></th></tr></thead>
+          <tbody>${entriesHtml || '<tr><td colspan="4" class="muted-row">出現モブがありません。</td></tr>'}</tbody>
+        </table></div>
+        <div style="margin-top:8px">${btn('add-entry', '＋ 出現モブを追加', 'secondary small', `data-r="${safeIdx}" data-w="${wi}"`)}</div>
+      </div>`;
+    }).join('');
+
+    formHtml = card(`Round ${esc(round.roundNumber)}`, `${(round.waves || []).length} ウェーブ`, `
+      <div class="field-grid" style="margin-bottom:14px">
+        ${numberInput(`content.rounds.${safeIdx}.roundNumber`, 'ラウンド番号', { min: 1, tip: '1〜maxRoundsの連番にしてください。' })}
+      </div>
+      <div class="section-title"><div><h2>ウェーブ一覧</h2><p>複数ウェーブを時間差で出現させられます</p></div>${btn('add-wave', '＋ ウェーブ追加', 'secondary small', `data-r="${safeIdx}"`)}</div>
+      ${wavesHtml || '<div class="muted-row">ウェーブがありません。</div>'}
+      <div class="form-footer"><span class="muted-note">変更は自動保存されます</span>${btn('del-arr', 'このラウンドを削除', 'danger small', `data-root="content" data-key="rounds" data-index="${safeIdx}"`)}</div>
+    `, btn('dup-round', '複製', 'secondary small', `data-index="${safeIdx}"`));
+  }
+
+  return pageHeader('CONTENT EDITOR', 'ラウンド・ウェーブ設定', '各ラウンドのウェーブ出現タイミングと出現モブ・数を設定します。',
+    btn('add-round', '＋ ラウンド追加', 'primary') + sharedSetButtons) +
+    `<div class="list-layout"><div class="card"><div class="item-list">${listHtml}</div></div><div class="form-card">${formHtml}</div></div>`;
+}
+
+// ---------------------------------------------------------------------------
+// 3. Mobs
+// ---------------------------------------------------------------------------
+function renderMobs() {
+  return renderEntityCollection({
+    root: 'content',
+    key: 'mobs',
+    idKey: 'mobId',
+    nameKey: 'displayName',
+    icon: '♟',
+    title: 'モブ定義',
+    desc: '体力・速度・装備・特殊能力・ラウンド補正などをGUIで細かく設定できます。',
+    sharedList: state.shared.mobs,
+    sharedLabel: '共有モブ定義 (globals/mobs.json)',
+    renderForm: (m, i) => renderMobForm(m, i)
+  });
+}
+
+function renderMobItemEditor(prefix, title, slotMap, slots, subtitle = '') {
+  const slotLabels = {
+    mainhand: '右手 (mainhand)',
+    offhand: '左手 (offhand)',
+    helmet: '頭 (helmet)',
+    chestplate: '胴 (chestplate)',
+    leggings: '脚 (leggings)',
+    boots: '足 (boots)'
+  };
+  const rows = slots.map(slot => {
+    const label = slotLabels[slot] || slot;
+    const item = slotMap?.[slot];
+    if (!item) {
+      return `<div class="subcard"><div class="subcard-head"><strong>${esc(label)} · 未装備</strong><button class="button secondary small" data-action="init-mob-item" data-path="${prefix}.${slot}">＋ 装備を設定</button></div></div>`;
+    }
+    const enchEntries = Object.entries(item.enchantments || {});
+    const enchHtml = enchEntries.map(([ek, ev]) => `<div class="field-grid three" style="margin-top:6px">
+      <input class="control mono" data-ench-key="${prefix}.${slot}" data-old-key="${esc(ek)}" value="${esc(ek)}" placeholder="SHARPNESS">
+      <input class="control mono" type="number" min="1" data-ench-val="${prefix}.${slot}.${ek}" value="${esc(ev)}">
+      <button class="tiny-button danger" data-action="del-mob-ench" data-path="${prefix}.${slot}" data-key="${esc(ek)}">×</button>
+    </div>`).join('');
+    return `<div class="subcard">
+      <div class="subcard-head"><strong>スロット: ${esc(slot)}</strong><button class="tiny-button danger" data-action="clear-mob-item" data-path="${prefix}.${slot}">解除</button></div>
+      <div class="field-grid three">
+        ${textInput(`${prefix}.${slot}.material`, '素材', { mono: true, datalist: 'dl-materials', tip: '装備アイテムのMaterial名。' })}
+        ${textInput(`${prefix}.${slot}.displayName`, '表示名', { tip: '任意のアイテム表示名。' })}
+        ${textInput(`${prefix}.${slot}.leatherColor`, '革防具カラー (#RRGGBB)', { mono: true, placeholder: '#000000', tip: '革防具の場合の16進カラーコード。' })}
+        ${numberInput(`${prefix}.${slot}.customModelData`, 'CustomModelData', { nullable: true, min: 0, tip: 'リソースパック用ID。空欄で未使用。' })}
+        ${textInput(`${prefix}.${slot}.headTexture`, 'Skullテクスチャ', { mono: true, tip: 'PLAYER_HEAD用のテクスチャURLまたはBase64値。' })}
+        ${checkInput(`${prefix}.${slot}.glint`, 'エンチャント輝き', { text: '光らせる', tip: 'エンチャントオーラを付与します。' })}
+        ${checkInput(`${prefix}.${slot}.unbreakable`, '耐久無限', { text: '耐久減らない', tip: '通常true。' })}
+      </div>
+      <div style="margin-top:8px">
+        <div class="subcard-head"><span class="muted-row">エンチャント (${enchEntries.length})</span><button class="tiny-button" data-action="add-mob-ench" data-path="${prefix}.${slot}">＋ 追加</button></div>
+        ${enchHtml}
+      </div>
+    </div>`;
+  }).join('');
+  return `<div class="section-title"><div><h2>${esc(title)}</h2>${subtitle ? `<p>${esc(subtitle)}</p>` : ''}</div></div>${rows}`;
+}
+
+function renderAbilityCard(ab, prefix, onDeleteAttr) {
+  const t = (ab.type || 'EXPLOSION').toUpperCase();
+  return `<div class="subcard">
+    <div class="subcard-head"><strong>能力: ${esc(t)} (${esc(ab.trigger || 'TICK')})</strong><button class="tiny-button danger" ${onDeleteAttr}>×</button></div>
+    <div class="field-grid three">
+      ${selectInput(`${prefix}.type`, '能力タイプ', ENUMS.abilityType, { tip: '発動する特殊能力の種類。' })}
+      ${selectInput(`${prefix}.trigger`, '発動トリガー', ENUMS.abilityTrigger, { tip: 'EXPLOSION/DAMAGE_AREA/SPAWN_MOBS: DEATH/TICK, BEAM/FIRE_TRAIL/PROJECTILE_BURST/TELEPORT: TICK, IGNITE/POTION: ATTACK, ACCELERATE: DAMAGE, SPAWN_AT_TARGET: DEATH/PROJECTILE_HIT' })}
+      ${numberInput(`${prefix}.cooldownTicks`, 'クールダウン', { min: 0, hint: ticks(ab.cooldownTicks), tip: '再発動までの間隔（tick）。' })}
+      ${['EXPLOSION', 'DAMAGE_AREA'].includes(t) ? numberInput(`${prefix}.radius`, '範囲半径', { min: 0, step: 0.5, tip: '効果範囲の半径（ブロック）。' }) : ''}
+      ${['EXPLOSION', 'DAMAGE_AREA', 'BEAM', 'FIRE_TRAIL', 'PROJECTILE_BURST'].includes(t) ? numberInput(`${prefix}.damage`, 'ダメージ', { min: 0, step: 0.5, tip: '与えるダメージ量。' }) : ''}
+      ${['IGNITE_TARGET', 'POTION_EFFECT', 'FIRE_TRAIL', 'ACCELERATE'].includes(t) ? numberInput(`${prefix}.durationTicks`, '持続時間', { min: 0, hint: ticks(ab.durationTicks), tip: '炎上やポーション効果の持続tick。' }) : ''}
+      ${['POTION_EFFECT'].includes(t) ? textInput(`${prefix}.effect`, 'ポーション効果', { mono: true, datalist: 'dl-potions', tip: 'PotionEffectType名。' }) : ''}
+      ${['POTION_EFFECT'].includes(t) ? numberInput(`${prefix}.amplifier`, '増幅レベル', { min: 0, tip: '0=Lv1。' }) : ''}
+      ${['SPAWN_MOBS', 'SPAWN_AT_TARGET'].includes(t) ? selectInput(`${prefix}.mobId`, '召喚モブID', mobChoices(true), { tip: '召喚するモブのID。' }) : ''}
+      ${['SPAWN_MOBS', 'SPAWN_AT_TARGET'].includes(t) ? numberInput(`${prefix}.count`, '召喚数', { min: 1, tip: '1回で召喚する数。' }) : ''}
+      ${t === 'ACCELERATE' ? numberInput(`${prefix}.amount`, '速度加算量', { step: 0.01, tip: '被弾ごとに加算される移動速度。' }) : ''}
+      ${t === 'ACCELERATE' ? numberInput(`${prefix}.maxValue`, '最大速度上限', { step: 0.01, tip: '加速後の移動速度の上限。' }) : ''}
+      ${['BEAM', 'TELEPORT_TO_TARGET'].includes(t) ? numberInput(`${prefix}.distance`, '有効距離', { min: 0, step: 1, tip: '射程やテレポート反応距離。' }) : ''}
+      ${t === 'BEAM' ? selectInput(`${prefix}.targetMode`, 'ターゲット方式', ['NEAREST', 'ALL'], { tip: 'NEAREST=最寄り1体, ALL=範囲内の全員。' }) : ''}
+      ${t === 'BEAM' ? checkInput(`${prefix}.requireLineOfSight`, '視線判定', { text: '視線が通る時のみ', tip: '壁越しに照射しない場合はtrue。' }) : ''}
+      ${t === 'PROJECTILE_BURST' ? textInput(`${prefix}.projectileType`, '弾種 EntityType', { mono: true, placeholder: 'SMALL_FIREBALL', tip: 'Projectileエンティティ種別（例: SMALL_FIREBALL, ARROW, SNOWBALL）。' }) : ''}
+      ${t === 'PROJECTILE_BURST' ? numberInput(`${prefix}.projectileSpeed`, '弾速', { min: 0.1, step: 0.1, tip: '弾の飛行速度。' }) : ''}
+      ${t === 'PROJECTILE_BURST' ? numberInput(`${prefix}.burstCount`, '連射数', { min: 1, tip: '1回のバーストで撃つ弾数。' }) : ''}
+      ${t === 'PROJECTILE_BURST' ? numberInput(`${prefix}.burstIntervalTicks`, '連射間隔', { min: 0, hint: ticks(ab.burstIntervalTicks), tip: '弾ごとの間隔tick。' }) : ''}
+      ${textInput(`${prefix}.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds', tip: '任意のBukkit Sound名。' })}
+      ${textInput(`${prefix}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: '任意のBukkit Particle名。' })}
+    </div>
+  </div>`;
+}
+
+function renderMobForm(m, i) {
+  const pfx = `content.mobs.${i}`;
+  const hookSet = new Set(m.abilities || []);
+  const deprecatedHooks = ['EXPLODE_ON_DEATH', 'IGNITE_TARGET'].filter(h => hookSet.has(h));
+  const legacyWarnHtml = deprecatedHooks.length
+    ? `<div class="callout warn" style="margin-top:10px"><strong>旧能力フックが有効になっています:</strong> 上の「爆発」「火炎」設定と重複するため通常はOFF推奨です。<div class="check-pills" style="margin-top:6px">${deprecatedHooks.map(h => `<label class="check-pill checked"><input type="checkbox" data-mob-hook="${i}:${h}" checked>${h}（旧互換）</label>`).join('')}</div></div>`
+    : '';
+
+  const modRows = (m.roundModifiers || []).map((rm, rmi) => `<div class="subcard">
+    <div class="subcard-head"><strong>ラウンド補正 #${rmi + 1} (R${rm.minRound}〜${rm.maxRound > 9999 ? '∞' : rm.maxRound})</strong>
+      <button class="tiny-button danger" data-action="del-mob-modifier" data-mob="${i}" data-mod="${rmi}">×</button>
+    </div>
+    <div class="field-grid three">
+      ${numberInput(`${pfx}.roundModifiers.${rmi}.minRound`, '開始ラウンド', { min: 1, tip: 'この補正が適用される最小ラウンド。' })}
+      ${numberInput(`${pfx}.roundModifiers.${rmi}.maxRound`, '終了ラウンド', { min: 1, tip: 'この補正が適用される最大ラウンド（大きな数値で上限なし）。' })}
+      ${numberInput(`${pfx}.roundModifiers.${rmi}.minWave`, '開始ウェーブ', { min: 0, tip: '最小ウェーブ番号（0から）。' })}
+      ${numberInput(`${pfx}.roundModifiers.${rmi}.maxWave`, '終了ウェーブ', { min: 0, tip: '最大ウェーブ番号。' })}
+      ${numberInput(`${pfx}.roundModifiers.${rmi}.healthMultiplier`, '体力倍率', { min: 0.1, step: 0.1, tip: '基礎体力に乗算する倍率。' })}
+      ${numberInput(`${pfx}.roundModifiers.${rmi}.movementSpeed`, '上書き速度', { nullable: true, min: 0, step: 0.01, tip: '空欄で上書きなし。' })}
+      ${numberInput(`${pfx}.roundModifiers.${rmi}.attackDamage`, '上書き攻撃力', { nullable: true, min: 0, step: 0.5, tip: '空欄で上書きなし。' })}
+    </div>
+    ${renderMobItemEditor(`${pfx}.roundModifiers.${rmi}.equipmentItems`, '上書き装備', rm.equipmentItems, ENUMS.equipSlots)}
+    ${renderMobItemEditor(`${pfx}.roundModifiers.${rmi}.armorItems`, '上書き防具', rm.armorItems, ENUMS.armorSlots)}
+    <div style="margin-top:8px">
+      <div class="subcard-head"><strong>追加アビリティ (${(rm.addAbilities || []).length})</strong><button class="tiny-button" data-action="add-mod-ability" data-mob="${i}" data-mod="${rmi}">＋ 能力追加</button></div>
+      ${(rm.addAbilities || []).map((ab, ai) => renderAbilityCard(ab, `${pfx}.roundModifiers.${rmi}.addAbilities.${ai}`, `data-action="del-mod-ability" data-mob="${i}" data-mod="${rmi}" data-ab="${ai}"`)).join('')}
+    </div>
+  </div>`).join('');
+
+  return `
+  <div class="section-title"><div><h2>基本ステータス</h2></div></div>
+  <div class="field-grid three">
+    ${textInput(`${pfx}.mobId`, 'モブID', { mono: true, tip: 'ウェーブや召喚で参照する一意ID。' })}
+    ${textInput(`${pfx}.displayName`, '表示名', { tip: '頭上名・メッセージ等に使う名前（&色コード可）。' })}
+    ${textInput(`${pfx}.entityType`, 'EntityType', { mono: true, datalist: 'dl-entities', tip: 'スポーンする生存EntityType（ZOMBIE, HUSK, WOLF, BLAZE等）。' })}
+    ${numberInput(`${pfx}.maxHealth`, '最大体力', { min: 0.5, step: 1, tip: '初期HP。20がプレイヤーと同じハート10個分。' })}
+    ${numberInput(`${pfx}.movementSpeed`, '移動速度', { min: 0, step: 0.01, tip: '通常ゾンビは0.23程度。' })}
+    ${numberInput(`${pfx}.attackDamage`, '攻撃力', { min: 0, step: 0.5, tip: '近接攻撃ダメージ（ハート0.5個=1.0）。' })}
+    ${numberInput(`${pfx}.goldReward`, '撃破報酬 Gold', { min: 0, tip: '倒したプレイヤーに付与されるGold。' })}
+    ${numberInput(`${pfx}.scale`, 'サイズ倍率', { min: 0.1, step: 0.1, tip: '見た目のスケール倍率（標準1.0）。' })}
+    ${numberInput(`${pfx}.size`, 'Slime系サイズ (-1で自動)', { min: -1, tip: 'スライム/マグマキューブ用サイズ。通常モブは-1。' })}
+    ${numberInput(`${pfx}.despawnTicks`, '自動消滅時間', { min: 0, hint: ticks(m.despawnTicks), tip: '0で無効。正の値で指定tick後に自動消滅。' })}
+    ${selectInput(`${pfx}.targetRule`, 'ターゲット規則', ENUMS.mobTargetRule, { tip: 'どのプレイヤーを狙うか。' })}
+    ${selectInput(`${pfx}.aiType`, 'AIタイプ', ENUMS.mobAiType, { tip: 'CUSTOM_CHASEでAIグラフ経路追跡、NO_AIで固定配置、BOSSでボスAI。' })}
+  </div>
+  <div class="field-grid two" style="margin-top:10px">
+    ${textInput(`${pfx}.spawnMessage`, '出現チャットメッセージ', { tip: '出現時にアリーナ内全員へ送るメッセージ（空欄でなし）。' })}
+    ${textInput(`${pfx}.deathMessage`, '撃破チャットメッセージ', { tip: '撃破時にアリーナ内全員へ送るメッセージ（空欄でなし）。' })}
+  </div>
+
+  <div class="section-title"><div><h2>フラグ・耐性・ボス設定</h2></div></div>
+  <div class="field-grid three">
+    ${checkInput(`${pfx}.baby`, '子供', { text: '子供形態 (Baby)', tip: 'ゾンビ等を子供サイズにします。' })}
+    ${checkInput(`${pfx}.silent`, '無音', { text: '鳴き声を消す (Silent)', tip: 'モブの環境音を消します。' })}
+    ${checkInput(`${pfx}.glowing`, '発光', { text: '発光輪郭 (Glowing)', tip: '壁越しでも輪郭が光ります。' })}
+    ${checkInput(`${pfx}.persistentFire`, '常時炎上', { text: '炎をまとう', tip: '視覚的に常に燃えます。' })}
+    ${fieldBox(`${pfx}.abilities`, '火・炎上耐性', `<div class="check-control"><input id="chk-mob-fire-immune-${i}" type="checkbox" data-mob-hook="${i}:FIRE_IMMUNE" ${hookSet.has('FIRE_IMMUNE') ? 'checked' : ''}><label for="chk-mob-fire-immune-${i}">火・溶岩による炎上を無効化</label></div>`, { tip: '炎・溶岩ダメージと延焼を無効化します (FIRE_IMMUNE)。' })}
+    ${checkInput(`${pfx}.awardsHitGold`, '命中Gold付与', { text: '銃命中Goldを許可', tip: 'falseにすると撃ってもGoldが入りません。' })}
+    ${checkInput(`${pfx}.boss`, 'ボス扱い', { text: 'ボスフラグ', tip: 'ボス専用処理・デフォルト即死無効等に連動します。' })}
+    ${triBoolInput(`${pfx}.immuneToInstaKill`, 'Insta-Kill無効', { tip: 'Insta-Killパワーアップを無効にするか（nullはボスのみ無効）。' })}
+    ${triBoolInput(`${pfx}.disableGunKnockback`, '銃ノックバック無効', { tip: '銃のノックバックを無効にするか（nullはボスのみ無効）。' })}
+  </div>
+  <div class="field-grid three" style="margin-top:10px">
+    ${arrayInput(`${pfx}.immuneWeaponEffectsFrom`, '無効化する武器ID', { mono: true, tip: '火炎弾などの武器特殊効果を無効化する武器ID（カンマ区切り）。' })}
+    ${arrayInput(`${pfx}.immunePotionEffects`, '無効化するポーション', { mono: true, tip: '氷結弾のSLOWNESS等を無効化するポーション名（カンマ区切り）。' })}
+    ${arrayInput(`${pfx}.tags`, 'タグ', { mono: true, tip: '任意の識別タグ（カンマ区切り）。' })}
+  </div>
+
+  <div class="section-title"><div><h2>ボスバー設定</h2></div></div>
+  <div class="field-grid three">
+    ${checkInput(`${pfx}.bossBar.enabled`, 'ボスバー表示', { text: 'ボスバーを有効化', tip: '有効にすると画面上部にHPバーが表示されます。' })}
+    ${textInput(`${pfx}.bossBar.title`, 'バータイトル', { tip: 'ボスバーに表示する名前。' })}
+    ${selectInput(`${pfx}.bossBar.color`, '色', ENUMS.bossBarColor, { tip: 'ボスバーの色。' })}
+    ${selectInput(`${pfx}.bossBar.style`, 'スタイル', ENUMS.bossBarStyle, { tip: 'バーの分割目盛り。' })}
+    ${checkInput(`${pfx}.bossBar.visibleToTeam`, 'チーム表示', { text: 'チーム全員に表示', tip: 'アリーナ参加者全員へ表示します。' })}
+  </div>
+
+  ${renderMobItemEditor(`${pfx}.equipmentItems`, '手持ち装備 (右手・左手)', m.equipmentItems, ENUMS.equipSlots, '素材名のみの手軽な設定から、名前・CustomModelData・エンチャント付きまでここで一元設定できます。')}
+  ${renderMobItemEditor(`${pfx}.armorItems`, '防具装備 (頭・胴・脚・足)', m.armorItems, ENUMS.armorSlots, '素材名のみの指定も、革防具カラー・エンチャント・頭テクスチャもここで一元設定できます。')}
+
+  <div class="section-title"><div><h2>高レベル特殊能力 (爆発 / ビーム / 火炎 / 死亡召喚)</h2></div></div>
+  <div class="field-grid">
+    <div class="subcard">
+      <div class="subcard-head"><strong>爆発 (explosion) ${helpTip('死亡時または一定間隔で爆発ダメージを与えます。')}</strong>
+        <button class="button small ${m.explosion ? 'danger' : 'secondary'}" data-action="toggle-mob-sub" data-mob="${i}" data-field="explosion">${m.explosion ? '無効化' : '＋ 有効化'}</button>
+      </div>
+      ${m.explosion ? `<div class="field-grid">
+        ${selectInput(`${pfx}.explosion.trigger`, 'トリガー', ['DEATH', 'TICK'], { tip: 'DEATH=死亡時, TICK=定期。' })}
+        ${numberInput(`${pfx}.explosion.radius`, '半径', { min: 0, step: 0.5 })}
+        ${numberInput(`${pfx}.explosion.damage`, 'ダメージ', { min: 0, step: 0.5 })}
+        ${numberInput(`${pfx}.explosion.cooldownTicks`, '間隔 (TICK)', { min: 0, hint: ticks(m.explosion.cooldownTicks) })}
+        ${textInput(`${pfx}.explosion.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds' })}
+        ${textInput(`${pfx}.explosion.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles' })}
+      </div>` : '<span class="muted-row">無効</span>'}
+    </div>
+
+    <div class="subcard">
+      <div class="subcard-head"><strong>ビーム (beam) ${helpTip('ガーディアン系などの周期ビーム攻撃。')}</strong>
+        <button class="button small ${m.beam ? 'danger' : 'secondary'}" data-action="toggle-mob-sub" data-mob="${i}" data-field="beam">${m.beam ? '無効化' : '＋ 有効化'}</button>
+      </div>
+      ${m.beam ? `<div class="field-grid">
+        ${numberInput(`${pfx}.beam.cooldownTicks`, '間隔', { min: 1, hint: ticks(m.beam.cooldownTicks) })}
+        ${numberInput(`${pfx}.beam.distance`, '射程距離', { min: 1, step: 1 })}
+        ${numberInput(`${pfx}.beam.damage`, 'ダメージ', { min: 0, step: 0.5 })}
+        ${selectInput(`${pfx}.beam.targetMode`, '対象', ['NEAREST', 'ALL'])}
+        ${checkInput(`${pfx}.beam.requireLineOfSight`, '視線判定', { text: '視線が必要' })}
+        ${textInput(`${pfx}.beam.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds' })}
+      </div>` : '<span class="muted-row">無効</span>'}
+    </div>
+
+    <div class="subcard">
+      <div class="subcard-head"><strong>火炎 (fire) ${helpTip('攻撃時の着火または足元の炎トレイル。')}</strong>
+        <button class="button small ${m.fire ? 'danger' : 'secondary'}" data-action="toggle-mob-sub" data-mob="${i}" data-field="fire">${m.fire ? '無効化' : '＋ 有効化'}</button>
+      </div>
+      ${m.fire ? `<div class="field-grid">
+        ${selectInput(`${pfx}.fire.trigger`, 'トリガー', ['ATTACK', 'TICK'])}
+        ${numberInput(`${pfx}.fire.durationTicks`, '炎上時間', { min: 0, hint: ticks(m.fire.durationTicks) })}
+        ${numberInput(`${pfx}.fire.cooldownTicks`, '間隔', { min: 0, hint: ticks(m.fire.cooldownTicks) })}
+        ${numberInput(`${pfx}.fire.damage`, 'ダメージ', { min: 0, step: 0.5 })}
+      </div>` : '<span class="muted-row">無効</span>'}
+    </div>
+
+    <div class="subcard">
+      <div class="subcard-head"><strong>死亡時召喚 (deathSummon) ${helpTip('撃破された時に子モブを召喚します（Endermite等）。')}</strong>
+        <button class="button small ${m.deathSummon ? 'danger' : 'secondary'}" data-action="toggle-mob-sub" data-mob="${i}" data-field="deathSummon">${m.deathSummon ? '無効化' : '＋ 有効化'}</button>
+      </div>
+      ${m.deathSummon ? `<div class="field-grid">
+        ${selectInput(`${pfx}.deathSummon.mobId`, '召喚モブID', mobChoices(true))}
+        ${numberInput(`${pfx}.deathSummon.count`, '召喚数', { min: 1 })}
+        ${selectInput(`${pfx}.deathSummon.locationMode`, '召喚位置', ['SELF', 'TARGET'])}
+        ${textInput(`${pfx}.deathSummon.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds' })}
+      </div>` : '<span class="muted-row">無効</span>'}
+    </div>
+  </div>
+
+  ${legacyWarnHtml}
+
+  <div class="section-title"><div><h2>詳細アビリティ配列 (${(m.abilityConfigs || []).length})</h2></div>${btn('add-mob-ability', '＋ アビリティ追加', 'secondary small', `data-mob="${i}"`)}</div>
+  ${(m.abilityConfigs || []).map((ab, ai) => renderAbilityCard(ab, `${pfx}.abilityConfigs.${ai}`, `data-action="del-mob-ability" data-mob="${i}" data-ab="${ai}"`)).join('') || '<div class="muted-row">詳細アビリティなし。</div>'}
+
+  <div class="section-title"><div><h2>ラウンド・ウェーブ補正 (${(m.roundModifiers || []).length})</h2></div>${btn('add-mob-modifier', '＋ ラウンド補正追加', 'secondary small', `data-mob="${i}"`)}</div>
+  ${modRows || '<div class="muted-row">ラウンド補正なし。</div>'}
+  `;
+}
+
+// ---------------------------------------------------------------------------
+// 4. Weapons & Ultimates
+// ---------------------------------------------------------------------------
+function renderWeaponsView() {
+  const tab = state.subtabs.weapons || 'weapons';
+  const tabsHtml = `<div class="subtabs">
+    <button class="subtab ${tab === 'weapons' ? 'active' : ''}" data-action="subtab" data-group="weapons" data-tab="weapons">武器 <span class="chip">${contentArr('weapons').length}</span></button>
+    <button class="subtab ${tab === 'ultimates' ? 'active' : ''}" data-action="subtab" data-group="weapons" data-tab="ultimates">アルティメット段階 <span class="chip">${contentArr('ultimates').length}</span></button>
+  </div>`;
+
+  if (tab === 'ultimates') {
+    return renderEntityCollection({
+      root: 'content', key: 'ultimates', idKey: 'weaponId', nameKey: 'displayName', icon: '★',
+      title: '武器・アルティメット', desc: 'アルティメットマシンで強化した時の各レベル性能を設定します。',
+      prefixHtml: tabsHtml,
+      sharedList: state.shared.ultimates, sharedLabel: '共有アルティメット (weapons.json)',
+      labelFn: u => `${u.displayName || u.weaponId} Lv.${u.level}`,
+      subLabelFn: u => `${u.weaponId} · Lv.${u.level}`,
+      renderForm: (u, i) => renderUltimateForm(u, i)
+    });
+  }
+  return renderEntityCollection({
+    root: 'content', key: 'weapons', idKey: 'weaponId', nameKey: 'displayName', icon: '⌁',
+    title: '武器・アルティメット', desc: '銃の性能・射撃方式・弾数・サウンド・特殊効果を設定します。',
+    prefixHtml: tabsHtml,
+    sharedList: state.shared.weapons, sharedLabel: '共有武器 (weapons.json)',
+    renderForm: (w, i) => renderWeaponForm(w, i)
+  });
+}
+
+function renderWeaponForm(w, i) {
+  const pfx = `content.weapons.${i}`;
+  const mode = (w.fireMode || 'SINGLE').toUpperCase();
+  const potionRows = (w.onHitPotionEffects || []).map((ef, ei) => `<div class="subcard">
+    <div class="subcard-head"><strong>命中効果 #${ei + 1}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${pfx}.onHitPotionEffects" data-index="${ei}">×</button></div>
+    <div class="field-grid three">
+      ${textInput(`${pfx}.onHitPotionEffects.${ei}.type`, '効果タイプ', { mono: true, datalist: 'dl-potions' })}
+      ${numberInput(`${pfx}.onHitPotionEffects.${ei}.durationTicks`, '持続時間', { min: 1, hint: ticks(ef.durationTicks) })}
+      ${numberInput(`${pfx}.onHitPotionEffects.${ei}.amplifier`, 'レベル (0=Lv1)', { min: 0 })}
+    </div>
+  </div>`).join('');
+
+  return `
+  <div class="section-title"><div><h2>基本性能</h2></div></div>
+  <div class="field-grid three">
+    ${textInput(`${pfx}.weaponId`, '武器ID', { mono: true, tip: 'ショップや初期武器で参照するID。' })}
+    ${textInput(`${pfx}.displayName`, '表示名', { tip: 'アイテム名やショップ表示名（&色コード可）。' })}
+    ${textInput(`${pfx}.material`, '素材', { mono: true, datalist: 'dl-materials', tip: '銃アイコンとなるBukkit Material名。' })}
+    ${selectInput(`${pfx}.fireMode`, '射撃方式', ENUMS.fireMode, { tip: '弾の飛び方・特殊挙動の種類。' })}
+    ${numberInput(`${pfx}.damage`, '基礎ダメージ', { min: 0.1, step: 0.5, tip: '1発（ショットガンは1ペレット）あたりのダメージ。' })}
+    ${numberInput(`${pfx}.magazineSize`, 'マガジン装弾数', { min: 1, tip: '1リロードで撃てる弾数。' })}
+    ${numberInput(`${pfx}.reserveAmmo`, '予備弾薬数', { min: 0, tip: '所持できる予備弾薬の最大数。' })}
+    ${numberInput(`${pfx}.fireCooldownTicks`, '射撃間隔', { min: 0, hint: ticks(w.fireCooldownTicks), tip: '発射ごとのクールダウンtick（20tick=1秒）。' })}
+    ${numberInput(`${pfx}.reloadTicks`, 'リロード時間', { min: 1, hint: ticks(w.reloadTicks), tip: 'リロード完了までにかかるtick。' })}
+    ${numberInput(`${pfx}.range`, '射程距離', { min: 1, step: 1, tip: '弾が届く最大距離（ブロック）。' })}
+    ${numberInput(`${pfx}.pierceCount`, '貫通数 (-1で無制限)', { min: -1, tip: '0で非貫通、1で2体命中、-1で無制限貫通。' })}
+    ${numberInput(`${pfx}.knockback`, 'ノックバック', { min: 0, step: 0.1, tip: '命中時にモブを押し戻す強さ。' })}
+    ${numberInput(`${pfx}.goldPerHit`, '命中Gold', { min: 0, tip: '命中時に獲得するGold。' })}
+    ${numberInput(`${pfx}.headshotGold`, 'ヘッドショットGold (-1で通常と同じ)', { min: -1, tip: '-1ならgoldPerHitと同額。' })}
+    ${numberInput(`${pfx}.headshotDamageMultiplier`, 'HSダメージ倍率', { min: 0.1, step: 0.1, tip: 'ヘッドショット時のダメージ倍率。' })}
+    ${numberInput(`${pfx}.headshotKnockbackMultiplier`, 'HSノックバック倍率', { min: 0, step: 0.1, tip: 'ヘッドショット時のノックバック倍率。' })}
+  </div>
+  <div class="field-grid three" style="margin-top:10px">
+    ${checkInput(`${pfx}.infiniteAmmo`, '無限弾薬', { text: '弾薬を消費しない', tip: '予備弾が減らなくなります。' })}
+    ${checkInput(`${pfx}.autoReloadOnEmpty`, '自動リロード', { text: '弾切れ時に自動リロード', tip: 'マガジン0になった瞬間に自動でリロード開始します。' })}
+    ${checkInput(`${pfx}.headshotArmorPierce`, 'HS防具貫通', { text: 'HS時に防具無視', tip: 'ヘッドショット時に敵の防御を貫通します。' })}
+  </div>
+
+  <div class="section-title"><div><h2>方式別詳細パラメータ (方式: ${esc(mode)})</h2><p>該当しない方式の項目はデフォルトのままで構いません</p></div></div>
+  <div class="field-grid three">
+    ${numberInput(`${pfx}.pelletCount`, 'ペレット数 (SHOTGUN)', { min: 1, tip: 'ショットガン1射撃の散弾数。' })}
+    ${numberInput(`${pfx}.spreadDegrees`, '拡散角度 (SHOTGUN)', { min: 0, step: 0.5, tip: '散弾の広がり角度（度）。' })}
+    ${numberInput(`${pfx}.burstCount`, 'バースト数 (BURST)', { min: 1, tip: '1クリックで連射する弾数。' })}
+    ${numberInput(`${pfx}.burstIntervalTicks`, 'バースト間隔 (BURST)', { min: 1, hint: ticks(w.burstIntervalTicks), tip: '連射中の各発の間隔tick。' })}
+    ${numberInput(`${pfx}.chainTargets`, '連鎖数 (CHAIN)', { min: 0, tip: '初弾後に連鎖する最大敵数。' })}
+    ${numberInput(`${pfx}.chainRadius`, '連鎖半径 (CHAIN)', { min: 0, step: 0.5, tip: '次の敵を探す距離（ブロック）。' })}
+    ${numberInput(`${pfx}.chainDamageMultiplier`, '連鎖ダメージ倍率', { min: 0, step: 0.1, tip: 'chainDamage=-1の時に使われる倍率。' })}
+    ${numberInput(`${pfx}.chainDamage`, '連鎖固定ダメージ (-1で倍率使用)', { min: -1, step: 0.5, tip: '固定値を指定したい場合に入力。' })}
+    ${numberInput(`${pfx}.chainKnockback`, '連鎖ノックバック (-1で通常)', { min: -1, step: 0.1 })}
+    ${checkInput(`${pfx}.chainGold`, '連鎖Gold', { text: '連鎖ヒットでもGold付与' })}
+    ${numberInput(`${pfx}.fireTicks`, '炎上時間 (FIRE)', { min: 0, hint: ticks(w.fireTicks), tip: '命中した敵を燃やすtick。' })}
+    ${arrayInput(`${pfx}.targetMobIds`, '特効対象モブID (TYPE_EFFECTIVE)', { mono: true, tip: '倍率を適用するモブID（カンマ区切り）。' })}
+    ${numberInput(`${pfx}.targetMultiplier`, '特効ダメージ倍率', { min: 0, step: 0.1 })}
+    ${numberInput(`${pfx}.explosionRadius`, '爆発半径 (PROJECTILE_EXPLOSIVE)', { min: 0, step: 0.5 })}
+    ${numberInput(`${pfx}.explosionDamage`, '爆発ダメージ (0で基礎ダメ)', { min: 0, step: 0.5 })}
+    ${textInput(`${pfx}.projectileVisualMaterial`, '飛翔体見た目素材', { mono: true, datalist: 'dl-materials', tip: 'ロケット弾などの飛翔体アイテム素材。' })}
+    ${numberInput(`${pfx}.projectileSpeed`, '弾速 (PROJECTILE)', { min: 0.1, step: 0.1 })}
+    ${numberInput(`${pfx}.specialRadius`, '特殊範囲半径 (SPECIAL)', { min: 0, step: 0.5 })}
+    ${numberInput(`${pfx}.specialMaxTargets`, '特殊最大対象数 (SPECIAL)', { min: 0 })}
+    ${numberInput(`${pfx}.specialCooldownTicks`, '特殊クールダウン (SPECIAL)', { min: 0, hint: ticks(w.specialCooldownTicks) })}
+    ${numberInput(`${pfx}.specialKnockback`, '特殊ノックバック (SPECIAL)', { min: 0, step: 0.1 })}
+  </div>
+
+  <div class="section-title"><div><h2>命中時ポーション効果 (${(w.onHitPotionEffects || []).length})</h2></div>${btn('add-nested-arr', '＋ 効果追加', 'secondary small', `data-path="${pfx}.onHitPotionEffects" data-kind="weaponPotion"`)}</div>
+  ${potionRows || '<div class="muted-row">命中時ポーション効果はありません。</div>'}
+
+  <div class="section-title"><div><h2>演出・サウンド</h2></div></div>
+  <div class="field-grid three">
+    ${selectInput(`${pfx}.projectile.type`, '弾道トレイル演出', ENUMS.projectileType, { tip: '銃弾パーティクルの見た目プリセット。' })}
+    ${textInput(`${pfx}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: 'Bukkit Particle名。' })}
+    ${textInput(`${pfx}.sound`, '射撃サウンド', { mono: true, datalist: 'dl-sounds', tip: 'Bukkit Sound名。' })}
+    ${numberInput(`${pfx}.soundVolume`, '射撃音量', { min: 0, step: 0.05 })}
+    ${numberInput(`${pfx}.soundPitch`, '射撃ピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05 })}
+    ${textInput(`${pfx}.emptySound`, '空撃ちサウンド', { mono: true, datalist: 'dl-sounds' })}
+    ${numberInput(`${pfx}.emptySoundVolume`, '空撃ち音量', { min: 0, step: 0.05 })}
+    ${numberInput(`${pfx}.emptySoundPitch`, '空撃ちピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05 })}
+  </div>`;
+}
+
+function renderUltimateForm(u, i) {
+  const pfx = `content.ultimates.${i}`;
+  return `<div class="callout"><strong>継承ルール:</strong> <code>-1</code>（貫通数・連鎖ダメージ等は <code>-2</code>）または空欄を指定した項目は、元の武器定義から自動継承されます。</div>
+  <div class="field-grid three" style="margin-top:12px">
+    ${selectInput(`${pfx}.weaponId`, '元武器ID', weaponChoices(true), { tip: '強化対象となる元の武器ID。' })}
+    ${numberInput(`${pfx}.level`, '強化レベル (1〜)', { min: 1, tip: '1から連番で段階を設定します。' })}
+    ${textInput(`${pfx}.displayName`, '強化後表示名', { tip: '例: &6Ultimate Pistol' })}
+    ${selectInput(`${pfx}.fireMode`, '射撃方式 (空で継承)', [['', '-- 元武器から継承 --'], ...ENUMS.fireMode])}
+    ${numberInput(`${pfx}.magazineSize`, 'マガジン装弾数', { min: 1 })}
+    ${numberInput(`${pfx}.reserveAmmo`, '予備弾薬数', { min: 0 })}
+    ${numberInput(`${pfx}.damage`, 'ダメージ', { min: 0.1, step: 0.5 })}
+    ${numberInput(`${pfx}.fireCooldownTicks`, '射撃間隔', { min: 0, hint: ticks(u.fireCooldownTicks) })}
+    ${numberInput(`${pfx}.reloadTicks`, 'リロード時間', { min: 1, hint: ticks(u.reloadTicks) })}
+    ${numberInput(`${pfx}.range`, '射程距離', { min: 1, step: 1 })}
+    ${numberInput(`${pfx}.pierceCount`, '貫通数 (-2で継承/-1無制限)', { min: -2 })}
+    ${numberInput(`${pfx}.knockback`, 'ノックバック (-1で継承)', { min: -1, step: 0.1 })}
+    ${numberInput(`${pfx}.goldPerHit`, '命中Gold', { min: 0 })}
+    ${numberInput(`${pfx}.headshotGold`, 'HS Gold (-2で継承)', { min: -2 })}
+    ${numberInput(`${pfx}.pelletCount`, 'ペレット数 (-1で継承)', { min: -1 })}
+    ${numberInput(`${pfx}.spreadDegrees`, '拡散角度 (-1で継承)', { min: -1, step: 0.5 })}
+    ${numberInput(`${pfx}.burstCount`, 'バースト数 (-1で継承)', { min: -1 })}
+    ${numberInput(`${pfx}.burstIntervalTicks`, 'バースト間隔 (-1で継承)', { min: -1 })}
+    ${numberInput(`${pfx}.chainTargets`, '連鎖数 (-1で継承)', { min: -1 })}
+    ${numberInput(`${pfx}.chainRadius`, '連鎖半径 (-1で継承)', { min: -1, step: 0.5 })}
+    ${numberInput(`${pfx}.fireTicks`, '炎上時間 (-1で継承)', { min: -1 })}
+    ${numberInput(`${pfx}.explosionRadius`, '爆発半径 (-1で継承)', { min: -1, step: 0.5 })}
+    ${numberInput(`${pfx}.explosionDamage`, '爆発ダメージ (-1で継承)', { min: -1, step: 0.5 })}
+    ${textInput(`${pfx}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles' })}
+    ${textInput(`${pfx}.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds' })}
+    ${numberInput(`${pfx}.soundVolume`, '音量 (-1で継承)', { min: -1, step: 0.05 })}
+    ${numberInput(`${pfx}.soundPitch`, 'ピッチ (-1で継承)', { min: -1, max: 2, step: 0.05 })}
+  </div>`;
+}
+
+// ---------------------------------------------------------------------------
+// 5. Facilities (Shops, PowerSwitches, TeamMachines, UltimateMachines, LuckyChests, Leaderboards, Scripted)
+// ---------------------------------------------------------------------------
+function renderFacilitiesView() {
+  const tab = state.subtabs.facilities || 'shops';
+  const tabs = [
+    ['shops', 'ショップ', spatialArr('shops').length],
+    ['powerSwitches', 'パワースイッチ', spatialArr('powerSwitches').length],
+    ['teamMachines', 'チームマシン', spatialArr('teamMachines').length],
+    ['ultimateMachines', 'アルティメット', spatialArr('ultimateMachines').length],
+    ['luckyChests', 'ラッキーチェスト', spatialArr('luckyChests').length],
+    ['leaderboardHolograms', 'ランキング表示', spatialArr('leaderboardHolograms').length],
+    ['scriptedInteractions', 'スクリプト地点', spatialArr('scriptedInteractions').length]
+  ];
+  const tabsHtml = `<div class="subtabs">${tabs.map(([k, l, c]) =>
+    `<button class="subtab ${tab === k ? 'active' : ''}" data-action="subtab" data-group="facilities" data-tab="${k}">${l} <span class="chip">${c}</span></button>`
+  ).join('')}</div>`;
+
+  const configs = {
+    shops: { key: 'shops', idKey: 'shopId', nameKey: 'displayName', icon: '▣', desc: '武器・弾薬・防具・パーク・スキルの販売所を設定します。', render: renderShopForm },
+    powerSwitches: { key: 'powerSwitches', idKey: 'switchId', nameKey: 'displayName', icon: '⚡', desc: '電源スイッチの価格・エリア・動作を設定します。', render: renderPowerSwitchForm },
+    teamMachines: { key: 'teamMachines', idKey: 'machineId', nameKey: 'displayName', icon: '⚙', desc: 'チームマシンのGUI構成と各オプションを設定します。', render: renderTeamMachineForm },
+    ultimateMachines: { key: 'ultimateMachines', idKey: 'machineId', nameKey: 'machineId', icon: '★', desc: '武器強化マシンの価格と電源条件を設定します。', render: renderUltimateMachineForm },
+    luckyChests: { key: 'luckyChests', idKey: 'chestId', nameKey: 'displayName', icon: '◈', desc: 'ラッキーチェストの価格・抽選武器プール・移動設定を編集します。', shared: state.shared.luckyChests, sharedLabel: '共有チェストテンプレート', render: renderLuckyChestForm },
+    leaderboardHolograms: { key: 'leaderboardHolograms', idKey: 'hologramId', nameKey: 'hologramId', icon: '🏆', desc: '待機ロビーに設置するランキングホログラムを設定します。', render: renderLeaderboardForm },
+    scriptedInteractions: { key: 'scriptedInteractions', idKey: 'interactionId', nameKey: 'interactionId', icon: '✦', desc: '謎解きやシークレットルーム等のスクリプト仕掛けを設定します。', render: renderScriptedForm }
+  };
+  const cfg = configs[tab] || configs.shops;
+  return renderEntityCollection({
+    root: 'spatial', key: cfg.key, idKey: cfg.idKey, nameKey: cfg.nameKey, icon: cfg.icon,
+    title: 'ショップ・設置物', desc: cfg.desc, prefixHtml: tabsHtml,
+    sharedList: cfg.shared, sharedLabel: cfg.sharedLabel,
+    renderForm: cfg.render
+  });
+}
+
+function renderShopForm(s, i) {
+  const pfx = `spatial.shops.${i}`;
+  const t = (s.type || 'WEAPON').toUpperCase();
+  const hasArmorTiers = contentArr('armorTiers').length > 0;
+  const hasDirectArmorPieces = Object.values(s.armorPieces || {}).some(v => String(v || '').trim().length > 0);
+  return `<div class="field-grid three">
+    ${textInput(`${pfx}.shopId`, 'ショップID', { mono: true, tip: '一意のショップID。' })}
+    ${textInput(`${pfx}.displayName`, '表示名', { tip: 'ホログラム等に表示される名前。' })}
+    ${selectInput(`${pfx}.type`, 'ショップ種別', ENUMS.shopType, { tip: 'WEAPON=武器, AMMO=弾薬, ARMOR=防具, PERK=パーク, SKILL=スキル。' })}
+    ${selectInput(`${pfx}.areaId`, '所属エリア', areaChoices(true), { tip: 'このエリアが開いている時のみ有効になります。' })}
+    ${numberInput(`${pfx}.price`, '購入価格 (Gold)', { min: 0, tip: '0にすると防具Tierやパーク定義側のデフォルト価格を使用します。1以上でショップ価格を優先。' })}
+    ${selectInput(`${pfx}.purchaseMode`, '購入モード', ENUMS.purchaseMode, { tip: 'AUTO=従来通り, SINGLE=1回のみ, UPGRADE=段階強化（防具では各Tierを順番に購入）。' })}
+    ${checkInput(`${pfx}.enabled`, '有効状態', { text: '購入可能にする' })}
+    ${checkInput(`${pfx}.requiresPower`, '電源条件', { text: '電源ONが必要', tip: 'trueにするとパワースイッチONまで購入・表示されません。' })}
+  </div>
+  <div class="section-title"><div><h2>販売対象 (${esc(t)})</h2></div></div>
+  <div class="field-grid three">
+    ${t === 'WEAPON' ? selectInput(`${pfx}.weaponId`, '販売武器ID', weaponChoices(true), { tip: '販売する銃。ローカルまたは共有武器から選択。' }) : ''}
+    ${t === 'WEAPON' ? numberInput(`${pfx}.refillPrice`, '弾薬補充価格 (Gold)', { min: 0, tip: '既に同じ銃を手持ちしている時の弾薬補充価格。' }) : ''}
+    ${t === 'AMMO' ? selectInput(`${pfx}.target`, '補充対象', ENUMS.ammoTarget, { tip: 'HELD_WEAPON=手持ち武器, ALL_WEAPONS=所持中の全武器。' }) : ''}
+    ${t === 'ARMOR' ? numberInput(`${pfx}.armorTier`, '防具Tier番号 (0=UPGRADE時自動)', { min: 0, tip: '「パーク・スキル・防具 → 防具Tier」のTier番号を指定。UPGRADE時は0で所持段階の次を販売。' }) : ''}
+    ${t === 'ARMOR' && (s.armorTierId || state.detailMode) ? textInput(`${pfx}.armorTierId`, '防具TierID (旧互換・通常空欄)', { mono: true, placeholder: 'tier_1 / next', tip: '防具Tier番号(>0)がある場合はそちらが優先されます。' }) : ''}
+    ${t === 'PERK' ? selectInput(`${pfx}.perkId`, 'パークID', perkChoices(), { tip: '販売するパーク。' }) : ''}
+    ${t === 'SKILL' ? selectInput(`${pfx}.skillId`, 'スキルID', skillChoices(), { tip: '販売するアクティブスキル。' }) : ''}
+  </div>
+  ${t === 'ARMOR' && (!hasArmorTiers || hasDirectArmorPieces) ? `<div class="subcard" style="margin-top:10px"><div class="subcard-head"><strong>直指定防具パーツ (armorTiers未使用時のみ有効)</strong></div>${hasArmorTiers ? '<p class="muted-note" style="margin-bottom:8px">※現在「防具Tier」定義が存在するため、この直指定パーツは実行時に無視されます（防具Tier側を使用してください）。</p>' : ''}<div class="field-grid four">
+    ${textInput(`${pfx}.armorPieces.helmet`, '頭', { mono: true, datalist: 'dl-materials' })}
+    ${textInput(`${pfx}.armorPieces.chestplate`, '胴', { mono: true, datalist: 'dl-materials' })}
+    ${textInput(`${pfx}.armorPieces.leggings`, '脚', { mono: true, datalist: 'dl-materials' })}
+    ${textInput(`${pfx}.armorPieces.boots`, '足', { mono: true, datalist: 'dl-materials' })}
+  </div></div>` : t === 'ARMOR' && hasArmorTiers ? '<p class="muted-note" style="margin-top:8px">※防具の中身と価格は「パーク・スキル・防具 → 防具Tier」で定義したものが参照されます。</p>' : ''}
+  ${locationEditor(`${pfx}.location`, '設置座標', s.location)}
+  ${hologramFields(`${pfx}.hologram`)}`;
+}
+
+function renderPowerSwitchForm(sw, i) {
+  const pfx = `spatial.powerSwitches.${i}`;
+  return `<div class="field-grid three">
+    ${textInput(`${pfx}.switchId`, 'スイッチID', { mono: true })}
+    ${textInput(`${pfx}.displayName`, '表示名')}
+    ${selectInput(`${pfx}.areaId`, '所属エリア', areaChoices(true))}
+    ${numberInput(`${pfx}.price`, '起動価格 (Gold)', { min: 0 })}
+    ${checkInput(`${pfx}.enabled`, '有効', { text: '使用可能にする' })}
+    ${checkInput(`${pfx}.oneTime`, '1回限り', { text: '1試合に1回のみ起動' })}
+  </div>
+  ${locationEditor(`${pfx}.location`, '設置座標', sw.location)}
+  ${hologramFields(`${pfx}.hologram`)}`;
+}
+
+function renderTeamMachineForm(tm, i) {
+  const pfx = `spatial.teamMachines.${i}`;
+  const optRows = (tm.options || []).map((o, oi) => `<div class="subcard">
+    <div class="subcard-head"><strong>オプション #${oi + 1}: ${esc(o.displayName || o.optionId)}</strong>
+      <button class="tiny-button danger" data-action="del-nested-arr" data-path="${pfx}.options" data-index="${oi}">×</button>
+    </div>
+    <div class="field-grid three">
+      ${textInput(`${pfx}.options.${oi}.optionId`, 'オプションID', { mono: true })}
+      ${textInput(`${pfx}.options.${oi}.displayName`, '表示名')}
+      ${selectInput(`${pfx}.options.${oi}.type`, '効果タイプ', ENUMS.teamOptionType, { tip: 'AMMO_SUPPLY=全員弾補充, FULL_REVIVE=全員蘇生, DRAGON_WRATH=周囲広範囲雷撃。' })}
+      ${textInput(`${pfx}.options.${oi}.material`, 'GUIアイコン素材', { mono: true, datalist: 'dl-materials' })}
+      ${numberInput(`${pfx}.options.${oi}.slot`, 'GUIスロット', { min: 0, max: 53, tip: 'インベントリGUI内の配置番号（0始まり）。重複不可。' })}
+      ${numberInput(`${pfx}.options.${oi}.price`, '基本価格 (Gold)', { min: 0 })}
+      ${numberInput(`${pfx}.options.${oi}.priceIncreasePerUse`, '使用毎の値上げ', { min: 0 })}
+      ${numberInput(`${pfx}.options.${oi}.delayTicks`, '発動遅延', { min: 0, hint: ticks(o.delayTicks) })}
+      ${numberInput(`${pfx}.options.${oi}.cooldownTicks`, 'クールダウン', { min: 0, hint: ticks(o.cooldownTicks) })}
+      ${numberInput(`${pfx}.options.${oi}.range`, '効果範囲 (DRAGON_WRATH)', { min: 0, step: 0.5 })}
+      ${numberInput(`${pfx}.options.${oi}.damage`, 'ダメージ (DRAGON_WRATH)', { min: 0, step: 1 })}
+    </div>
+    ${textareaLinesInput(`${pfx}.options.${oi}.lore`, '説明文 (1行ずつ)', { rows: 2 })}
+  </div>`).join('');
+
+  return `<div class="field-grid three">
+    ${textInput(`${pfx}.machineId`, 'マシンID', { mono: true })}
+    ${textInput(`${pfx}.displayName`, '表示名')}
+    ${textInput(`${pfx}.type`, 'マシン種別', { mono: true, placeholder: 'DEFAULT' })}
+    ${selectInput(`${pfx}.areaId`, '所属エリア', areaChoices(true))}
+    ${numberInput(`${pfx}.price`, '基本価格', { min: 0 })}
+    ${textInput(`${pfx}.guiTitle`, 'GUIタイトル')}
+    ${numberInput(`${pfx}.guiRows`, 'GUI行数 (1-6)', { min: 1, max: 6 })}
+    ${numberInput(`${pfx}.cooldownTicks`, 'マシン共通CD', { min: 0, hint: ticks(tm.cooldownTicks) })}
+    ${checkInput(`${pfx}.enabled`, '有効', { text: '使用可能にする' })}
+    ${checkInput(`${pfx}.requiresPower`, '電源条件', { text: '電源ONが必要' })}
+  </div>
+  <div class="section-title"><div><h2>GUIオプション (${(tm.options || []).length})</h2></div>${btn('add-nested-arr', '＋ オプション追加', 'secondary small', `data-path="${pfx}.options" data-kind="teamOption"`)}</div>
+  ${optRows || '<div class="muted-row">少なくとも1つのGUIオプションが必要です。</div>'}
+  ${locationEditor(`${pfx}.location`, '設置座標', tm.location)}
+  ${hologramFields(`${pfx}.hologram`)}`;
+}
+
+function renderUltimateMachineForm(um, i) {
+  const pfx = `spatial.ultimateMachines.${i}`;
+  return `<div class="field-grid three">
+    ${textInput(`${pfx}.machineId`, 'マシンID', { mono: true })}
+    ${selectInput(`${pfx}.areaId`, '所属エリア', areaChoices(true))}
+    ${numberInput(`${pfx}.price`, '強化価格 (Gold)', { min: 0 })}
+    ${checkInput(`${pfx}.requiresPower`, '電源条件', { text: '電源ONが必要' })}
+  </div>
+  ${locationEditor(`${pfx}.location`, '設置座標', um.location)}
+  ${hologramFields(`${pfx}.hologram`)}`;
+}
+
+function renderLuckyChestForm(ch, i) {
+  const pfx = `spatial.luckyChests.${i}`;
+  const tmplChoices = [['', '-- マップ固有設定を使用 --'], ...(state.shared.luckyChests || []).map(c => [c.chestId, `${c.displayName || c.chestId} (${c.chestId}) [共有]`])];
+  const poolRows = (ch.weaponPool || []).map((w, wi) => `<tr>
+    <td><select class="control" data-path="${pfx}.weaponPool.${wi}.weaponId">${weaponChoices(true).map(([v, l]) => `<option value="${esc(v)}" ${v === w.weaponId ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></td>
+    <td><input class="control mono inline-number" type="number" min="0.1" step="0.1" data-path="${pfx}.weaponPool.${wi}.weight" value="${esc(w.weight ?? 1)}"></td>
+    <td><button class="tiny-button danger" data-action="del-nested-arr" data-path="${pfx}.weaponPool" data-index="${wi}">×</button></td>
+  </tr>`).join('');
+
+  return `<div class="field-grid three">
+    ${textInput(`${pfx}.chestId`, 'チェストID', { mono: true })}
+    ${textInput(`${pfx}.displayName`, '表示名')}
+    ${selectInput(`${pfx}.globalTemplateId`, '共有テンプレート参照', tmplChoices, { tip: '指定すると中身を共有テンプレートから取得し、座標のみマップ側を使用します。' })}
+    ${selectInput(`${pfx}.areaId`, '所属エリア', areaChoices(true))}
+    ${numberInput(`${pfx}.price`, '抽選価格 (Gold)', { min: 0 })}
+    ${numberInput(`${pfx}.rollTicks`, '抽選演出時間', { min: 1, hint: ticks(ch.rollTicks) })}
+    ${numberInput(`${pfx}.claimTicks`, '受取猶予時間', { min: 1, hint: ticks(ch.claimTicks) })}
+    ${numberInput(`${pfx}.moveAfterUses`, '移動回数目安 (0で移動なし)', { min: 0 })}
+    ${selectInput(`${pfx}.slotFullPolicy`, 'スロット満杯時', ENUMS.slotFullPolicy, { tip: 'REPLACE_HELD=手持ち武器を置換, REPLACE_FIRST=先頭置換, REJECT=受取拒否。' })}
+    ${checkInput(`${pfx}.enabled`, '有効', { text: '使用可能にする' })}
+    ${checkInput(`${pfx}.requiresPower`, '電源条件', { text: '電源ONが必要' })}
+    ${checkInput(`${pfx}.moveEnabled`, '場所移動あり', { text: '他チェストへ移動する' })}
+  </div>
+  <div class="section-title"><div><h2>抽選武器プール (${(ch.weaponPool || []).length})</h2></div>${btn('add-nested-arr', '＋ 武器追加', 'secondary small', `data-path="${pfx}.weaponPool" data-kind="chestWeapon"`)}</div>
+  <div class="table-wrap"><table><thead><tr><th>武器</th><th>重み (確率比率)</th><th></th></tr></thead><tbody>${poolRows || '<tr><td colspan="3" class="muted-row">武器を1つ以上追加してください。</td></tr>'}</tbody></table></div>
+  ${locationEditor(`${pfx}.location`, '設置座標', ch.location)}
+  ${hologramFields(`${pfx}.hologram`)}`;
+}
+
+function renderLeaderboardForm(lb, i) {
+  const pfx = `spatial.leaderboardHolograms.${i}`;
+  return `<div class="field-grid three">
+    ${textInput(`${pfx}.hologramId`, 'ホログラムID', { mono: true })}
+    ${selectInput(`${pfx}.metric`, '集計指標', ENUMS.lbMetric)}
+    ${textInput(`${pfx}.difficultyId`, '難易度フィルタ (空/*で全難易度)', { mono: true })}
+    ${selectInput(`${pfx}.period`, '初期表示期間', ENUMS.lbPeriod)}
+    ${selectInput(`${pfx}.clickAction`, 'クリック動作', ENUMS.lbClickAction)}
+    ${checkInput(`${pfx}.enabled`, '有効', { text: '表示する' })}
+  </div>
+  ${locationEditor(`${pfx}.location`, '設置座標', lb.location)}
+  ${hologramFields(`${pfx}.hologram`)}`;
+}
+
+function renderScriptedActionsList(actions, prefix, listKey) {
+  const rows = (actions || []).map((a, ai) => {
+    const t = (a.type || 'MESSAGE').toUpperCase();
+    return `<div class="subcard">
+      <div class="subcard-head"><strong>アクション #${ai + 1}: ${esc(t)}</strong>
+        <button class="tiny-button danger" data-action="del-nested-arr" data-path="${prefix}.${listKey}" data-index="${ai}">×</button>
+      </div>
+      <div class="field-grid three">
+        ${selectInput(`${prefix}.${listKey}.${ai}.type`, 'アクション種別', ENUMS.scriptedActionType)}
+        ${numberInput(`${prefix}.${listKey}.${ai}.delayTicks`, '遅延時間', { min: 0, hint: ticks(a.delayTicks) })}
+        ${t === 'MESSAGE' ? textInput(`${prefix}.${listKey}.${ai}.message`, 'メッセージ', { span: 2 }) : ''}
+        ${t === 'GOLD' ? numberInput(`${prefix}.${listKey}.${ai}.amount`, 'Gold変化量', {}) : ''}
+        ${t === 'RANDOM_GOLD' ? numberInput(`${prefix}.${listKey}.${ai}.minAmount`, '最小Gold', { min: 0 }) : ''}
+        ${t === 'RANDOM_GOLD' ? numberInput(`${prefix}.${listKey}.${ai}.maxAmount`, '最大Gold', { min: 0 }) : ''}
+        ${t === 'POTION' ? textInput(`${prefix}.${listKey}.${ai}.effect`, 'ポーション', { mono: true, datalist: 'dl-potions' }) : ''}
+        ${t === 'POTION' ? numberInput(`${prefix}.${listKey}.${ai}.durationTicks`, '持続tick', { min: 1 }) : ''}
+        ${t === 'POTION' ? numberInput(`${prefix}.${listKey}.${ai}.amplifier`, 'レベル (0=Lv1)', { min: 0 }) : ''}
+        ${t === 'SOUND' ? textInput(`${prefix}.${listKey}.${ai}.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds' }) : ''}
+        ${t === 'TITLE' ? textInput(`${prefix}.${listKey}.${ai}.title`, 'タイトル') : ''}
+        ${t === 'TITLE' ? textInput(`${prefix}.${listKey}.${ai}.subtitle`, 'サブタイトル') : ''}
+      </div>
+      ${t === 'TELEPORT' ? locationEditor(`${prefix}.${listKey}.${ai}.destination`, 'テレポート先座標', a.destination) : ''}
+    </div>`;
+  }).join('');
+  return `<div class="section-title"><div><h2>${listKey === 'actions' ? '通常/正解アクション' : '不正解アクション'} (${(actions || []).length})</h2></div>${btn('add-nested-arr', '＋ アクション追加', 'secondary small', `data-path="${prefix}.${listKey}" data-kind="scriptedAction"`)}</div>
+  ${rows || '<div class="muted-row">アクションなし。</div>'}`;
+}
+
+function renderScriptedForm(sc, i) {
+  const pfx = `spatial.scriptedInteractions.${i}`;
+  return `<div class="field-grid three">
+    ${textInput(`${pfx}.interactionId`, 'スクリプトID', { mono: true })}
+    ${selectInput(`${pfx}.areaId`, '所属エリア', areaChoices(true))}
+    ${numberInput(`${pfx}.interactionRange`, '反応距離', { min: 0.5, step: 0.5 })}
+    ${selectInput(`${pfx}.oneTimeScope`, '1回制限スコープ', ENUMS.oneTimeScope)}
+    ${textInput(`${pfx}.randomGroup`, 'ランダムグループID (任意)', { mono: true, tip: '同じグループ内でランダムに1つだけが正解になります（2件以上必要）。' })}
+    ${checkInput(`${pfx}.enabled`, '有効', { text: '有効化する' })}
+  </div>
+  ${locationEditor(`${pfx}.location`, '反応座標', sc.location)}
+  ${renderScriptedActionsList(sc.actions, pfx, 'actions')}
+  ${renderScriptedActionsList(sc.wrongActions, pfx, 'wrongActions')}`;
+}
+
+// ---------------------------------------------------------------------------
+// 6. Progression & PowerUps
+// ---------------------------------------------------------------------------
+function renderProgressionView() {
+  const tab = state.subtabs.progression || 'armorTiers';
+  const tabs = [
+    ['armorTiers', '防具Tier', contentArr('armorTiers').length],
+    ['perks', 'パーク', contentArr('perks').length],
+    ['skills', 'スキル', contentArr('skills').length],
+    ['powerUps', 'パワーアップ', contentArr('powerUps').length]
+  ];
+  const tabsHtml = `<div class="subtabs">${tabs.map(([k, l, c]) =>
+    `<button class="subtab ${tab === k ? 'active' : ''}" data-action="subtab" data-group="progression" data-tab="${k}">${l} <span class="chip">${c}</span></button>`
+  ).join('')}</div>`;
+
+  if (tab === 'armorTiers') {
+    return renderEntityCollection({
+      root: 'content', key: 'armorTiers', idKey: 'tier', nameKey: 'tier', icon: '🛡',
+      title: 'パーク・スキル・防具・パワーアップ', desc: '防具の段階的Tier構成を定義します。',
+      prefixHtml: tabsHtml,
+      sharedList: state.shared.armorTiers, sharedLabel: '共有防具Tier',
+      labelFn: t => `Tier ${t.tier}`, subLabelFn: t => `${t.price} Gold`,
+      renderForm: (t, i) => `<div class="field-grid">
+        ${numberInput(`content.armorTiers.${i}.tier`, 'Tier番号 (1-99)', { min: 0, max: 99 })}
+        ${numberInput(`content.armorTiers.${i}.price`, '価格 (Gold)', { min: 0 })}
+      </div>
+      <div class="subcard" style="margin-top:12px"><div class="subcard-head"><strong>防具パーツ</strong></div><div class="field-grid four">
+        ${textInput(`content.armorTiers.${i}.armorPieces.helmet`, '頭', { mono: true, datalist: 'dl-materials' })}
+        ${textInput(`content.armorTiers.${i}.armorPieces.chestplate`, '胴', { mono: true, datalist: 'dl-materials' })}
+        ${textInput(`content.armorTiers.${i}.armorPieces.leggings`, '脚', { mono: true, datalist: 'dl-materials' })}
+        ${textInput(`content.armorTiers.${i}.armorPieces.boots`, '足', { mono: true, datalist: 'dl-materials' })}
+      </div></div>`
+    });
+  }
+  if (tab === 'perks') {
+    return renderEntityCollection({
+      root: 'content', key: 'perks', idKey: 'perkId', nameKey: 'displayName', icon: '✦',
+      title: 'パーク・スキル・防具・パワーアップ', desc: 'プレイヤーが購入して装着できるパッシブパークを編集します。',
+      prefixHtml: tabsHtml,
+      sharedList: state.shared.perks, sharedLabel: '共有パーク定義',
+      renderForm: (p, i) => {
+        const pfx = `content.perks.${i}`;
+        const effRows = (p.effects || []).map((e, ei) => `<div class="subcard">
+          <div class="subcard-head"><strong>効果 #${ei + 1}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${pfx}.effects" data-index="${ei}">×</button></div>
+          <div class="field-grid four">
+            ${selectInput(`${pfx}.effects.${ei}.type`, '効果種別', ENUMS.perkEffectType)}
+            ${numberInput(`${pfx}.effects.${ei}.amount`, '効果量', { step: 0.1, tip: 'MAX_HEALTHは増加体力、QUICK_FIREは間隔倍率(例:0.75)、FAST_REVIVEは蘇生時間倍率(例:0.5)。' })}
+            ${numberInput(`${pfx}.effects.${ei}.amplifier`, 'ポーションLv (0=Lv1)', { min: 0 })}
+            ${numberInput(`${pfx}.effects.${ei}.durationTicks`, '付与持続tick', { min: 1 })}
+          </div>
+        </div>`).join('');
+        return `<div class="field-grid three">
+          ${textInput(`${pfx}.perkId`, 'パークID', { mono: true })}
+          ${textInput(`${pfx}.displayName`, '表示名')}
+          ${textInput(`${pfx}.icon`, 'アイコン素材', { mono: true, datalist: 'dl-materials' })}
+          ${numberInput(`${pfx}.price`, 'デフォルト価格 (Gold)', { min: 0 })}
+          ${numberInput(`${pfx}.maxLevel`, '最大レベル', { min: 1 })}
+          ${checkInput(`${pfx}.enabled`, '有効', { text: '有効化' })}
+          ${checkInput(`${pfx}.requiresPower`, '電源条件', { text: '電源ONが必要' })}
+        </div>
+        <div class="section-title"><div><h2>パーク効果 (${(p.effects || []).length})</h2></div>${btn('add-nested-arr', '＋ 効果追加', 'secondary small', `data-path="${pfx}.effects" data-kind="perkEffect"`)}</div>
+        ${effRows || '<div class="muted-row">効果がありません。</div>'}`;
+      }
+    });
+  }
+  if (tab === 'skills') {
+    return renderEntityCollection({
+      root: 'content', key: 'skills', idKey: 'skillId', nameKey: 'displayName', icon: '✧',
+      title: 'パーク・スキル・防具・パワーアップ', desc: 'アクティブスキル（Healing / Lightning Rod等）を編集します。',
+      prefixHtml: tabsHtml,
+      sharedList: state.shared.skills, sharedLabel: '共有スキル定義',
+      renderForm: (sk, i) => `<div class="field-grid three">
+        ${textInput(`content.skills.${i}.skillId`, 'スキルID', { mono: true })}
+        ${textInput(`content.skills.${i}.displayName`, '表示名')}
+        ${selectInput(`content.skills.${i}.type`, '種類', ENUMS.skillType)}
+        ${textInput(`content.skills.${i}.icon`, 'アイコン素材', { mono: true, datalist: 'dl-materials' })}
+        ${numberInput(`content.skills.${i}.price`, '価格 (Gold)', { min: 0 })}
+        ${numberInput(`content.skills.${i}.cooldownTicks`, 'クールダウン', { min: 0, hint: ticks(sk.cooldownTicks) })}
+        ${numberInput(`content.skills.${i}.range`, '効果範囲', { min: 0.5, step: 0.5 })}
+        ${numberInput(`content.skills.${i}.healAmount`, '自己回復量 (HEAL)', { min: 0, step: 0.5 })}
+        ${numberInput(`content.skills.${i}.allyHealAmount`, '味方回復量 (HEAL)', { min: 0, step: 0.5 })}
+        ${numberInput(`content.skills.${i}.damage`, 'ダメージ (LIGHTNING)', { min: 0, step: 1 })}
+        ${checkInput(`content.skills.${i}.enabled`, '有効', { text: '有効化' })}
+        ${checkInput(`content.skills.${i}.requiresPower`, '電源条件', { text: '電源ONが必要' })}
+      </div>`
+    });
+  }
+  // PowerUps + Round Patterns
+  const patDefinitions = state.shared.powerUpRoundPatternDefinitions || [];
+  const patterns = contentArr('powerUpRoundPatterns');
+  const patternCards = patterns.map((sel, si) => {
+    const pfx = `content.powerUpRoundPatterns.${si}`;
+    const selectedPatIds = new Set(sel.patternIds || []);
+    const sharedPills = patDefinitions.map(d =>
+      `<label class="check-pill ${selectedPatIds.has(d.patternId) ? 'checked' : ''}"><input type="checkbox" data-powerup-pat="${si}:${esc(d.patternId)}" ${selectedPatIds.has(d.patternId) ? 'checked' : ''}>${esc(d.patternId)} [${(d.rounds || []).join(',')}]</label>`
+    ).join('');
+    const customRows = (sel.customPatterns || []).map((arrVals, ci) => `<div class="field-grid" style="margin-top:6px">
+      <input class="control mono" data-custom-pat="${si}:${ci}" value="${esc((arrVals || []).join(', '))}" placeholder="例: 2, 5, 8">
+      <button class="tiny-button danger" data-action="del-custom-pat" data-sel="${si}" data-idx="${ci}">×</button>
+    </div>`).join('');
+    return `<div class="subcard">
+      <div class="subcard-head"><strong>出現パターン: ${esc(sel.powerUpId || '未設定')}</strong><button class="tiny-button danger" data-action="del-arr" data-root="content" data-key="powerUpRoundPatterns" data-index="${si}">×</button></div>
+      <div class="field-grid">${selectInput(`${pfx}.powerUpId`, '対象パワーアップID', [['', '-- 選択 --'], ...allPowerUps().map(pu => [pu.powerUpId, `${pu.displayName || pu.powerUpId} (${pu.powerUpId})`])])}</div>
+      ${patDefinitions.length ? `<div style="margin-top:8px"><div class="field-label"><span>共有ラウンドパターン候補</span></div><div class="check-pills">${sharedPills}</div></div>` : ''}
+      <div style="margin-top:8px"><div class="subcard-head"><span class="muted-row">マップ専用カスタムパターン</span><button class="tiny-button" data-action="add-custom-pat" data-sel="${si}">＋ パターン追加</button></div>${customRows}</div>
+    </div>`;
+  }).join('');
+
+  return renderEntityCollection({
+    root: 'content', key: 'powerUps', idKey: 'powerUpId', nameKey: 'displayName', icon: '✹',
+    title: 'パーク・スキル・防具・パワーアップ', desc: 'パワーアップ定義と出現ラウンドパターンを設定します。',
+    prefixHtml: tabsHtml,
+    sharedList: state.shared.powerUps, sharedLabel: '共有パワーアップ定義',
+    footerHtml: card('パワーアップ出現ラウンドパターン', '各パワーアップがどのラウンドでドロップするかを選択・定義します',
+      patternCards || '<div class="muted-row">出現パターンが未設定です。</div>',
+      btn('add-arr', '＋ 出現パターン設定追加', 'secondary small', 'data-root="content" data-key="powerUpRoundPatterns"')),
+    renderForm: (pu, i) => `<div class="field-grid three">
+      ${textInput(`content.powerUps.${i}.powerUpId`, 'パワーアップID', { mono: true })}
+      ${textInput(`content.powerUps.${i}.displayName`, '表示名')}
+      ${textInput(`content.powerUps.${i}.color`, '装飾色コード', { mono: true, placeholder: '&a' })}
+      ${selectInput(`content.powerUps.${i}.type`, '効果種別', ENUMS.powerUpType)}
+      ${textInput(`content.powerUps.${i}.item`, 'ドロップアイテム素材', { mono: true, datalist: 'dl-materials' })}
+      ${numberInput(`content.powerUps.${i}.durationTicks`, '効果持続時間 (0で即時)', { min: 0, hint: ticks(pu.durationTicks) })}
+      ${numberInput(`content.powerUps.${i}.goldAmount`, 'Gold量 (BONUS_GOLD)', { min: 0 })}
+      ${numberInput(`content.powerUps.${i}.despawnTicks`, 'ドロップ消滅時間', { min: 1, hint: ticks(pu.despawnTicks) })}
+      ${numberInput(`content.powerUps.${i}.flashTicks`, '点滅開始時間', { min: 0, hint: ticks(pu.flashTicks) })}
+      ${checkInput(`content.powerUps.${i}.teamWide`, 'チーム共有', { text: 'チーム全員に適用' })}
+      ${checkInput(`content.powerUps.${i}.enabled`, '有効', { text: '有効化' })}
+    </div>
+    <div class="field-grid two" style="margin-top:10px">
+      ${textInput(`content.powerUps.${i}.activationTitle`, '発動タイトル')}
+      ${textInput(`content.powerUps.${i}.activationSubtitle`, '発動サブタイトル')}
+      ${textInput(`content.powerUps.${i}.activationMessage`, '発動チャット通知')}
+      ${textInput(`content.powerUps.${i}.expirationMessage`, '終了チャット通知')}
+    </div>`
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 7. Rules, Window Commons, UI
+// ---------------------------------------------------------------------------
+function renderRulesView() {
+  const c = state.project.content;
+  return pageHeader('GAME DESIGN', 'ルール・UI・窓設定', 'アリーナルール・死亡時ポリシー・窓の共通挙動・スコアボードと演出を設定します。') + `
+  <div class="overview-grid">
+    ${card('窓の共通挙動', 'マップ内の全窓に適用される破壊・修復・脱出設定', `
+      <div class="field-grid three">
+        ${numberInput('content.barricadeTickIntervalTicks', 'バリケード処理間隔', { min: 1, hint: ticks(c.barricadeTickIntervalTicks), tip: 'ゾンビがバリケードを破壊する判定を行う間隔tick（20tick=1秒）。' })}
+        ${numberInput('content.windowBreakPower', '1回の破壊ブロック数', { min: 1, tip: '1回の破壊行動で壊れるバリケードブロック数。' })}
+        ${numberInput('content.windowEscapeTicks', '窓脱出待機時間', { min: 0, hint: ticks(c.windowEscapeTicks), tip: 'バリケードを壊し切ったゾンビが着地点へ移動するまでの時間。' })}
+        ${numberInput('content.repairIntervalTicks', '修復間隔', { min: 1, hint: ticks(c.repairIntervalTicks), tip: 'プレイヤーがスニークで修復する間隔tick。' })}
+        ${numberInput('content.repairGold', '修復Gold報酬', { min: 0, tip: '1ブロック修復するごとに付与されるGold。' })}
+        ${textInput('content.barricadeMaterial', 'バリケード素材', { mono: true, datalist: 'dl-materials', tip: '修復時に設置されるブロック素材（例: OAK_SLAB）。' })}
+        ${checkInput('content.interruptRepairWhenMobNearBarricade', 'ゾンビ接近時に修復中断', { text: 'モブが近い時は修復中断', tip: 'trueにすると窓の近くに生きているゾンビがいる間は修理できません。' })}
+      </div>
+    `)}
+
+    ${card('勝敗条件 & メモ', '現在のランタイムがサポートする勝利・敗北条件', `
+      <div class="field-grid">
+        ${selectInput('content.victoryCondition.type', '勝利条件', [['final_round', 'final_round (最終ラウンドクリア)']], { tip: 'maxRoundsの最終ラウンドをクリアした時点で勝利となります。' })}
+        ${selectInput('content.defeatCondition.type', '敗北条件', [['all_players_down_or_dead', 'all_players_down_or_dead (全員ダウンまたは死亡)']], { tip: '全員がDOWNまたはDEADになった時点で敗北となります。' })}
+        ${textInput('content.mapRules.notes', 'マップメモ (notes)', { span: 2, tip: '開発者用のメモ（ゲーム挙動には影響しません）。' })}
+      </div>
+    `)}
+
+    ${card('アリーナルール', '参加中の制限・境界動作・自然湧き抑制', `
+      <div class="field-grid">
+        ${selectInput('content.arenaRules.boundaryBehavior', '境界逸脱時の動作', ENUMS.boundaryBehavior, { tip: 'CANCEL=引き戻し, TELEPORT_TO_SPAWN=スポーンへ戻す, ELIMINATE=即脱落。' })}
+        ${checkInput('content.arenaRules.suppressNaturalMobSpawns', '自然スポーン抑止', { text: 'バニラの自然湧きを禁止する' })}
+        ${arrayInput('content.arenaRules.allowedCommands', '許可コマンド', { mono: true, tip: 'プレイ中に実行を許可するルートコマンド（カンマ区切り）。' })}
+        ${textInput('content.arenaRules.commandDeniedMessage', 'コマンド拒否メッセージ')}
+        ${textInput('content.arenaRules.boundaryMessage', '境界警告メッセージ', { span: 2 })}
+      </div>
+    `)}
+
+    ${card('死亡時ポリシー (deathPolicy)', '死亡して次ラウンドへ復帰した際の保持・リセット規則', `
+      <div class="field-grid three">
+        ${checkInput('content.deathPolicy.losePerks', 'パーク喪失', { text: '死亡時にパークを失う' })}
+        ${checkInput('content.deathPolicy.loseSkills', 'スキル喪失', { text: '死亡時にスキルを失う' })}
+        ${checkInput('content.deathPolicy.loseArmor', '防具喪失', { text: '死亡時に防具を失う' })}
+        ${checkInput('content.deathPolicy.keepExtraWeaponSlot', '追加銃スロット維持', { text: 'スロット4を維持する' })}
+        ${selectInput('content.deathPolicy.ammoPolicy', '弾薬ポリシー', ENUMS.ammoPolicy)}
+        ${numberInput('content.deathPolicy.ammoRefillFraction', '部分補充率 (0.0-1.0)', { min: 0, max: 1, step: 0.1 })}
+        ${selectInput('content.deathPolicy.goldPolicy', 'Goldポリシー', ENUMS.goldPolicy)}
+        ${selectInput('content.deathPolicy.weaponPolicy', '武器ポリシー', ENUMS.weaponPolicy)}
+      </div>
+    `)}
+
+    <div class="full">${card('スコアボード・タイトル・サウンド (UI)', 'ゲーム中に表示される各種UI文言と演出音', `
+      <div class="field-grid three">
+        ${textInput('content.ui.scoreboardTitle', 'スコアボードタイトル', { tip: '空欄時はグローバル設定を使用します。' })}
+        ${textInput('content.ui.roundTitle', 'ラウンド開始タイトル', { tip: '{round} でラウンド番号に置換。' })}
+        ${textInput('content.ui.roundSubtitle', 'ラウンドサブタイトル')}
+        ${textInput('content.ui.roundSound', 'ラウンド開始サウンド', { mono: true, datalist: 'dl-sounds' })}
+        ${numberInput('content.ui.roundSoundVolume', 'ラウンド音量', { min: 0, step: 0.1 })}
+        ${numberInput('content.ui.roundSoundPitch', 'ラウンドピッチ (0-2)', { min: 0, max: 2, step: 0.1 })}
+        ${textInput('content.ui.victoryTitle', '勝利タイトル')}
+        ${textInput('content.ui.victorySubtitle', '勝利サブタイトル')}
+        ${textInput('content.ui.victorySound', '勝利サウンド', { mono: true, datalist: 'dl-sounds' })}
+        ${numberInput('content.ui.victorySoundVolume', '勝利音量', { min: 0, step: 0.1 })}
+        ${numberInput('content.ui.victorySoundPitch', '勝利ピッチ (0-2)', { min: 0, max: 2, step: 0.1 })}
+      </div>
+      <div style="margin-top:12px">
+        ${textareaLinesInput('content.ui.scoreboardLines', 'スコアボードテンプレート行 (最大15行・1行ずつ)', { rows: 5, tip: '{date},{round},{wave},{zombies},{time},{map},{player},{gold},{kills},{power},{players},{team} が使用できます。' })}
+      </div>
+    `)}</div>
+  </div>`;
+}
+
+// ---------------------------------------------------------------------------
+// 8. Spatial (All In-Game Editor Items Editable Here Too!)
+// ---------------------------------------------------------------------------
+function renderSpatialView() {
+  const tab = state.subtabs.spatial || 'basic';
+  const tabs = [
+    ['basic', '基本位置・範囲', (spatialArr('playerSpawns').length + (state.project.spatial.bounds ? 1 : 0))],
+    ['areas', 'エリア', spatialArr('areas').length],
+    ['doors', 'ドア', spatialArr('doors').length],
+    ['windows', '窓', spatialArr('windows').length],
+    ['mobSpawns', 'ゾンビスポーン', spatialArr('mobSpawns').length],
+    ['aiGraph', 'AIグラフ', (state.project.spatial.aiGraph?.nodes?.length || 0)]
+  ];
+  const tabsHtml = `<div class="subtabs">${tabs.map(([k, l, c]) =>
+    `<button class="subtab ${tab === k ? 'active' : ''}" data-action="subtab" data-group="spatial" data-tab="${k}">${l} <span class="chip">${c}</span></button>`
+  ).join('')}</div>`;
+
+  const previewCard = card('2D配置マッププレビュー (X-Z平面)', 'エリア・ドア・窓・施設・AIノードの位置関係を俯瞰確認', renderSpatialSvg());
+
+  if (tab === 'basic') {
+    const sp = state.project.spatial;
+    const spawnsHtml = (sp.playerSpawns || []).map((loc, idx) =>
+      locationEditor(`spatial.playerSpawns.${idx}`, `プレイヤースポーン #${idx + 1}`, loc, {
+        actions: `<button class="tiny-button danger" data-action="del-arr" data-root="spatial" data-key="playerSpawns" data-index="${idx}">×</button>`
+      })
+    ).join('');
+    return pageHeader('WORLD & SPATIAL', 'エリア・ドア・窓・AI設定', 'ゲーム内エディタで設定する全ての座標・範囲・枠組みデータをWebでも編集できます。') + tabsHtml + previewCard + `
+      <div class="overview-grid">
+        ${card('基本位置 (ワールド / ロビー / 観戦)', '待機ロビー・観戦位置・アリーナ範囲', `
+          <div class="field-grid">${textInput('spatial.world', '対象ワールド', { mono: true })}</div>
+          <div style="margin-top:10px">
+            <div class="subcard-head"><strong>ロビー位置</strong><button class="button small ${sp.lobbyLocation ? 'danger' : 'secondary'}" data-action="toggle-spatial-opt" data-key="lobbyLocation">${sp.lobbyLocation ? 'クリア' : '＋ 設定'}</button></div>
+            ${sp.lobbyLocation ? locationEditor('spatial.lobbyLocation', 'ロビー座標', sp.lobbyLocation) : '<span class="muted-row">未設定</span>'}
+          </div>
+          <div style="margin-top:10px">
+            <div class="subcard-head"><strong>観戦位置</strong><button class="button small ${sp.spectatorLocation ? 'danger' : 'secondary'}" data-action="toggle-spatial-opt" data-key="spectatorLocation">${sp.spectatorLocation ? 'クリア' : '＋ 設定'}</button></div>
+            ${sp.spectatorLocation ? locationEditor('spatial.spectatorLocation', '観戦座標', sp.spectatorLocation) : '<span class="muted-row">未設定</span>'}
+          </div>
+          <div style="margin-top:10px">
+            <div class="subcard-head"><strong>アリーナ全体境界 (bounds)</strong><button class="button small ${sp.bounds ? 'danger' : 'secondary'}" data-action="toggle-spatial-opt" data-key="bounds">${sp.bounds ? '解除' : '＋ 設定'}</button></div>
+            ${sp.bounds ? `${locationEditor('spatial.bounds.min', '最小端点 (min)', sp.bounds.min, { hideRotation: true })}${locationEditor('spatial.bounds.max', '最大端点 (max)', sp.bounds.max, { hideRotation: true })}` : '<span class="muted-row">未設定（境界制限なし）</span>'}
+          </div>
+        `)}
+        ${card('プレイヤースポーン地点', 'ゲーム開始時にプレイヤーが出現する座標リスト', spawnsHtml || '<div class="muted-row">プレイヤースポーンが未設定です。</div>',
+          btn('add-arr', '＋ スポーン追加', 'secondary small', 'data-root="spatial" data-key="playerSpawns"'))}
+      </div>`;
+  }
+
+  if (tab === 'areas') {
+    return renderEntityCollection({
+      root: 'spatial', key: 'areas', idKey: 'areaId', nameKey: 'displayName', icon: '▭',
+      title: 'エリア・ドア・窓・AI設定', desc: 'エリアの追加・削除・表示名・空間範囲を設定します。',
+      prefixHtml: tabsHtml + previewCard,
+      renderForm: (a, i) => `<div class="field-grid">
+        ${textInput(`spatial.areas.${i}.areaId`, 'エリアID', { mono: true })}
+        ${textInput(`spatial.areas.${i}.displayName`, '表示名')}
+      </div>
+      <div class="section-title"><div><h2>エリア範囲直方体 (${(a.bounds || []).length})</h2></div>${btn('add-nested-arr', '＋ 範囲追加', 'secondary small', `data-path="spatial.areas.${i}.bounds" data-kind="bounds"`)}</div>
+      ${(a.bounds || []).map((b, bi) => `<div class="subcard">
+        <div class="subcard-head"><strong>範囲 #${bi + 1}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="spatial.areas.${i}.bounds" data-index="${bi}">×</button></div>
+        ${locationEditor(`spatial.areas.${i}.bounds.${bi}.min`, 'min', b.min, { hideRotation: true })}
+        ${locationEditor(`spatial.areas.${i}.bounds.${bi}.max`, 'max', b.max, { hideRotation: true })}
+      </div>`).join('') || '<div class="muted-row">範囲未設定。</div>'}`
+    });
+  }
+
+  if (tab === 'doors') {
+    return renderEntityCollection({
+      root: 'spatial', key: 'doors', idKey: 'doorId', nameKey: 'displayName', icon: '🚪',
+      title: 'エリア・ドア・窓・AI設定', desc: 'ドアの価格・接続エリア・ブロック範囲・両側ホログラム位置を設定します。',
+      prefixHtml: tabsHtml + previewCard,
+      renderForm: (d, i) => {
+        const pfx = `spatial.doors.${i}`;
+        const regRows = (d.regions || []).map((r, ri) => `<div class="subcard">
+          <div class="subcard-head"><strong>ドア範囲 #${ri + 1}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${pfx}.regions" data-index="${ri}">×</button></div>
+          <div class="field-grid four">
+            ${textInput(`${pfx}.regions.${ri}.world`, 'ワールド', { mono: true })}
+            ${numberInput(`${pfx}.regions.${ri}.minX`, 'minX')}
+            ${numberInput(`${pfx}.regions.${ri}.minY`, 'minY')}
+            ${numberInput(`${pfx}.regions.${ri}.minZ`, 'minZ')}
+            ${numberInput(`${pfx}.regions.${ri}.maxX`, 'maxX')}
+            ${numberInput(`${pfx}.regions.${ri}.maxY`, 'maxY')}
+            ${numberInput(`${pfx}.regions.${ri}.maxZ`, 'maxZ')}
+          </div>
+        </div>`).join('');
+        return `<div class="field-grid three">
+          ${textInput(`${pfx}.doorId`, 'ドアID', { mono: true })}
+          ${textInput(`${pfx}.displayName`, '表示名')}
+          ${numberInput(`${pfx}.price`, '開放価格 (Gold)', { min: 0 })}
+          ${selectInput(`${pfx}.fromAreaId`, '現在のエリア (from)', areaChoices(true))}
+          ${selectInput(`${pfx}.toAreaId`, '行先のエリア (to)', areaChoices(true))}
+          ${checkInput(`${pfx}.requiresPower`, '電源条件', { text: '電源ONが必要' })}
+        </div>
+        <div class="section-title"><div><h2>ドアブロック範囲 (${(d.regions || []).length})</h2></div>${btn('add-nested-arr', '＋ 範囲追加', 'secondary small', `data-path="${pfx}.regions" data-kind="doorRegion"`)}</div>
+        ${regRows || '<div class="muted-row">少なくとも1つのドア範囲が必要です。</div>'}
+        <div class="subcard"><div class="subcard-head"><strong>現在エリア側ホログラム位置</strong><button class="button small ${d.fromAreaHologramLocation ? 'danger' : 'secondary'}" data-action="toggle-door-holo" data-door="${i}" data-side="fromAreaHologramLocation">${d.fromAreaHologramLocation ? '解除' : '＋ 設定'}</button></div>
+        ${d.fromAreaHologramLocation ? locationEditor(`${pfx}.fromAreaHologramLocation`, 'from側座標', d.fromAreaHologramLocation) : '<span class="muted-row">未設定</span>'}</div>
+        <div class="subcard"><div class="subcard-head"><strong>行先エリア側ホログラム位置</strong><button class="button small ${d.toAreaHologramLocation ? 'danger' : 'secondary'}" data-action="toggle-door-holo" data-door="${i}" data-side="toAreaHologramLocation">${d.toAreaHologramLocation ? '解除' : '＋ 設定'}</button></div>
+        ${d.toAreaHologramLocation ? locationEditor(`${pfx}.toAreaHologramLocation`, 'to側座標', d.toAreaHologramLocation) : '<span class="muted-row">未設定</span>'}</div>
+        ${hologramFields(`${pfx}.hologram`)}`;
+      }
+    });
+  }
+
+  if (tab === 'windows') {
+    return renderEntityCollection({
+      root: 'spatial', key: 'windows', idKey: 'windowId', nameKey: 'windowId', icon: '⊞',
+      title: 'エリア・ドア・窓・AI設定', desc: '窓のバリケード範囲・ゾンビ出現位置・通過後着地点を設定します。',
+      prefixHtml: tabsHtml + previewCard,
+      renderForm: (w, i) => {
+        const pfx = `spatial.windows.${i}`;
+        return `<div class="field-grid three">
+          ${textInput(`${pfx}.windowId`, '窓ID', { mono: true })}
+          ${selectInput(`${pfx}.areaId`, '所属エリア', areaChoices(true))}
+          ${checkInput(`${pfx}.enabled`, '有効', { text: 'この窓を有効化する' })}
+        </div>
+        <div class="subcard" style="margin-top:10px">
+          <div class="subcard-head"><strong>バリケード範囲 (ブロック座標)</strong></div>
+          <div class="field-grid four">
+            ${textInput(`${pfx}.barricadeRegion.world`, 'ワールド', { mono: true })}
+            ${numberInput(`${pfx}.barricadeRegion.min.x`, 'minX')}
+            ${numberInput(`${pfx}.barricadeRegion.min.y`, 'minY')}
+            ${numberInput(`${pfx}.barricadeRegion.min.z`, 'minZ')}
+            ${numberInput(`${pfx}.barricadeRegion.max.x`, 'maxX')}
+            ${numberInput(`${pfx}.barricadeRegion.max.y`, 'maxY')}
+            ${numberInput(`${pfx}.barricadeRegion.max.z`, 'maxZ')}
+          </div>
+        </div>
+        ${locationEditor(`${pfx}.zombieSpawnLocation`, 'ゾンビ出現位置 (窓外)', w.zombieSpawnLocation)}
+        ${locationEditor(`${pfx}.targetLocation`, '着地・目標地点 (窓内)', w.targetLocation)}`;
+      }
+    });
+  }
+
+  if (tab === 'mobSpawns') {
+    return renderEntityCollection({
+      root: 'spatial', key: 'mobSpawns', idKey: 'spawnId', nameKey: 'spawnId', icon: '⌖',
+      title: 'エリア・ドア・窓・AI設定', desc: '窓を使わずにゾンビが直接出現する地点を設定します。',
+      prefixHtml: tabsHtml + previewCard,
+      renderForm: (sp, i) => `<div class="field-grid three">
+        ${textInput(`spatial.mobSpawns.${i}.spawnId`, 'スポーンID', { mono: true })}
+        ${selectInput(`spatial.mobSpawns.${i}.areaId`, '所属エリア', areaChoices(true))}
+        ${checkInput(`spatial.mobSpawns.${i}.enabled`, '有効', { text: '有効化' })}
+      </div>
+      ${locationEditor(`spatial.mobSpawns.${i}.location`, '出現座標', sp.location)}`
+    });
+  }
+
+  // AI Graph
+  const g = state.project.spatial.aiGraph;
+  const nodeIds = (g.nodes || []).map(n => [n.id, `${n.id} (${n.areaId || '-'})`]);
+  const doorIds = [['', '-- なし --'], ...spatialArr('doors').map(d => [d.doorId, d.doorId])];
+  const winIds = [['', '-- 選択 --'], ...spatialArr('windows').map(w => [w.windowId, w.windowId])];
+
+  const nodesHtml = (g.nodes || []).map((n, ni) => {
+    const tags = new Set(n.tags || []);
+    return `<div class="subcard">
+      <div class="subcard-head"><strong>ノード: ${esc(n.id)}</strong><button class="tiny-button danger" data-action="del-ai-node" data-index="${ni}">×</button></div>
+      <div class="field-grid three">
+        ${textInput(`spatial.aiGraph.nodes.${ni}.id`, 'ノードID', { mono: true })}
+        ${selectInput(`spatial.aiGraph.nodes.${ni}.areaId`, '所属エリア', areaChoices(true))}
+        <div class="field"><div class="field-label"><span>タグ</span></div><div class="check-pills">
+          <label class="check-pill ${tags.has('NORMAL') ? 'checked' : ''}"><input type="checkbox" data-ai-tag="${ni}:NORMAL" ${tags.has('NORMAL') ? 'checked' : ''}>NORMAL</label>
+          <label class="check-pill ${tags.has('WINDOW_EXIT') ? 'checked' : ''}"><input type="checkbox" data-ai-tag="${ni}:WINDOW_EXIT" ${tags.has('WINDOW_EXIT') ? 'checked' : ''}>WINDOW_EXIT</label>
+        </div></div>
+      </div>
+      ${locationEditor(`spatial.aiGraph.nodes.${ni}.location`, 'ノード座標', n.location, { hideRotation: true })}
+    </div>`;
+  }).join('');
+
+  const edgesHtml = (g.edges || []).map((e, ei) => `<div class="subcard">
+    <div class="subcard-head"><strong>辺 #${ei + 1}: ${esc(e.from)} ${e.bidirectional ? '⇄' : '→'} ${esc(e.to)}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="spatial.aiGraph.edges" data-index="${ei}">×</button></div>
+    <div class="field-grid three">
+      ${selectInput(`spatial.aiGraph.edges.${ei}.from`, '元ノード (from)', [['', '--'], ...nodeIds])}
+      ${selectInput(`spatial.aiGraph.edges.${ei}.to`, '先ノード (to)', [['', '--'], ...nodeIds])}
+      ${checkInput(`spatial.aiGraph.edges.${ei}.bidirectional`, '通行方向', { text: '双方向 (OFFで一方向)' })}
+      ${numberInput(`spatial.aiGraph.edges.${ei}.cost`, '移動コスト (空で距離自動)', { nullable: true, min: 0.1, step: 0.5 })}
+      ${selectInput(`spatial.aiGraph.edges.${ei}.requiredOpenDoor`, '必要ドア (任意)', doorIds)}
+      ${selectInput(`spatial.aiGraph.edges.${ei}.requiredOpenArea`, '必要エリア (任意)', areaChoices(true))}
+    </div>
+  </div>`).join('');
+
+  const bindingsHtml = (g.windowExitBindings || []).map((b, bi) => `<div class="subcard">
+    <div class="subcard-head"><strong>窓出口紐付け #${bi + 1}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="spatial.aiGraph.windowExitBindings" data-index="${bi}">×</button></div>
+    <div class="field-grid">
+      ${selectInput(`spatial.aiGraph.windowExitBindings.${bi}.windowId`, '窓ID', winIds)}
+      ${selectInput(`spatial.aiGraph.windowExitBindings.${bi}.nodeId`, '出口AIノードID', [['', '--'], ...nodeIds])}
+    </div>
+  </div>`).join('');
+
+  return pageHeader('WORLD & SPATIAL', 'エリア・ドア・窓・AI設定', 'AIパスファインディンググラフのノード・辺・窓出口紐付け・設定を編集します。') + tabsHtml + previewCard + `
+    ${card('AIグラフ全体設定', 'パス探索の距離・間隔設定', `
+      <div class="field-grid four">
+        ${checkInput('spatial.aiGraph.enabled', 'AIグラフ有効', { text: 'AIグラフを使用する' })}
+        ${numberInput('spatial.aiGraph.settings.directChaseRange', '直接追跡距離', { min: 0, step: 0.5 })}
+        ${numberInput('spatial.aiGraph.settings.localPathChaseRange', 'ローカル経路距離', { min: 0, step: 0.5 })}
+        ${numberInput('spatial.aiGraph.settings.nodeReachDistance', 'ノード到達判定', { min: 0.1, step: 0.1 })}
+        ${numberInput('spatial.aiGraph.settings.repathIntervalTicks', '再経路探索間隔', { min: 1, hint: ticks(g.settings.repathIntervalTicks) })}
+        ${numberInput('spatial.aiGraph.settings.moveUpdateIntervalTicks', '移動更新間隔', { min: 1, hint: ticks(g.settings.moveUpdateIntervalTicks) })}
+        ${numberInput('spatial.aiGraph.settings.stuckCheckIntervalTicks', 'スタック判定間隔', { min: 1, hint: ticks(g.settings.stuckCheckIntervalTicks) })}
+        ${numberInput('spatial.aiGraph.settings.stuckDistanceThreshold', 'スタック判定距離', { min: 0.05, step: 0.05 })}
+      </div>
+    `)}
+    ${card(`AIノード (${(g.nodes || []).length})`, 'ゾンビの中継ポイント', nodesHtml || '<div class="muted-row">ノードなし。</div>', btn('add-nested-arr', '＋ ノード追加', 'secondary small', 'data-path="spatial.aiGraph.nodes" data-kind="aiNode"'))}
+    ${card(`AI辺・接続 (${(g.edges || []).length})`, 'ノード間の移動可能ルート（双方向・一方向）', edgesHtml || '<div class="muted-row">辺なし。</div>', btn('add-nested-arr', '＋ 辺追加', 'secondary small', 'data-path="spatial.aiGraph.edges" data-kind="aiEdge"'))}
+    ${card(`窓出口紐付け (${(g.windowExitBindings || []).length})`, '窓脱出後に最初に目指すAIノード', bindingsHtml || '<div class="muted-row">紐付けなし。</div>', btn('add-nested-arr', '＋ 紐付け追加', 'secondary small', 'data-path="spatial.aiGraph.windowExitBindings" data-kind="windowBinding"'))}
+  `;
+}
+
+function renderSpatialSvg() {
+  const sp = state.project.spatial;
+  const points = [];
+  const collect = (loc, color, label) => {
+    if (loc && typeof loc.x === 'number' && typeof loc.z === 'number') {
+      points.push({ x: loc.x, z: loc.z, color, label });
+    }
+  };
+  sp.playerSpawns.forEach((l, i) => collect(l, '#f4c95d', `Spawn#${i + 1}`));
+  sp.mobSpawns.forEach(s => collect(s.location, '#68d391', s.spawnId));
+  sp.shops.forEach(s => collect(s.location, '#66d7d1', s.shopId));
+  sp.powerSwitches.forEach(s => collect(s.location, '#f28c55', s.switchId));
+  sp.windows.forEach(w => { collect(w.zombieSpawnLocation, '#f37c87', w.windowId); collect(w.targetLocation, '#f28c55', w.windowId); });
+  (sp.aiGraph?.nodes || []).forEach(n => collect(n.location, '#b39ddb', n.id));
+
+  if (!points.length) {
+    return `<div class="empty-state"><div><strong>表示できる座標がまだありません</strong><p>座標を追加すると2Dプレビューが表示されます。</p></div></div>`;
+  }
+  const xs = points.map(p => p.x);
+  const zs = points.map(p => p.z);
+  const minX = Math.min(...xs) - 5, maxX = Math.max(...xs) + 5;
+  const minZ = Math.min(...zs) - 5, maxZ = Math.max(...zs) + 5;
+  const spanX = Math.max(10, maxX - minX);
+  const spanZ = Math.max(10, maxZ - minZ);
+  const mapX = x => ((x - minX) / spanX) * 760 + 20;
+  const mapY = z => ((z - minZ) / spanZ) * 240 + 20;
+
+  const nodesMap = new Map((sp.aiGraph?.nodes || []).map(n => [n.id, n]));
+  const edgesSvg = (sp.aiGraph?.edges || []).map(e => {
+    const a = nodesMap.get(e.from)?.location;
+    const b = nodesMap.get(e.to)?.location;
+    if (!a || !b) return '';
+    return `<line x1="${mapX(a.x)}" y1="${mapY(a.z)}" x2="${mapX(b.x)}" y2="${mapY(b.z)}" stroke="${e.bidirectional ? '#66d7d1' : '#f28c55'}" stroke-width="1.5" stroke-dasharray="${e.bidirectional ? '' : '4 3'}" opacity="0.7" />`;
+  }).join('');
+
+  const dotsSvg = points.map(p =>
+    `<g><circle cx="${mapX(p.x)}" cy="${mapY(p.z)}" r="4.5" fill="${p.color}" stroke="#0d111b" stroke-width="1.5"><title>${esc(p.label)} (${p.x}, ${p.z})</title></circle></g>`
+  ).join('');
+
+  return `<div class="spatial-canvas-wrap"><svg class="spatial-svg" viewBox="0 0 800 280">${edgesSvg}${dotsSvg}</svg></div>
+  <div class="spatial-legend">
+    <span><i style="background:#f4c95d"></i>スポーン</span>
+    <span><i style="background:#66d7d1"></i>ショップ</span>
+    <span><i style="background:#f28c55"></i>窓/電源</span>
+    <span><i style="background:#68d391"></i>モブ湧き</span>
+    <span><i style="background:#b39ddb"></i>AIノード</span>
+  </div>`;
+}
+
+// ---------------------------------------------------------------------------
+// Generic Collection Shell (List + Editor + Shared Catalog Import)
+// ---------------------------------------------------------------------------
+function renderEntityCollection(opts) {
+  const container = opts.root === 'content' ? state.project.content : state.project.spatial;
+  const list = container[opts.key] || [];
+  const selKey = `${opts.root}.${opts.key}`;
+  let curId = state.selected[selKey];
+  let curIdx = list.findIndex(item => String(item[opts.idKey]) === String(curId));
+  if (curIdx < 0 && list.length) curIdx = 0;
+
+  const filtered = list.map((item, idx) => ({ item, idx }))
+    .filter(({ item }) => !state.query || JSON.stringify(item).toLowerCase().includes(state.query.toLowerCase()))
+    .sort((a, b) => state.sort === 'name' ? String(a.item[opts.nameKey] || a.item[opts.idKey]).localeCompare(String(b.item[opts.nameKey] || b.item[opts.idKey])) : 0);
+
+  const listRows = filtered.map(({ item, idx }) => {
+    const title = opts.labelFn ? opts.labelFn(item) : (item[opts.nameKey] || item[opts.idKey] || '未設定');
+    const sub = opts.subLabelFn ? opts.subLabelFn(item) : (item[opts.idKey] ?? '');
+    return `<button class="item-row ${idx === curIdx ? 'active' : ''}" data-action="select-entity" data-selkey="${selKey}" data-val="${esc(item[opts.idKey])}">
+      <span class="item-avatar">${opts.icon}</span>
+      <span class="item-main"><strong>${esc(title)}</strong><span>${esc(sub)}</span></span>
+      <span class="item-meta">
+        <span class="tiny-button" data-action="move-arr" data-root="${opts.root}" data-key="${opts.key}" data-index="${idx}" data-dir="-1">↑</span>
+        <span class="tiny-button" data-action="move-arr" data-root="${opts.root}" data-key="${opts.key}" data-index="${idx}" data-dir="1">↓</span>
+      </span>
+    </button>`;
+  }).join('') || `<div class="empty-state"><div><div class="empty-icon">${opts.icon}</div><strong>項目がありません</strong><p>右上の「＋ 追加」から作成できます。</p></div></div>`;
+
+  const currentItem = curIdx >= 0 ? list[curIdx] : null;
+  const formHtml = currentItem
+    ? card(
+        esc(opts.labelFn ? opts.labelFn(currentItem) : (currentItem[opts.nameKey] || currentItem[opts.idKey] || '編集中')),
+        `ID: ${esc(currentItem[opts.idKey] ?? '')}`,
+        opts.renderForm(currentItem, curIdx) + `<div class="form-footer"><span class="muted-note">変更は自動で下書き保存されます</span>${btn('del-arr', '削除', 'danger small', `data-root="${opts.root}" data-key="${opts.key}" data-index="${curIdx}"`)}</div>`,
+        btn('dup-arr', '複製', 'secondary small', `data-root="${opts.root}" data-key="${opts.key}" data-idkey="${opts.idKey}" data-index="${curIdx}"`)
+      )
+    : '<div class="card"><div class="empty-state"><div><strong>左から項目を選択するか追加してください</strong></div></div></div>';
+
+  let sharedHtml = '';
+  if (opts.sharedList && opts.sharedList.length) {
+    const chips = opts.sharedList.slice(0, 40).map((sh, si) => {
+      const shId = sh[opts.idKey];
+      return `<button class="button secondary small" data-action="import-shared" data-key="${opts.key}" data-idkey="${opts.idKey}" data-index="${si}">＋ ${esc(sh.displayName || shId)} (${esc(shId)}) を取り込む</button>`;
+    }).join('');
+    sharedHtml = card(`${opts.sharedLabel || '共有定義'} (${opts.sharedList.length}件)`, 'マップに取り込んで独自にカスタマイズできます', `<div class="header-actions">${chips}</div>`);
+  }
+
+  return pageHeader('EDITOR', opts.title, opts.desc,
+    btn('toggle-detail', state.detailMode ? '通常表示' : '詳細キー表示', 'secondary small') +
+    btn('add-arr', '＋ 追加', 'primary', `data-root="${opts.root}" data-key="${opts.key}"`)
+  ) + (opts.prefixHtml || '') + `
+  <div class="toolbar">
+    <div class="toolbar-left">
+      <div class="search-box"><span>⌕</span><input class="control" data-role="search" value="${esc(state.query)}" placeholder="ID・表示名で検索"></div>
+      <select class="control filter-select" data-role="sort">
+        <option value="default" ${state.sort === 'default' ? 'selected' : ''}>JSON配列順</option>
+        <option value="name" ${state.sort === 'name' ? 'selected' : ''}>名前順</option>
+      </select>
+    </div>
+    <div class="toolbar-right"><span class="chip">${filtered.length} / ${list.length} 件</span></div>
+  </div>
+  <div class="list-layout">
+    <div class="card"><div class="item-list">${listRows}</div></div>
+    <div class="form-card">${formHtml}</div>
+  </div>
+  ${sharedHtml}
+  ${opts.footerHtml || ''}`;
+}
+
+// ---------------------------------------------------------------------------
+// 9. Validation & Review
+// ---------------------------------------------------------------------------
+function validate() {
+  const p = state.project;
+  if (!p) return { errors: [], warnings: [] };
+  const c = p.content;
+  const s = p.spatial;
+  const errors = [];
+  const warnings = [];
+  const err = (msg, view) => errors.push({ msg, view });
+  const warn = (msg, view) => warnings.push({ msg, view });
+
+  if (!p.mapId || !/^[A-Za-z0-9_-]+$/.test(p.mapId)) err('mapId は半角英数字・_・- のみで必須です。', 'overview');
+  if (!s.world) err('対象ワールド名 (spatial.world) が未設定です。', 'overview');
+  if (c.schemaVersion !== 2) err('content.schemaVersion は 2 が必要です。', 'overview');
+  if ((c.maxRounds || 0) < 1) err('最大ラウンド数 (maxRounds) は1以上が必要です。', 'overview');
+  if ((c.requiredPlayers || 0) < 1 || (c.maxPlayers || 0) < (c.requiredPlayers || 0)) err('必要人数と最大定員の値が不正です。', 'overview');
+
+  const checkUnique = (list, idKey, label, view) => {
+    const ids = new Set();
+    (list || []).forEach((item, idx) => {
+      const id = item[idKey];
+      if (id === '' || id == null) err(`${label} #${idx + 1} の ${idKey} が空です。`, view);
+      else if (ids.has(String(id))) err(`${label} ID "${id}" が重複しています。`, view);
+      else ids.add(String(id));
+    });
+    return ids;
+  };
+
+  const areaIds = checkUnique(s.areas, 'areaId', 'エリア', 'spatial');
+  const weaponIds = new Set([...checkUnique(c.weapons, 'weaponId', '武器', 'weapons'), ...(state.shared.weapons || []).map(w => w.weaponId)]);
+  const mobIds = new Set([...checkUnique(c.mobs, 'mobId', 'モブ', 'mobs'), ...(state.shared.mobs || []).map(m => m.mobId)]);
+  const perkIds = new Set([...checkUnique(c.perks, 'perkId', 'パーク', 'progression'), ...(state.shared.perks || []).map(x => x.perkId)]);
+  const skillIds = new Set([...checkUnique(c.skills, 'skillId', 'スキル', 'progression'), ...(state.shared.skills || []).map(x => x.skillId)]);
+  checkUnique(s.doors, 'doorId', 'ドア', 'spatial');
+  checkUnique(s.windows, 'windowId', '窓', 'spatial');
+  checkUnique(s.mobSpawns, 'spawnId', 'モブスポーン', 'spatial');
+  checkUnique(s.shops, 'shopId', 'ショップ', 'facilities');
+  checkUnique(s.powerSwitches, 'switchId', 'パワースイッチ', 'facilities');
+  checkUnique(s.teamMachines, 'machineId', 'チームマシン', 'facilities');
+  checkUnique(s.ultimateMachines, 'machineId', 'アルティメットマシン', 'facilities');
+  checkUnique(s.luckyChests, 'chestId', 'ラッキーチェスト', 'facilities');
+  checkUnique(c.powerUps, 'powerUpId', 'パワーアップ', 'progression');
+
+  (c.initialAreas || []).forEach(a => { if (!areaIds.has(a)) err(`初期エリア "${a}" が存在しません。`, 'overview'); });
+  if (c.initialWeaponId && !weaponIds.has(c.initialWeaponId)) err(`初期武器 "${c.initialWeaponId}" の定義が見つかりません。`, 'overview');
+
+  const roundNums = new Set();
+  if (!(c.rounds || []).length && !c.roundSetId) err('ラウンドが1つ以上必要です。', 'rounds');
+  if ((c.rounds || []).length > 0 && c.roundSetId) warn(`ローカルのラウンドが ${(c.rounds || []).length} 件あるため、共有ラウンドセット "${c.roundSetId}" は実行時に無視されます。`, 'overview');
+  (c.rounds || []).forEach(r => {
+    if (roundNums.has(r.roundNumber)) err(`ラウンド番号 ${r.roundNumber} が重複しています。`, 'rounds');
+    roundNums.add(r.roundNumber);
+    (r.waves || []).forEach((w, wi) => {
+      if (w.spawnAtTick < 0) err(`Round ${r.roundNumber} Wave ${wi + 1} の開始tickが負です。`, 'rounds');
+      (w.entries || []).forEach(e => {
+        if (!mobIds.has(e.mobId)) err(`Round ${r.roundNumber} が未定義のモブ "${e.mobId || '空'}" を参照しています。`, 'rounds');
+        if ((e.count || 0) < 1) err(`Round ${r.roundNumber} のモブ "${e.mobId}" の出現数は1以上が必要です。`, 'rounds');
+      });
+    });
+  });
+  if (!c.roundSetId) {
+    for (let n = 1; n <= (c.maxRounds || 0); n++) {
+      if (!roundNums.has(n)) err(`Round ${n} が不足しています (1〜${c.maxRounds} 連番)。`, 'rounds');
+    }
+  }
+
+  if (!(s.playerSpawns || []).length && !s.playerSpawnFallbackToWorldSpawn) err('プレイヤースポーン地点が1つ以上必要です。', 'spatial');
+  if (!s.lobbyLocation?.world && !s.playerSpawnFallbackToWorldSpawn) err('ロビー座標 (lobbyLocation) が未設定です。', 'spatial');
+  if (!s.spectatorLocation?.world && !s.playerSpawnFallbackToWorldSpawn) err('観戦座標 (spectatorLocation) が未設定です。', 'spatial');
+  if (!(s.windows || []).some(w => w.enabled) && !(s.mobSpawns || []).some(sp => sp.enabled)) {
+    err('有効な窓またはモブスポーン地点が1つ以上必要です。', 'spatial');
+  }
+  (s.doors || []).forEach(d => {
+    if (!areaIds.has(d.fromAreaId)) err(`ドア "${d.doorId}" の元エリア "${d.fromAreaId}" が存在しません。`, 'spatial');
+    if (!areaIds.has(d.toAreaId)) err(`ドア "${d.doorId}" の先エリア "${d.toAreaId}" が存在しません。`, 'spatial');
+    if (!(d.regions || []).length) err(`ドア "${d.doorId}" に範囲がありません。`, 'spatial');
+    if (Boolean(d.fromAreaHologramLocation) !== Boolean(d.toAreaHologramLocation)) warn(`ドア "${d.doorId}" のホログラムは両側を設定してください。`, 'spatial');
+  });
+  (s.windows || []).forEach(w => {
+    if (!areaIds.has(w.areaId)) err(`窓 "${w.windowId}" のエリア "${w.areaId}" が存在しません。`, 'spatial');
+    if (!w.zombieSpawnLocation?.world) err(`窓 "${w.windowId}" のゾンビ出現位置が未設定です。`, 'spatial');
+    if (!w.targetLocation?.world) err(`窓 "${w.windowId}" の着地点が未設定です。`, 'spatial');
+  });
+  (s.shops || []).forEach(sh => {
+    if (!areaIds.has(sh.areaId)) err(`ショップ "${sh.shopId}" のエリア "${sh.areaId}" が存在しません。`, 'facilities');
+    if (sh.type === 'WEAPON' && (!sh.weaponId || !weaponIds.has(sh.weaponId))) err(`武器ショップ "${sh.shopId}" の武器 "${sh.weaponId}" が未定義です。`, 'facilities');
+    if (sh.type === 'PERK' && (!sh.perkId || !perkIds.has(sh.perkId))) err(`パークショップ "${sh.shopId}" のパーク "${sh.perkId}" が未定義です。`, 'facilities');
+    if (sh.type === 'SKILL' && (!sh.skillId || !skillIds.has(sh.skillId))) err(`スキルショップ "${sh.shopId}" のスキル "${sh.skillId}" が未定義です。`, 'facilities');
+  });
+  (s.teamMachines || []).forEach(tm => {
+    if (!(tm.options || []).length) err(`チームマシン "${tm.machineId}" にはGUIオプションが1件以上必要です。`, 'facilities');
+  });
+
+  if (c.victoryCondition?.type !== 'final_round') err('勝利条件は final_round にしてください。', 'rules');
+  if (c.defeatCondition?.type !== 'all_players_down_or_dead') err('敗北条件は all_players_down_or_dead にしてください。', 'rules');
+
+  const needsPower = [...s.shops, ...s.doors, ...c.perks, ...c.skills, ...s.teamMachines, ...s.luckyChests].some(x => x.requiresPower);
+  if (needsPower && !s.powerSwitches.length) err('requiresPower=true の要素がありますが、パワースイッチが配置されていません。', 'facilities');
+
+  return { errors, warnings };
+}
+
+function diffSummary() {
+  if (!state.original || !state.project) return { added: 0, changed: 0, removed: 0 };
+  let added = 0, changed = 0, removed = 0;
+  const walk = (a, b) => {
+    if (a === undefined) { added++; return; }
+    if (b === undefined) { removed++; return; }
+    if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) {
+      if (JSON.stringify(a) !== JSON.stringify(b)) changed++;
+      return;
+    }
+    new Set([...Object.keys(a), ...Object.keys(b)]).forEach(k => walk(a[k], b[k]));
+  };
+  walk(state.original, state.project);
+  return { added, changed, removed };
+}
+
+function renderReview() {
+  const issue = state.lastIssues;
+  const diff = diffSummary();
+  const errHtml = issue.errors.map(e => `<div class="issue error"><span class="issue-icon">!</span><p>${esc(e.msg)}</p><button data-action="go-view" data-view="${e.view}">修正へ移動 →</button></div>`).join('') || '<div class="issue"><span class="issue-icon">✓</span><p>エラーはありません！完成版として書き出せます。</p></div>';
+  const warnHtml = issue.warnings.map(w => `<div class="issue warning"><span class="issue-icon">△</span><p>${esc(w.msg)}</p><button data-action="go-view" data-view="${w.view}">確認 →</button></div>`).join('') || '<div class="issue"><span class="issue-icon">✓</span><p>警告はありません。</p></div>';
+
+  return pageHeader('QUALITY GATE', '検証・保存前レビュー', 'Paperサーバーへ反映する前の整合性チェックと外部共有・書き出しを行います。',
+    btn('open-transfer', '↕ サーバーへ送る', 'secondary') + btn('download-draft', '↓ 下書き保存', 'secondary') + btn('download', '✓ 完成版JSON書き出し', 'primary')) + `
+  <div class="review-columns">
+    ${card('検証結果', 'エラー 0 件で完成版を書き出せます', `
+      <div class="issue-group"><h4><span>エラー</span><span class="chip ${issue.errors.length ? 'red' : 'green'}">${issue.errors.length}</span></h4><div class="issue-list">${errHtml}</div></div>
+      <div class="issue-group" style="margin-top:16px"><h4><span>警告</span><span class="chip ${issue.warnings.length ? 'yellow' : 'green'}">${issue.warnings.length}</span></h4><div class="issue-list">${warnHtml}</div></div>
+    `)}
+    ${card('反映手順', 'Paperサーバーでの読み込み方法', `
+      <div class="diff-summary">
+        <div class="diff-pill add"><strong>${diff.added}</strong><span>追加</span></div>
+        <div class="diff-pill change"><strong>${diff.changed}</strong><span>変更</span></div>
+        <div class="diff-pill remove"><strong>${diff.removed}</strong><span>削除</span></div>
+      </div>
+        <div class="callout">
+        <strong>外部共有サービス経由でサーバーへ保存する（推奨）:</strong><br>
+        1. 「サーバーへ送る」で参照コードを発行<br>
+        2. ゲーム内の総合メニュー「ウェブから取り込む」または <code>/zombies editor import &lt;参照コード&gt;</code> を実行<br>
+        <strong>ファイル手動配置で反映する場合:</strong><br>
+        「完成版JSON書き出し」で保存したファイルを <code>plugins/Zombies/maps/${esc(state.project.mapId)}.json</code> へ配置し <code>/zombies reload</code>
+      </div>
+    `)}
+  </div>
+  ${card('生成される MapProjectConfig JSON プレビュー', '共有定義カタログ(shared)は自動的に除外されます', `<pre class="json-preview">${esc(JSON.stringify(state.project, null, 2))}</pre>`)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Event Binding & Actions
+// ---------------------------------------------------------------------------
+function makeDefaultObject(kind) {
+  const world = state.project?.spatial?.world || 'world';
+  const area0 = state.project?.spatial?.areas?.[0]?.areaId || '';
+  const weapon0 = allWeapons()[0]?.weaponId || 'pistol';
+  const mob0 = allMobs()[0]?.mobId || 'normal_zombie';
+  const map = {
+    difficultyProfiles: () => ({ difficultyId: nextId('diff', contentArr('difficultyProfiles').map(x => x.difficultyId)), mobHealthMultiplier: 1, mobSpeedMultiplier: 1, mobDamageMultiplier: 1, spawnCountMultiplier: 1 }),
+    alwaysActivePotionEffects: () => ({ type: 'SPEED', amplifier: 0 }),
+    mobs: () => defaultMob(nextId('mob', contentArr('mobs').map(x => x.mobId))),
+    weapons: () => defaultWeapon(nextId('weapon', contentArr('weapons').map(x => x.weaponId))),
+    ultimates: () => ({ weaponId: weapon0, level: 1, displayName: 'Ultimate Weapon', fireMode: '', magazineSize: 15, reserveAmmo: 120, damage: 10, fireCooldownTicks: 8, reloadTicks: 25, range: 50, pierceCount: -2, knockback: -1, goldPerHit: 10, headshotGold: -2, particle: 'CRIT', sound: 'ENTITY_FIREWORK_ROCKET_BLAST', soundVolume: -1, soundPitch: -1, pelletCount: -1, spreadDegrees: -1, burstCount: -1, burstIntervalTicks: -1, chainTargets: -1, chainRadius: -1, chainDamageMultiplier: -1, chainDamage: -2, chainKnockback: -2, chainGold: null, fireTicks: -1, targetMobIds: [], targetMultiplier: -1, explosionRadius: -1, explosionDamage: -1, projectileVisualMaterial: '', projectileSpeed: -1, onHitPotionEffects: [] }),
+    armorTiers: () => ({ tier: (contentArr('armorTiers').reduce((m, t) => Math.max(m, t.tier || 0), 0) + 1), price: 1000, armorPieces: { helmet: 'IRON_HELMET', chestplate: 'IRON_CHESTPLATE', leggings: 'IRON_LEGGINGS', boots: 'IRON_BOOTS' } }),
+    perks: () => ({ perkId: nextId('perk', contentArr('perks').map(x => x.perkId)), displayName: '新しいパーク', icon: 'NETHER_STAR', effects: [], price: 1000, enabled: true, requiresPower: false, maxLevel: 1 }),
+    skills: () => ({ skillId: nextId('skill', contentArr('skills').map(x => x.skillId)), displayName: '新しいスキル', icon: 'BLAZE_POWDER', type: 'HEAL', price: 1000, cooldownTicks: 400, range: 5, healAmount: 16, allyHealAmount: 8, damage: 0, enabled: true, requiresPower: false }),
+    powerUps: () => ({ powerUpId: nextId('powerup', contentArr('powerUps').map(x => x.powerUpId)), displayName: '新しいパワーアップ', color: '&a', type: 'MAX_AMMO', item: 'NETHER_STAR', enabled: true, durationTicks: 0, goldAmount: 0, despawnTicks: 1200, flashTicks: 200, teamWide: true, activationTitle: '', activationSubtitle: '&a{displayName}', activationMessage: '', expirationMessage: '' }),
+    powerUpRoundPatterns: () => ({ powerUpId: allPowerUps()[0]?.powerUpId || '', patternIds: [], customPatterns: [[2, 5]] }),
+    playerSpawns: () => defaultLocation(world),
+    areas: () => ({ areaId: nextId('area', spatialArr('areas').map(x => x.areaId)), displayName: '新しいエリア', bounds: [] }),
+    doors: () => ({ doorId: nextId('door', spatialArr('doors').map(x => x.doorId)), displayName: 'Door', price: 1000, fromAreaId: area0, toAreaId: spatialArr('areas')[1]?.areaId || area0, regions: [{ world, minX: 0, minY: 64, minZ: 0, maxX: 0, maxY: 66, maxZ: 2 }], requiresPower: false, hologram: defaultHologram(), fromAreaHologramLocation: null, toAreaHologramLocation: null }),
+    windows: () => ({ windowId: nextId('window', spatialArr('windows').map(x => x.windowId)), areaId: area0, barricadeRegion: { world, min: { world, x: 0, y: 64, z: 0 }, max: { world, x: 0, y: 65, z: 1 } }, zombieSpawnLocation: defaultLocation(world), targetLocation: defaultLocation(world), enabled: true }),
+    mobSpawns: () => ({ spawnId: nextId('spawn', spatialArr('mobSpawns').map(x => x.spawnId)), location: defaultLocation(world), areaId: area0, enabled: true }),
+    shops: () => ({ shopId: nextId('shop', spatialArr('shops').map(x => x.shopId)), type: 'WEAPON', displayName: 'Weapon Shop', areaId: area0, location: defaultLocation(world), price: 1000, enabled: true, requiresPower: false, weaponId: weapon0, refillPrice: 500, target: 'HELD_WEAPON', armorTierId: '', armorTier: 0, armorPieces: { helmet: '', chestplate: '', leggings: '', boots: '' }, perkId: '', skillId: '', hologram: defaultHologram(), purchaseMode: 'AUTO' }),
+    powerSwitches: () => ({ switchId: nextId('switch', spatialArr('powerSwitches').map(x => x.switchId)), displayName: 'Power Switch', areaId: area0, location: defaultLocation(world), price: 1000, enabled: true, oneTime: true, hologram: defaultHologram() }),
+    teamMachines: () => ({ machineId: nextId('machine', spatialArr('teamMachines').map(x => x.machineId)), displayName: 'Team Machine', type: 'DEFAULT', areaId: area0, location: defaultLocation(world), price: 1000, enabled: true, requiresPower: false, cooldownTicks: 200, range: 8, damage: 100, guiTitle: 'Team Machine', guiRows: 3, options: [{ optionId: 'ammo_supply', displayName: 'Ammo Supply', type: 'AMMO_SUPPLY', material: 'NETHER_STAR', slot: 13, price: 1000, priceIncreasePerUse: 0, delayTicks: 0, cooldownTicks: 0, range: 0, damage: 0, lore: [] }], hologram: defaultHologram() }),
+    ultimateMachines: () => ({ machineId: nextId('ultimate', spatialArr('ultimateMachines').map(x => x.machineId)), areaId: area0, location: defaultLocation(world), price: 1000, requiresPower: false, hologram: defaultHologram() }),
+    luckyChests: () => ({ chestId: nextId('chest', spatialArr('luckyChests').map(x => x.chestId)), globalTemplateId: '', displayName: 'Lucky Chest', areaId: area0, location: defaultLocation(world), price: 1000, enabled: true, requiresPower: false, rollTicks: 80, claimTicks: 100, moveEnabled: true, moveAfterUses: 0, slotFullPolicy: 'REPLACE_HELD', weaponPool: [{ weaponId: weapon0, weight: 1 }], hologram: defaultHologram() }),
+    leaderboardHolograms: () => ({ hologramId: nextId('lb', spatialArr('leaderboardHolograms').map(x => x.hologramId)), location: defaultLocation(world), metric: 'wins', difficultyId: '', period: 'lifetime', clickAction: 'period', enabled: true, hologram: defaultHologram(3.25) }),
+    scriptedInteractions: () => ({ interactionId: nextId('script', spatialArr('scriptedInteractions').map(x => x.interactionId)), areaId: area0, location: defaultLocation(world), interactionRange: 2.0, enabled: true, oneTimeScope: 'ARENA', randomGroup: '', actions: [], wrongActions: [] }),
+    weaponPotion: () => ({ type: 'SLOWNESS', durationTicks: 100, amplifier: 0 }),
+    teamOption: () => ({ optionId: 'opt', displayName: 'New Option', type: 'AMMO_SUPPLY', material: 'NETHER_STAR', slot: 13, price: 1000, priceIncreasePerUse: 0, delayTicks: 0, cooldownTicks: 0, range: 0, damage: 0, lore: [] }),
+    chestWeapon: () => ({ weaponId: weapon0, weight: 1 }),
+    scriptedAction: () => ({ type: 'MESSAGE', delayTicks: 0, message: '', amount: 0, minAmount: 0, maxAmount: 0, effect: 'SPEED', durationTicks: 100, amplifier: 0, destination: defaultLocation(world), sound: 'ENTITY_EXPERIENCE_ORB_PICKUP', title: '', subtitle: '' }),
+    perkEffect: () => ({ type: 'MAX_HEALTH', amount: 4, amplifier: 0, durationTicks: 40 }),
+    bounds: () => ({ min: { world, x: 0, y: 64, z: 0, yaw: 0, pitch: 0 }, max: { world, x: 10, y: 70, z: 10, yaw: 0, pitch: 0 } }),
+    doorRegion: () => ({ world, minX: 0, minY: 64, minZ: 0, maxX: 0, maxY: 66, maxZ: 2 }),
+    aiNode: () => ({ id: nextId('node', (state.project.spatial.aiGraph?.nodes || []).map(n => n.id)), areaId: area0, location: defaultLocation(world), tags: ['NORMAL'] }),
+    aiEdge: () => { const ns = state.project.spatial.aiGraph?.nodes || []; return { from: ns[0]?.id || '', to: ns[1]?.id || ns[0]?.id || '', bidirectional: true, cost: null, requiredOpenDoor: null, requiredOpenArea: null }; },
+    windowBinding: () => ({ windowId: spatialArr('windows')[0]?.windowId || '', nodeId: (state.project.spatial.aiGraph?.nodes || [])[0]?.id || '' })
+  };
+  return (map[kind] ? map[kind]() : {});
+}
+
+function bindDynamic() {
+  document.querySelectorAll('[data-path]').forEach(el => {
+    el.addEventListener('change', () => {
+      if (!state.project) return;
+      const path = el.dataset.path;
+      let val;
+      if (el.type === 'checkbox') val = el.checked;
+      else if (el.dataset.tribool === 'true') val = el.value === 'true' ? true : el.value === 'false' ? false : null;
+      else if (el.dataset.lines === 'true') val = el.value.split('\n').map(s => s.trimEnd()).filter(Boolean);
+      else if (el.dataset.array === 'true') {
+        const parts = el.value.split(',').map(s => s.trim()).filter(Boolean);
+        val = el.dataset.arrayNum === 'true' ? parts.map(Number).filter(n => !Number.isNaN(n)) : parts;
+      } else if (el.type === 'number') {
+        if (el.value === '' && el.dataset.nullable === 'true') val = null;
+        else val = el.value === '' ? 0 : Number(el.value);
+      } else {
+        val = el.value;
+      }
+      mutate(() => pathSet(state.project, path, val));
+    });
+  });
+
+  document.querySelectorAll('[data-toggle-initial-area]').forEach(cb => cb.addEventListener('change', () => {
+    const id = cb.dataset.toggleInitialArea;
+    mutate(p => {
+      const set = new Set(p.content.initialAreas || []);
+      if (cb.checked) set.add(id); else set.delete(id);
+      p.content.initialAreas = [...set];
+    });
+  }));
+
+  document.querySelectorAll('[data-toggle-gun-slot]').forEach(cb => cb.addEventListener('change', () => {
+    const slot = Number(cb.dataset.toggleGunSlot);
+    mutate(p => {
+      const set = new Set(p.content.initialGunSlots || []);
+      if (cb.checked) set.add(slot); else set.delete(slot);
+      p.content.initialGunSlots = [...set].sort((a, b) => a - b);
+    });
+  }));
+
+  document.querySelectorAll('[data-mob-hook]').forEach(cb => cb.addEventListener('change', () => {
+    const [mi, hook] = cb.dataset.mobHook.split(':');
+    mutate(p => {
+      const m = p.content.mobs[Number(mi)];
+      const set = new Set(m.abilities || []);
+      if (cb.checked) set.add(hook); else set.delete(hook);
+      m.abilities = [...set];
+    });
+  }));
+
+  document.querySelectorAll('[data-ai-tag]').forEach(cb => cb.addEventListener('change', () => {
+    const [ni, tag] = cb.dataset.aiTag.split(':');
+    mutate(p => {
+      const n = p.spatial.aiGraph.nodes[Number(ni)];
+      const set = new Set(n.tags || []);
+      if (cb.checked) set.add(tag); else set.delete(tag);
+      n.tags = [...set];
+    });
+  }));
+
+  document.querySelectorAll('[data-powerup-pat]').forEach(cb => cb.addEventListener('change', () => {
+    const [si, patId] = cb.dataset.powerupPat.split(':');
+    mutate(p => {
+      const sel = p.content.powerUpRoundPatterns[Number(si)];
+      const set = new Set(sel.patternIds || []);
+      if (cb.checked) set.add(patId); else set.delete(patId);
+      sel.patternIds = [...set];
+    });
+  }));
+
+  document.querySelectorAll('[data-custom-pat]').forEach(inp => inp.addEventListener('change', () => {
+    const [si, ci] = inp.dataset.customPat.split(':').map(Number);
+    mutate(p => {
+      p.content.powerUpRoundPatterns[si].customPatterns[ci] = inp.value.split(',').map(s => parseInt(s.trim(), 10)).filter(n => !Number.isNaN(n) && n > 0);
+    });
+  }));
+
+  document.querySelectorAll('[data-ench-key]').forEach(inp => inp.addEventListener('change', () => {
+    const path = inp.dataset.enchKey;
+    const oldKey = inp.dataset.oldKey;
+    const newKey = inp.value.trim().toUpperCase();
+    if (!newKey) return;
+    mutate(() => {
+      const item = pathGet(state.project, path);
+      const val = item.enchantments[oldKey] ?? 1;
+      delete item.enchantments[oldKey];
+      item.enchantments[newKey] = val;
+    });
+  }));
+
+  document.querySelectorAll('[data-ench-val]').forEach(inp => inp.addEventListener('change', () => {
+    const full = inp.dataset.enchVal;
+    const idx = full.lastIndexOf('.');
+    const itemPath = full.slice(0, idx);
+    const key = full.slice(idx + 1);
+    mutate(() => {
+      const item = pathGet(state.project, itemPath);
+      item.enchantments[key] = Math.max(1, Number(inp.value || 1));
+    });
+  }));
+
+  const search = document.querySelector('[data-role="search"]');
+  if (search) search.addEventListener('input', () => { state.query = search.value; render(); });
+  const sort = document.querySelector('[data-role="sort"]');
+  if (sort) sort.addEventListener('change', () => { state.sort = sort.value; render(); });
+}
+
+document.addEventListener('dragenter', e => {
+  e.preventDefault();
+  document.querySelector('#dropZone')?.classList.add('dragging');
+});
+document.addEventListener('dragover', e => {
+  e.preventDefault();
+  document.querySelector('#dropZone')?.classList.add('dragging');
+});
+document.addEventListener('dragleave', e => {
+  if (e.target === document.documentElement || e.target === document.body) {
+    document.querySelector('#dropZone')?.classList.remove('dragging');
+  }
+});
+document.addEventListener('drop', e => {
+  e.preventDefault();
+  document.querySelector('#dropZone')?.classList.remove('dragging');
+  const f = e.dataTransfer?.files?.[0];
+  if (f) readMapFile(f);
+});
+
+document.addEventListener('click', e => {
+  const nav = e.target.closest('.nav-item[data-view]');
+  if (nav) {
+    state.view = nav.dataset.view;
+    state.query = '';
+    render();
+    return;
+  }
+  const el = e.target.closest('[data-action]');
+  if (!el) {
+    if (e.target.classList.contains('modal-backdrop')) modalRoot.innerHTML = '';
+    return;
+  }
+  const act = el.dataset.action;
+  if (act === 'close-modal') { modalRoot.innerHTML = ''; return; }
+  if (act === 'open-map') { document.querySelector('#mapFileInput').click(); return; }
+  if (act === 'open-shared') { document.querySelector('#sharedFileInput').click(); return; }
+  if (act === 'open-transfer') { openTransferModal(); return; }
+  if (act === 'paste-upload') { uploadPaste(); return; }
+  if (act === 'paste-open') { openPasteLoadModal(); return; }
+  if (act === 'paste-load') { loadPasteFromModal(); return; }
+  if (act === 'copy-target') { const t = document.querySelector(el.dataset.target); if (t) copyTextValue(t.value ?? t.textContent ?? ''); return; }
+  if (act === 'new-map') { createNewMap(); return; }
+  if (act === 'restore-draft') { restoreDraft(); return; }
+  if (act === 'toggle-sidebar') { document.querySelector('.sidebar')?.classList.toggle('open'); return; }
+  if (act === 'undo') { undo(); return; }
+  if (act === 'redo') { redo(); return; }
+  if (act === 'download') { downloadProject(false); return; }
+  if (act === 'download-draft') { downloadProject(true); return; }
+  if (act === 'toggle-detail') { state.detailMode = !state.detailMode; render(); return; }
+  if (act === 'show-help') { showHelp(); return; }
+  if (act === 'show-json') { if (!state.project) return toast('先にマップを開いてください。', 'warn'); showJson(); return; }
+  if (act === 'go-view') { e.preventDefault(); if (!state.project) return; state.view = el.dataset.view; state.query = ''; render(); return; }
+  if (act === 'subtab') { state.subtabs[el.dataset.group] = el.dataset.tab; state.query = ''; render(); return; }
+  if (act === 'select-entity') { state.selected[el.dataset.selkey] = el.dataset.val; render(); return; }
+  if (act === 'select-round') { state.selectedIndices.rounds = Number(el.dataset.index); render(); return; }
+
+  if (!state.project) return;
+
+  if (act === 'add-arr') {
+    const root = el.dataset.root, key = el.dataset.key;
+    const obj = makeDefaultObject(key);
+    mutate(p => { (root === 'content' ? p.content : p.spatial)[key].push(obj); });
+    const idKey = ['areas', 'doors', 'windows', 'mobSpawns', 'shops', 'powerSwitches', 'teamMachines', 'ultimateMachines', 'luckyChests', 'leaderboardHolograms', 'scriptedInteractions', 'mobs', 'weapons', 'perks', 'skills', 'powerUps', 'armorTiers'].find(x => x === key);
+    if (idKey) {
+      const fieldMap = { areas: 'areaId', doors: 'doorId', windows: 'windowId', mobSpawns: 'spawnId', shops: 'shopId', powerSwitches: 'switchId', teamMachines: 'machineId', ultimateMachines: 'machineId', luckyChests: 'chestId', leaderboardHolograms: 'hologramId', scriptedInteractions: 'interactionId', mobs: 'mobId', weapons: 'weaponId', perks: 'perkId', skills: 'skillId', powerUps: 'powerUpId', armorTiers: 'tier' };
+      state.selected[`${root}.${key}`] = obj[fieldMap[key]];
+      render();
+    }
+    return;
+  }
+  if (act === 'del-arr') {
+    const root = el.dataset.root, key = el.dataset.key, idx = Number(el.dataset.index);
+    mutate(p => { (root === 'content' ? p.content : p.spatial)[key].splice(idx, 1); });
+    return;
+  }
+  if (act === 'move-arr') {
+    e.stopPropagation();
+    const root = el.dataset.root, key = el.dataset.key, idx = Number(el.dataset.index), dir = Number(el.dataset.dir);
+    const list = (root === 'content' ? state.project.content : state.project.spatial)[key];
+    const next = idx + dir;
+    if (next < 0 || next >= list.length) return;
+    mutate(p => {
+      const arrRef = (root === 'content' ? p.content : p.spatial)[key];
+      const [item] = arrRef.splice(idx, 1);
+      arrRef.splice(next, 0, item);
+      if (key === 'rounds') state.selectedIndices.rounds = next;
+    });
+    return;
+  }
+  if (act === 'dup-arr') {
+    const root = el.dataset.root, key = el.dataset.key, idKey = el.dataset.idkey, idx = Number(el.dataset.index);
+    mutate(p => {
+      const list = (root === 'content' ? p.content : p.spatial)[key];
+      const copy = clone(list[idx]);
+      if (idKey === 'tier') copy.tier = list.reduce((m, t) => Math.max(m, t.tier || 0), 0) + 1;
+      else if (idKey) copy[idKey] = nextId(String(copy[idKey] || key), list.map(x => x[idKey]));
+      list.splice(idx + 1, 0, copy);
+      state.selected[`${root}.${key}`] = copy[idKey];
+    });
+    return;
+  }
+  if (act === 'add-nested-arr') {
+    const path = el.dataset.path, kind = el.dataset.kind;
+    mutate(() => {
+      let arrRef = pathGet(state.project, path);
+      if (!Array.isArray(arrRef)) { pathSet(state.project, path, []); arrRef = pathGet(state.project, path); }
+      arrRef.push(makeDefaultObject(kind));
+    });
+    return;
+  }
+  if (act === 'del-nested-arr') {
+    mutate(() => { pathGet(state.project, el.dataset.path).splice(Number(el.dataset.index), 1); });
+    return;
+  }
+  if (act === 'toggle-melee') {
+    mutate(p => { p.content.meleeWeapon = p.content.meleeWeapon ? null : createEmptyProject().content.meleeWeapon; });
+    return;
+  }
+  if (act === 'add-round') {
+    mutate(p => {
+      const maxNum = p.content.rounds.reduce((m, r) => Math.max(m, r.roundNumber || 0), 0);
+      p.content.rounds.push({ roundNumber: maxNum + 1, waves: [{ spawnAtTick: 40, entries: [{ mobId: allMobs()[0]?.mobId || 'normal_zombie', count: 5, fixedSpawn: null }] }] });
+      state.selectedIndices.rounds = p.content.rounds.length - 1;
+    });
+    return;
+  }
+  if (act === 'dup-round') {
+    const idx = Number(el.dataset.index);
+    mutate(p => {
+      const copy = clone(p.content.rounds[idx]);
+      copy.roundNumber = p.content.rounds.reduce((m, r) => Math.max(m, r.roundNumber || 0), 0) + 1;
+      p.content.rounds.splice(idx + 1, 0, copy);
+      state.selectedIndices.rounds = idx + 1;
+    });
+    return;
+  }
+  if (act === 'add-wave') {
+    mutate(p => { p.content.rounds[Number(el.dataset.r)].waves.push({ spawnAtTick: 40, entries: [] }); });
+    return;
+  }
+  if (act === 'del-wave') {
+    mutate(p => { p.content.rounds[Number(el.dataset.r)].waves.splice(Number(el.dataset.w), 1); });
+    return;
+  }
+  if (act === 'add-entry') {
+    mutate(p => { p.content.rounds[Number(el.dataset.r)].waves[Number(el.dataset.w)].entries.push({ mobId: allMobs()[0]?.mobId || 'normal_zombie', count: 5, fixedSpawn: null }); });
+    return;
+  }
+  if (act === 'del-entry') {
+    mutate(p => { p.content.rounds[Number(el.dataset.r)].waves[Number(el.dataset.w)].entries.splice(Number(el.dataset.e), 1); });
+    return;
+  }
+  if (act === 'toggle-fixed-spawn') {
+    const r = Number(el.dataset.r), w = Number(el.dataset.w), ei = Number(el.dataset.e);
+    mutate(p => {
+      const entry = p.content.rounds[r].waves[w].entries[ei];
+      entry.fixedSpawn = entry.fixedSpawn ? null : { areaId: p.spatial.areas[0]?.areaId || '', locations: [defaultLocation()] };
+    });
+    return;
+  }
+  if (act === 'add-fixed-loc') {
+    mutate(p => { p.content.rounds[Number(el.dataset.r)].waves[Number(el.dataset.w)].entries[Number(el.dataset.e)].fixedSpawn.locations.push(defaultLocation()); });
+    return;
+  }
+  if (act === 'del-fixed-loc') {
+    mutate(p => { p.content.rounds[Number(el.dataset.r)].waves[Number(el.dataset.w)].entries[Number(el.dataset.e)].fixedSpawn.locations.splice(Number(el.dataset.l), 1); });
+    return;
+  }
+  if (act === 'init-mob-item') {
+    mutate(() => pathSet(state.project, el.dataset.path, { material: 'DIAMOND_SWORD', displayName: '', leatherColor: '', customModelData: null, unbreakable: true, glint: false, enchantments: {}, headTexture: '' }));
+    return;
+  }
+  if (act === 'clear-mob-item') {
+    const full = el.dataset.path;
+    const idx = full.lastIndexOf('.');
+    mutate(() => { delete pathGet(state.project, full.slice(0, idx))[full.slice(idx + 1)]; });
+    return;
+  }
+  if (act === 'add-mob-ench') {
+    mutate(() => { const item = pathGet(state.project, el.dataset.path); item.enchantments ??= {}; item.enchantments['SHARPNESS'] = 1; });
+    return;
+  }
+  if (act === 'del-mob-ench') {
+    mutate(() => { delete pathGet(state.project, el.dataset.path).enchantments[el.dataset.key]; });
+    return;
+  }
+  if (act === 'toggle-mob-sub') {
+    const mi = Number(el.dataset.mob), f = el.dataset.field;
+    const defs = {
+      explosion: { trigger: 'DEATH', radius: 3, damage: 6, cooldownTicks: 0, sound: '', particle: '' },
+      beam: { cooldownTicks: 20, distance: 32, damage: 4, targetMode: 'NEAREST', requireLineOfSight: true, sound: '', particle: '' },
+      fire: { trigger: 'ATTACK', durationTicks: 40, cooldownTicks: 20, damage: 0, sound: '', particle: '' },
+      deathSummon: { mobId: allMobs()[0]?.mobId || 'normal_zombie', count: 2, locationMode: 'SELF', sound: '', particle: '' }
+    };
+    mutate(p => { p.content.mobs[mi][f] = p.content.mobs[mi][f] ? null : defs[f]; });
+    return;
+  }
+  if (act === 'add-mob-ability') {
+    mutate(p => { p.content.mobs[Number(el.dataset.mob)].abilityConfigs.push({ type: 'EXPLOSION', trigger: 'DEATH', radius: 3, damage: 6, durationTicks: 0, amplifier: 0, cooldownTicks: 0, count: 1, amount: 0, maxValue: 0, distance: 16, projectileType: 'SMALL_FIREBALL', projectileSpeed: 1, burstCount: 1, burstIntervalTicks: 2, setFire: false, targetMode: 'NEAREST', requireLineOfSight: true, mobId: '', effect: '', sound: '', particle: '' }); });
+    return;
+  }
+  if (act === 'del-mob-ability') {
+    mutate(p => { p.content.mobs[Number(el.dataset.mob)].abilityConfigs.splice(Number(el.dataset.ab), 1); });
+    return;
+  }
+  if (act === 'add-mob-modifier') {
+    mutate(p => { p.content.mobs[Number(el.dataset.mob)].roundModifiers.push({ minRound: 1, maxRound: 99, minWave: 0, maxWave: 99, healthMultiplier: 1.5, movementSpeed: null, attackDamage: null, equipment: {}, armor: {}, equipmentItems: {}, armorItems: {}, addAbilities: [] }); });
+    return;
+  }
+  if (act === 'del-mob-modifier') {
+    mutate(p => { p.content.mobs[Number(el.dataset.mob)].roundModifiers.splice(Number(el.dataset.mod), 1); });
+    return;
+  }
+  if (act === 'add-mod-ability') {
+    mutate(p => { p.content.mobs[Number(el.dataset.mob)].roundModifiers[Number(el.dataset.mod)].addAbilities.push({ type: 'ACCELERATE', trigger: 'DAMAGE', radius: 0, damage: 0, durationTicks: 0, amplifier: 0, cooldownTicks: 0, count: 0, amount: 0.02, maxValue: 0.4, distance: 0, projectileType: 'SMALL_FIREBALL', projectileSpeed: 1, burstCount: 1, burstIntervalTicks: 2, setFire: false, targetMode: 'NEAREST', requireLineOfSight: true, mobId: '', effect: '', sound: '', particle: '' }); });
+    return;
+  }
+  if (act === 'del-mod-ability') {
+    mutate(p => { p.content.mobs[Number(el.dataset.mob)].roundModifiers[Number(el.dataset.mod)].addAbilities.splice(Number(el.dataset.ab), 1); });
+    return;
+  }
+  if (act === 'add-custom-pat') {
+    mutate(p => { p.content.powerUpRoundPatterns[Number(el.dataset.sel)].customPatterns.push([2, 5]); });
+    return;
+  }
+  if (act === 'del-custom-pat') {
+    mutate(p => { p.content.powerUpRoundPatterns[Number(el.dataset.sel)].customPatterns.splice(Number(el.dataset.idx), 1); });
+    return;
+  }
+  if (act === 'toggle-spatial-opt') {
+    const k = el.dataset.key;
+    mutate(p => {
+      if (k === 'bounds') p.spatial.bounds = p.spatial.bounds ? null : makeDefaultObject('bounds');
+      else p.spatial[k] = p.spatial[k] ? null : defaultLocation();
+    });
+    return;
+  }
+  if (act === 'toggle-door-holo') {
+    const di = Number(el.dataset.door), side = el.dataset.side;
+    mutate(p => { p.spatial.doors[di][side] = p.spatial.doors[di][side] ? null : defaultLocation(); });
+    return;
+  }
+  if (act === 'del-ai-node') {
+    const idx = Number(el.dataset.index);
+    mutate(p => {
+      const node = p.spatial.aiGraph.nodes[idx];
+      p.spatial.aiGraph.nodes.splice(idx, 1);
+      if (node) {
+        p.spatial.aiGraph.edges = p.spatial.aiGraph.edges.filter(ed => ed.from !== node.id && ed.to !== node.id);
+        p.spatial.aiGraph.windowExitBindings = p.spatial.aiGraph.windowExitBindings.filter(b => b.nodeId !== node.id);
+      }
+    });
+    return;
+  }
+  if (act === 'import-shared') {
+    const key = el.dataset.key, idKey = el.dataset.idkey, si = Number(el.dataset.index);
+    const sharedItem = clone((state.shared[key] || [])[si]);
+    if (!sharedItem) return;
+    const isSpatial = key === 'luckyChests';
+    mutate(p => {
+      const targetList = isSpatial ? p.spatial[key] : p.content[key];
+      if (key === 'mobs' && !isSpatial) promoteLegacyMobFields(sharedItem);
+      const existing = targetList.findIndex(x => String(x[idKey]) === String(sharedItem[idKey]));
+      if (existing >= 0) targetList[existing] = sharedItem; else targetList.push(sharedItem);
+      state.selected[`${isSpatial ? 'spatial' : 'content'}.${key}`] = sharedItem[idKey];
+    });
+    toast(`共有定義「${sharedItem[idKey]}」をマップに取り込みました。`, 'ok');
+    return;
+  }
+  if (act === 'import-shared-roundset') {
+    const setId = el.dataset.id;
+    const rs = (state.shared.roundSets || []).find(x => x.roundSetId === setId);
+    if (!rs) return;
+    mutate(p => {
+      p.content.rounds = clone(rs.rounds || []);
+      p.content.maxRounds = p.content.rounds.reduce((m, r) => Math.max(m, r.roundNumber || 0), p.content.maxRounds || 1);
+      p.content.roundSetId = '';
+      state.selectedIndices.rounds = 0;
+    });
+    toast(`共有ラウンドセット「${setId}」を取り込みました。`, 'ok');
+    return;
+  }
+});
+
+// ---------------------------------------------------------------------------
+// File Open / Export / Keyboard Shortcuts / Bridge Auto-Load
+// ---------------------------------------------------------------------------
+document.querySelector('#mapFileInput').addEventListener('change', e => {
+  if (e.target.files[0]) readMapFile(e.target.files[0]);
+  e.target.value = '';
+});
+
+document.querySelector('#sharedFileInput').addEventListener('change', e => {
+  Array.from(e.target.files || []).forEach(readSharedFile);
+  e.target.value = '';
+});
+
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); downloadProject(false); }
+  if (e.key === 'Escape') modalRoot.innerHTML = '';
+});
+
+window.addEventListener('beforeunload', e => {
+  if (isDirty()) { e.preventDefault(); e.returnValue = ''; }
+});
+
+function readMapFile(file) {
+  const r = new FileReader();
+  r.onload = () => {
+    try {
+      const parsed = JSON.parse(r.result);
+      loadProject(parsed, file.name);
+    } catch (err) {
+      toast(`読み込み失敗: ${err.message}`, 'error');
+    }
+  };
+  r.readAsText(file, 'UTF-8');
+}
+
+function readSharedFile(file) {
+  const r = new FileReader();
+  r.onload = () => {
+    try {
+      const json = JSON.parse(r.result);
+      mergeSharedCatalog(json);
+      toast(`共有定義 ${file.name} を読み込みました。`, 'ok');
+      render();
+    } catch (err) {
+      toast(`共有定義の読み込みに失敗しました: ${err.message}`, 'error');
+    }
+  };
+  r.readAsText(file, 'UTF-8');
+}
+
+function createNewMap() {
+  if (state.project && isDirty() && !confirm('未保存の変更があります。新規作成しますか？')) return;
+  const id = prompt('新しいマップID (半角英数字・_・-)', 'new_map');
+  if (id === null) return;
+  const cleanId = id.trim().replace(/[^A-Za-z0-9_-]/g, '_') || 'new_map';
+  loadProject(createEmptyProject(cleanId, cleanId, 'world'), `${cleanId}.json`);
+}
+
+function restoreDraft() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(DRAFT_STORAGE_KEY) || 'null');
+    if (saved?.project) {
+      if (saved.shared) mergeSharedCatalog(saved.shared);
+      loadProject(saved.project, saved.filename || 'draft.json');
+      toast('自動下書きを復元しました。', 'ok');
+    }
+  } catch (err) {
+    toast('下書きを復元できませんでした。', 'error');
+  }
+}
+
+function loadProject(raw, filename) {
+  const normalized = normalizeProjectInput(raw);
+  state.project = normalized;
+  state.original = clone(normalized);
+  state.filename = filename || `${normalized.mapId}.json`;
+  state.history = [];
+  state.future = [];
+  state.selected = {};
+  state.selectedIndices = { rounds: 0 };
+  state.view = 'overview';
+  toast(`${state.filename} を読み込みました。`, 'ok');
+  render();
+}
+
+function downloadProject(draft) {
+  if (!state.project) return toast('先にマップを開いてください。', 'warn');
+  if (!draft && state.lastIssues.errors.length) {
+    state.view = 'review';
+    render();
+    return toast('エラーが残っているため完成版は書き出せません。レビュー画面で確認してください。', 'error');
+  }
+  const canonical = clone(state.project);
+  delete canonical.shared;
+  const blob = new Blob([JSON.stringify(canonical, null, 2) + '\n'], { type: 'application/json;charset=utf-8' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = `${state.project.mapId || 'map'}${draft ? '_draft' : ''}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  state.original = clone(state.project);
+  toast(draft ? '下書きJSONを保存しました。' : '完成版JSONを書き出しました。', 'ok');
+  render();
+}
+
+function showJson() {
+  if (!state.project) return;
+  modalRoot.innerHTML = `<div class="modal-backdrop"><section class="modal">
+    <div class="modal-header"><h3>生成される MapProjectConfig JSON</h3><button class="modal-close" data-action="close-modal">×</button></div>
+    <div class="modal-body"><pre class="json-preview">${esc(JSON.stringify(state.project, null, 2))}</pre></div>
+    <div class="modal-footer">${btn('close-modal', '閉じる', 'secondary')}</div>
+  </section></div>`;
+}
+
+function showHelp() {
+  modalRoot.innerHTML = `<div class="modal-backdrop"><section class="modal">
+    <div class="modal-header"><h3>Map Studio 使い方ガイド</h3><button class="modal-close" data-action="close-modal">×</button></div>
+    <div class="modal-body"><div class="checklist">
+      <div class="check-item done"><span class="check">1</span><span><strong>外部共有から開く</strong><br>ゲーム内の「ウェブエディタに移る」で発行されたリンクまたは参照コードを「外部共有」から読み込みます（JSONファイル直接読込も可）。</span></div>
+      <div class="check-item done"><span class="check">2</span><span><strong>全項目をGUIで設定</strong><br>各項目のタイトル横にある <strong>?</strong> にカーソルを合わせると設定方法の説明が表示されます。</span></div>
+      <div class="check-item done"><span class="check">3</span><span><strong>外部共有またはJSONでサーバーへ戻す</strong><br>「外部共有 → 参照コードを作る」でコードを発行し、ゲーム内で「ウェブから取り込む」または <code>/zombies editor import &lt;コード&gt;</code> を実行します。</span></div>
+    </div></div>
+    <div class="modal-footer">${btn('close-modal', '閉じる', 'secondary')}</div>
+  </section></div>`;
+}
+
+function openTransferModal() {
+  const hasMap = !!state.project;
+  modalRoot.innerHTML = `<div class="modal-backdrop"><section class="modal">
+    <div class="modal-header"><h3>外部共有・サーバー受渡</h3><button class="modal-close" data-action="close-modal">×</button></div>
+    <div class="modal-body">
+      <div class="transfer-card">
+        <div><h4>サーバーへ送る（参照コード発行）</h4><p>編集した全設定を外部共有サービス（dpaste）へアップロードし、サーバー取込用コードを作ります。</p></div>
+        ${btn('paste-upload', '参照コードを作る', hasMap ? 'primary' : 'secondary', hasMap ? '' : 'disabled')}
+      </div>
+      <div class="transfer-card">
+        <div><h4>ゲームから読み込む</h4><p>ゲーム内の「ウェブエディタに移る」で発行された参照コードや共有URLを読み込みます。</p></div>
+        ${btn('paste-open', 'コード・URLを入力', 'secondary')}
+      </div>
+      <div class="callout">外部共有が使えない環境では「JSONファイルとして保存 / 開く」で直接受け渡しできます。</div>
+    </div>
+    <div class="modal-footer">
+      ${hasMap ? btn('download-draft', '↓ JSONファイル保存', 'secondary') : ''}
+      ${btn('open-map', '＋ JSONファイルを開く', 'secondary')}
+      ${btn('close-modal', '閉じる', 'secondary')}
+    </div>
+  </section></div>`;
+}
+
+async function uploadPaste() {
+  if (!state.project) return toast('先にマップを読み込んでください。', 'warn');
+  toast('外部共有サービスへ送信しています...', 'ok');
+  const canonical = clone(state.project);
+  delete canonical.shared;
+  const content = JSON.stringify(canonical, null, 2) + '\n';
+  try {
+    const paste = await createPaste(content);
+    const baseUrl = window.location.href.split('#')[0].split('?')[0];
+    const pageUrl = `${baseUrl}#paste=${encodeURIComponent(paste.url)}`;
+    const importCmd = `/zombies editor import ${paste.id}`;
+    modalRoot.innerHTML = `<div class="modal-backdrop"><section class="modal">
+      <div class="modal-header"><h3>共有コードを作成しました</h3><button class="modal-close" data-action="close-modal">×</button></div>
+      <div class="modal-body">
+        <div class="status-banner ok"><div class="status-symbol">✓</div><div><strong>Minecraft側で下のコマンドまたは参照コードを取り込んでください</strong><p>そのままサーバーへ保存・反映できます（Undo可能なセッション取込にも対応）。</p></div></div>
+        <div class="field"><div class="field-label"><span>取り込みコマンド</span></div><div class="transfer-row"><input id="shareCmd" class="control mono" readonly value="${esc(importCmd)}">${btn('copy-target', 'コピー', 'primary small', 'data-target="#shareCmd"')}</div></div>
+        <div class="field" style="margin-top:12px"><div class="field-label"><span>参照コード</span></div><div class="transfer-row"><input id="shareCode" class="control mono" readonly value="${esc(paste.id)}">${btn('copy-target', 'コピー', 'secondary small', 'data-target="#shareCode"')}</div></div>
+        <div class="field" style="margin-top:12px"><div class="field-label"><span>Web再開リンク</span></div><div class="transfer-row"><input id="shareLink" class="control mono" readonly value="${esc(pageUrl)}">${btn('copy-target', 'コピー', 'secondary small', 'data-target="#shareLink"')}</div></div>
+      </div>
+      <div class="modal-footer">${btn('close-modal', '閉じる', 'secondary')}</div>
+    </section></div>`;
+  } catch (err) {
+    showPasteFallback(content, err?.message || 'CORS / ネットワーク制限');
+  }
+}
+
+async function createPaste(content) {
+  const attempts = [
+    () => postToPastesDev(content),
+    () => postToDpasteUrlEncoded(content),
+    () => postToDpasteMultipart(content),
+    () => postToPasteRs(content)
+  ];
+  const errors = [];
+  for (const attempt of attempts) {
+    try {
+      return await attempt();
+    } catch (err) {
+      errors.push(err?.message || String(err));
+    }
+  }
+  throw new Error(errors.join(' / '));
+}
+
+async function postToDpasteUrlEncoded(content) {
+  const params = new URLSearchParams({ content, syntax: 'json', expiry_days: '7' });
+  const response = await fetch(PASTE_API, { method: 'POST', body: params });
+  if (!response.ok) throw new Error(`dpaste.com urlencoded HTTP ${response.status}`);
+  return parseDpasteResponse(await response.text());
+}
+
+async function postToDpasteMultipart(content) {
+  const form = new FormData();
+  form.append('content', content);
+  form.append('syntax', 'json');
+  form.append('expiry_days', '7');
+  const response = await fetch(PASTE_API, { method: 'POST', body: form });
+  if (!response.ok) throw new Error(`dpaste.com form HTTP ${response.status}`);
+  return parseDpasteResponse(await response.text());
+}
+
+function parseDpasteResponse(rawBody) {
+  const body = rawBody.trim();
+  let url = body.replace(/^"|"$/g, '');
+  try { url = String(JSON.parse(body).url || url).trim(); } catch (_) {}
+  const parsed = new URL(url);
+  const host = parsed.hostname.toLowerCase();
+  const rawId = parsed.pathname.split('/').filter(Boolean)[0] || '';
+  const id = rawId.replace(/\.txt$/i, '');
+  if (!/^(dpaste\.com|www\.dpaste\.com)$/.test(host) || !/^[A-Za-z0-9_-]{4,64}$/.test(id)) {
+    throw new Error('dpaste.com unexpected URL');
+  }
+  return { id: `dpaste.com:${id}`, url: `https://dpaste.com/${id}` };
+}
+
+async function postToPastesDev(content) {
+  const response = await fetch('https://api.pastes.dev/post', {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    body: content
+  });
+  if (!response.ok) throw new Error(`pastes.dev HTTP ${response.status}`);
+  const data = await response.json();
+  const key = String(data?.key || '').trim();
+  if (!/^[A-Za-z0-9_-]{4,64}$/.test(key)) throw new Error('pastes.dev invalid key');
+  return { id: `pastes.dev:${key}`, url: `https://api.pastes.dev/${key}` };
+}
+
+async function postToPasteRs(content) {
+  const response = await fetch('https://paste.rs/', {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    body: content
+  });
+  if (response.status !== 201 && response.status !== 200) {
+    throw new Error(`paste.rs HTTP ${response.status}`);
+  }
+  const parsed = new URL((await response.text()).trim());
+  const id = (parsed.pathname.split('/').filter(Boolean)[0] || '').trim();
+  if (parsed.hostname.toLowerCase() !== 'paste.rs' || !/^[A-Za-z0-9_-]{4,64}$/.test(id)) {
+    throw new Error('paste.rs unexpected URL');
+  }
+  return { id: `paste.rs:${id}`, url: `https://paste.rs/${id}` };
+}
+
+function showPasteFallback(content, reason = '') {
+  modalRoot.innerHTML = `<div class="modal-backdrop"><section class="modal">
+    <div class="modal-header"><h3>外部共有への直接送信がブロックされました</h3><button class="modal-close" data-action="close-modal">×</button></div>
+    <div class="modal-body">
+      <div class="callout warn" style="margin-bottom:12px">
+        <strong>自動送信に失敗した理由:</strong> <code>${esc(reason || 'ブラウザのCORS制限またはオフライン')}</code><br>
+        ${window.location.protocol === 'file:' ? 'ローカルHTML (<code>file://</code>) からはブラウザ仕様上 <code>fetch</code> が拒否されやすいため、下の「別タブで直接送信」が確実です。' : 'ブラウザからAPIへのCORS送信が拒否された場合は、下の「別タブで直接送信」を使うか JSONファイルを保存してください。'}
+      </div>
+      <form method="POST" action="${esc(PASTE_API)}" target="_blank" style="margin-bottom:12px">
+        <input type="hidden" name="syntax" value="json">
+        <input type="hidden" name="expiry_days" value="7">
+        <textarea name="content" hidden>${esc(content)}</textarea>
+        <button type="submit" class="button primary" style="width:100%">↗ 別タブで外部共有へ直接送信 (dpaste.com)</button>
+      </form>
+      <p class="muted-note">上のボタンを押すと別タブに <code>https://dpaste.com/...</code> のURLが表示されます。そのURLをコピーして Minecraft 内で <code>/zombies editor import &lt;URL&gt;</code> を実行してください。</p>
+      <textarea id="fallbackJson" class="control mono" rows="6" readonly style="margin-top:10px">${esc(content)}</textarea>
+    </div>
+    <div class="modal-footer">${btn('copy-target', 'クリップボードへコピー', 'secondary', 'data-target="#fallbackJson"')}${btn('download-draft', '↓ JSONファイル保存', 'secondary')}${btn('close-modal', '閉じる', 'secondary')}</div>
+  </section></div>`;
+}
+
+function openPasteLoadModal() {
+  modalRoot.innerHTML = `<div class="modal-backdrop"><section class="modal">
+    <div class="modal-header"><h3>参照コード・共有URLから読み込む</h3><button class="modal-close" data-action="close-modal">×</button></div>
+    <div class="modal-body">
+      <div class="field">
+        <div class="field-label"><span>参照コードまたはURL ${helpTip('dpaste.com:XXXX / pastes.dev:XXXX / paste.rs:XXXX / 短い英数字コード / 各サービスのURL に対応しています。')}</span></div>
+        <input id="pasteReference" class="control mono" placeholder="例: dpaste.com:AbCdEf または https://dpaste.com/AbCdEf">
+      </div>
+      <div class="callout" style="margin-top:12px">ローカルのJSONファイルを読み込む場合は「ファイルを選択」ボタンを使えます。</div>
+    </div>
+    <div class="modal-footer">${btn('open-map', 'ファイルを選択', 'secondary')}${btn('paste-load', '読み込む', 'primary')}${btn('close-modal', 'キャンセル', 'secondary')}</div>
+  </section></div>`;
+}
+
+async function loadPasteFromModal() {
+  const reference = document.querySelector('#pasteReference')?.value?.trim();
+  if (!reference) return toast('参照コードまたはURLを入力してください。', 'warn');
+  const uri = normalizePasteReference(reference);
+  if (!uri) return toast('対応していない参照形式です（dpaste.com / dpaste.org / pastebin.com のコード・URL）。', 'error');
+  try {
+    const response = await fetch(uri);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const json = await response.json();
+    loadProject(json, 'shared-package.json');
+    modalRoot.innerHTML = '';
+  } catch (err) {
+    toast(`外部共有からの取得に失敗しました: ${err.message}`, 'error');
+  }
+}
+
+function normalizePasteReference(reference, depth = 0) {
+  const value = String(reference || '').trim();
+  if (depth > 1 || !value || value.length > 1000) return null;
+  if (/^[A-Za-z0-9_-]{4,64}$/.test(value)) return `${PASTE_ORIGIN}/${value}.txt`;
+  if (/^pastes\.dev:[A-Za-z0-9_-]{4,64}$/i.test(value)) return `https://api.pastes.dev/${value.split(':')[1]}`;
+  if (/^paste\.rs:[A-Za-z0-9_-]{4,64}$/i.test(value)) return `https://paste.rs/${value.split(':')[1]}`;
+  if (/^dpaste:[A-Za-z0-9_-]{4,64}$/i.test(value)) return `https://dpaste.org/${value.split(':')[1]}/raw/`;
+  if (/^dpaste\.com:[A-Za-z0-9_-]{4,64}$/i.test(value)) return `https://dpaste.com/${value.split(':')[1]}.txt`;
+  if (/^pastebin:[A-Za-z0-9_-]{4,64}$/i.test(value)) return `https://pastebin.com/raw/${value.split(':')[1]}`;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:') return null;
+    if (url.hash.startsWith('#paste=')) {
+      let nested;
+      try { nested = decodeURIComponent(url.hash.slice(7)); } catch (_) { return null; }
+      return normalizePasteReference(nested, depth + 1);
+    }
+    const qRef = url.searchParams.get('paste') || url.searchParams.get('code');
+    if (qRef) return normalizePasteReference(qRef, depth + 1);
+    if (url.hostname === 'api.pastes.dev' || url.hostname === 'pastes.dev') {
+      const id = url.pathname.split('/').filter(Boolean)[0];
+      return /^[A-Za-z0-9_-]{4,64}$/.test(id || '') ? `https://api.pastes.dev/${id}` : null;
+    }
+    if (url.hostname === 'paste.rs') {
+      const id = url.pathname.split('/').filter(Boolean)[0];
+      return /^[A-Za-z0-9_-]{4,64}$/.test(id || '') ? `https://paste.rs/${id}` : null;
+    }
+    if (url.hostname === 'dpaste.org' || url.hostname === 'www.dpaste.org') {
+      const id = url.pathname.split('/').filter(Boolean)[0];
+      return /^[A-Za-z0-9_-]{4,64}$/.test(id || '') ? `https://dpaste.org/${id}/raw/` : null;
+    }
+    if (url.hostname === 'dpaste.com' || url.hostname === 'www.dpaste.com') {
+      const id = (url.pathname.split('/').filter(Boolean)[0] || '').replace(/\.txt$/i, '');
+      return /^[A-Za-z0-9_-]{4,64}$/.test(id) ? `https://dpaste.com/${id}.txt` : null;
+    }
+    if (url.hostname === 'pastebin.com' || url.hostname === 'www.pastebin.com') {
+      const parts = url.pathname.split('/').filter(Boolean);
+      const id = parts.length === 2 && parts[0].toLowerCase() === 'raw' ? parts[1] : parts.length === 1 ? parts[0] : '';
+      return /^[A-Za-z0-9_-]{4,64}$/.test(id) ? `https://pastebin.com/raw/${id}` : null;
+    }
+  } catch (_) {}
+  return null;
+}
+
+function copyTextValue(value) {
+  const str = String(value ?? '');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(str).then(() => toast('コピーしました。', 'ok')).catch(() => legacyCopy(str));
+  } else {
+    legacyCopy(str);
+  }
+}
+
+function legacyCopy(str) {
+  const input = document.createElement('textarea');
+  input.value = str;
+  document.body.appendChild(input);
+  input.select();
+  document.execCommand('copy');
+  input.remove();
+  toast('コピーしました。', 'ok');
+}
+
+function toast(msg, type = 'ok') {
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.textContent = msg;
+  toastRegion.appendChild(el);
+  setTimeout(() => el.remove(), 3500);
+}
+
+async function tryAutoLoadFromExternalShare() {
+  const params = new URLSearchParams(window.location.search);
+  let reference = params.get('paste') || params.get('code');
+  if (!reference && window.location.hash.startsWith('#paste=')) {
+    try { reference = decodeURIComponent(window.location.hash.slice(7)); } catch (_) { reference = null; }
+  }
+  if (!reference) return;
+  const uri = normalizePasteReference(reference);
+  if (!uri) return toast('共有リンクの形式を確認してください。', 'error');
+  try {
+    const res = await fetch(uri);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    loadProject(json, 'shared-package.json');
+    toast('外部共有リンクからマップと共有定義を読み込みました。', 'ok');
+  } catch (err) {
+    toast(`外部共有からの自動読込に失敗しました: ${err.message}`, 'warn');
+  }
+}
+
+populateDatalists();
+render();
+tryAutoLoadFromExternalShare();
