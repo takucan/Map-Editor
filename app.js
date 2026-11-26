@@ -188,6 +188,7 @@ function createEmptyProject(mapId = 'new_map', displayName = '新しいマップ
       repairGold: 10, barricadeMaterial: 'OAK_SLAB', mobSpawnRange: 50, requiredPlayers: 1, maxPlayers: 4,
       defaultDifficulty: 'normal', difficultyProfiles: [], mobAttackDamageMode: 'CONFIGURED_ONLY',
       initialAreas: ['spawn'], initialGunSlots: [2, 3], initialWeaponId: 'pistol',
+      initialWeaponIds: [], initialArmorTier: 0, initialArmorPieces: null, initialPerkIds: [], initialSkillId: '',
       resetInventory: true, trackStats: false, roundSetId: '', alwaysActivePotionEffects: [],
       meleeWeapon: { meleeId: 'knife', displayName: '&fKnife', material: 'IRON_SWORD', slot: 0, damage: 6, cooldownTicks: 10, goldPerHit: 10, knockback: 0.4 },
       rounds: [{ roundNumber: 1, waves: [{ spawnAtTick: 40, entries: [{ mobId: 'normal_zombie', count: 5, fixedSpawn: null }] }] }],
@@ -226,6 +227,9 @@ function normalizeProjectInput(raw) {
   if (raw.format === 'oyasai-zombies.map-project' && raw.content && raw.spatial) {
     base.mapId = raw.mapId ?? base.mapId;
     base.displayName = raw.displayName ?? base.displayName;
+    if (typeof raw.ownerUuid === 'string') base.ownerUuid = raw.ownerUuid;
+    if (typeof raw.ownerName === 'string') base.ownerName = raw.ownerName;
+    if (Array.isArray(raw.collaborators)) base.collaborators = clone(raw.collaborators);
     base.contentRevision = raw.contentRevision ?? 0;
     base.spatialRevision = raw.spatialRevision ?? 0;
     Object.assign(base.content, raw.content);
@@ -241,9 +245,11 @@ function normalizeProjectInput(raw) {
   base.content.victoryCondition = { type: 'final_round', ...(base.content.victoryCondition || {}) };
   base.content.defeatCondition = { type: 'all_players_down_or_dead', ...(base.content.defeatCondition || {}) };
   base.content.mapRules = base.content.mapRules || {};
-  ['rounds', 'weapons', 'mobs', 'difficultyProfiles', 'initialAreas', 'initialGunSlots', 'alwaysActivePotionEffects', 'armorTiers', 'perks', 'skills', 'ultimates', 'powerUps', 'powerUpRoundPatterns'].forEach(k => {
+  ['rounds', 'weapons', 'mobs', 'difficultyProfiles', 'initialAreas', 'initialGunSlots', 'initialWeaponIds', 'initialPerkIds', 'alwaysActivePotionEffects', 'armorTiers', 'perks', 'skills', 'ultimates', 'powerUps', 'powerUpRoundPatterns'].forEach(k => {
     base.content[k] ??= [];
   });
+  base.content.initialArmorTier ??= 0;
+  base.content.initialSkillId ??= '';
   ['playerSpawns', 'areas', 'doors', 'windows', 'mobSpawns', 'shops', 'powerSwitches', 'teamMachines', 'ultimateMachines', 'luckyChests', 'leaderboardHolograms', 'scriptedInteractions'].forEach(k => {
     base.spatial[k] ??= [];
   });
@@ -399,11 +405,12 @@ function numberInput(path, title, opts = {}) {
 
 function selectInput(path, title, choices, opts = {}) {
   const val = pathGet(state.project, path);
+  const numAttr = opts.numeric ? 'data-num="true"' : '';
   const optionsHtml = choices.map(c => {
     const [v, label] = Array.isArray(c) ? c : [c, c];
     return `<option value="${esc(v)}" ${String(v) === String(val ?? '') ? 'selected' : ''}>${esc(label)}</option>`;
   }).join('');
-  return fieldBox(path, title, `<select class="control" data-path="${path}">${optionsHtml}</select>`, opts);
+  return fieldBox(path, title, `<select class="control" data-path="${path}" ${numAttr}>${optionsHtml}</select>`, opts);
 }
 
 function triBoolInput(path, title, opts = {}) {
@@ -538,6 +545,17 @@ function perkChoices() {
 function skillChoices() {
   const localIds = new Set(contentArr('skills').map(s => s.skillId));
   return [['', '-- 選択 --'], ...allSkills().map(s => [s.skillId, `${s.displayName || s.skillId} (${s.skillId})${localIds.has(s.skillId) ? '' : ' [共有]'}`])];
+}
+
+function allArmorTiers() {
+  const local = contentArr('armorTiers');
+  const shared = state.shared.armorTiers || [];
+  return [...local, ...shared.filter(g => !local.some(l => l.tier === g.tier))].sort((a, b) => (a.tier || 0) - (b.tier || 0));
+}
+
+function armorTierChoices() {
+  const localTiers = new Set(contentArr('armorTiers').map(t => t.tier));
+  return [['0', '-- なし (Tier 0) --'], ...allArmorTiers().map(t => [String(t.tier), `Tier ${t.tier}${localTiers.has(t.tier) ? '' : ' [共有]'}`])];
 }
 
 // ---------------------------------------------------------------------------
@@ -702,6 +720,38 @@ function renderOverview() {
 
   const roundSetChoices = [['', '-- マップ固有のroundsを使用 --'], ...(state.shared.roundSets || []).map(r => [r.roundSetId, `${r.roundSetId} (${r.rounds?.length || 0}ラウンド) [共有]`])];
 
+  const resolvedInitWeapons = (p.content.initialWeaponIds && p.content.initialWeaponIds.length)
+    ? p.content.initialWeaponIds
+    : (p.content.initialWeaponId ? [p.content.initialWeaponId] : []);
+  const initWeaponRows = resolvedInitWeapons.map((wId, wi) => {
+    const opts = weaponChoices(false).map(([v, label]) => `<option value="${esc(v)}" ${v === wId ? 'selected' : ''}>${esc(label)}</option>`).join('');
+    return `<div class="subcard" style="padding:8px 10px"><div style="display:flex;gap:8px;align-items:center">
+      <strong style="min-width:52px">銃 #${wi + 1}</strong>
+      <select class="control" data-init-weapon-idx="${wi}">${opts}</select>
+      <button class="tiny-button danger" data-action="del-init-weapon" data-index="${wi}">×</button>
+    </div></div>`;
+  }).join('');
+
+  const initPerks = p.content.initialPerkIds || [];
+  const initPerkRows = initPerks.map((pId, pi) => {
+    const opts = perkChoices().map(([v, label]) => `<option value="${esc(v)}" ${v === pId ? 'selected' : ''}>${esc(label)}</option>`).join('');
+    return `<div class="subcard" style="padding:8px 10px"><div style="display:flex;gap:8px;align-items:center">
+      <strong style="min-width:68px">パーク #${pi + 1}</strong>
+      <select class="control" data-init-perk-idx="${pi}">${opts}</select>
+      <button class="tiny-button danger" data-action="del-init-perk" data-index="${pi}">×</button>
+    </div></div>`;
+  }).join('');
+
+  const initArmorPieces = p.content.initialArmorPieces;
+  const initArmorPiecesBody = initArmorPieces ? `
+    <div class="field-grid four" style="margin-top:8px">
+      ${textInput('content.initialArmorPieces.helmet', '頭 (helmet)', { mono: true, datalist: 'dl-materials' })}
+      ${textInput('content.initialArmorPieces.chestplate', '胴 (chestplate)', { mono: true, datalist: 'dl-materials' })}
+      ${textInput('content.initialArmorPieces.leggings', '脚 (leggings)', { mono: true, datalist: 'dl-materials' })}
+      ${textInput('content.initialArmorPieces.boots', '足 (boots)', { mono: true, datalist: 'dl-materials' })}
+    </div>
+  ` : '';
+
   return pageHeader(
     'MAP OVERVIEW',
     esc(p.displayName || p.mapId || 'マップ概要'),
@@ -731,18 +781,39 @@ function renderOverview() {
         ${selectInput('content.roundSetId', '共有ラウンドセット', roundSetChoices, { tip: 'globals/rounds.json のラウンドセットを使う場合に指定します（ローカルroundsが空の時に適用）。' })}
         ${numberInput('content.mobSpawnRange', '通常スポーン範囲', { min: 1, step: 1, tip: '生存プレイヤーからこの距離以内の窓・スポーン地点が優先されます。' })}
       </div>
-      <div class="field-grid three" style="margin-top:12px">
+      <div class="field-grid two" style="margin-top:12px">
         ${checkInput('content.resetInventory', '開始時インベントリ初期化', { text: '開始時にインベントリを空にする', tip: '通常true。退出・終了時に元のインベントリへ復元されます。' })}
-        ${checkInput('content.trackStats', '戦績・ランキング記録', { text: '統計・ランキングに記録する', tip: 'trueにするとプレイヤー統計やリーダーボードに記録されます。' })}
         ${checkInput('spatial.playerSpawnFallbackToWorldSpawn', 'ワールドスポーン代替', { text: '未設定時はワールドスポーンを使用', tip: 'テスト用フラグ。通常マップでは個別のスポーン座標を設定します。' })}
       </div>
     `)}
 
     ${card('初期装備・初期エリア・進行設定', 'ゲーム開始時のプレイヤー設定', `
       <div class="field-grid">
-        ${selectInput('content.initialWeaponId', '初期武器', weaponChoices(true), { tip: 'ゲーム開始時に最初に所持する銃。ローカルまたは共有武器から選択できます。' })}
+        ${selectInput('content.initialArmorTier', '初期防具 Tier', armorTierChoices(), { numeric: true, tip: '開始時に装備させる防具Tier。0=なし。カスタムパーツを直指定することもできます。' })}
+        ${selectInput('content.initialSkillId', '初期スキル', skillChoices(), { tip: '開始時から所持するアクティブスキル。空欄でなし。' })}
         ${numberInput('content.progression.maxPerks', 'パーク最大所持数', { min: 0, tip: 'プレイヤーが同時に持てるパーク数の上限（標準: 3）。' })}
         ${numberInput('content.progression.skillSlot', 'スキルスロット (1-9)', { min: 1, max: 9, tip: 'アクティブスキルを配置するホットバー位置（1〜9の可視番号、標準: 5）。' })}
+      </div>
+      <div class="subcard" style="margin-top:12px">
+        <div class="subcard-head">
+          <strong>初期銃 (${resolvedInitWeapons.length}本) ${helpTip('ゲーム開始時に付与する銃。複数本指定すると解放済み銃スロットへ順番に配置されます。')}</strong>
+          ${btn('add-init-weapon', '＋ 銃を追加', 'secondary small')}
+        </div>
+        ${initWeaponRows || '<div class="muted-row">未指定（マップ内先頭の武器を自動付与、または空）。</div>'}
+      </div>
+      <div class="subcard" style="margin-top:12px">
+        <div class="subcard-head">
+          <strong>初期パーク (${initPerks.length}個) ${helpTip('ゲーム開始時に付与するパーク（複数可）。EXTRA_WEAPONを入れるとスロット4も解放されます。')}</strong>
+          ${btn('add-init-perk', '＋ パークを追加', 'secondary small')}
+        </div>
+        ${initPerkRows || '<div class="muted-row">初期パークなし。</div>'}
+      </div>
+      <div class="subcard" style="margin-top:12px">
+        <div class="subcard-head">
+          <strong>カスタム初期防具パーツ ${helpTip('Tier指定とは別に、初期装備の防具マテリアルを部位単位で直指定します。')}</strong>
+          ${initArmorPieces ? btn('toggle-init-armor-pieces', '解除する', 'danger small') : btn('toggle-init-armor-pieces', '＋ 直指定を使う', 'secondary small')}
+        </div>
+        ${initArmorPiecesBody || '<div class="muted-row">未指定（初期防具Tierのみ使用）。</div>'}
       </div>
       <div class="field" style="margin-top:12px">
         <div class="field-label"><span class="field-title">初期銃スロット (2〜4) ${helpTip('初期状態で解放されている銃スロット番号（1-based、標準: 2, 3）。4はEXTRA_WEAPONパーク用です。')}</span></div>
@@ -2030,6 +2101,10 @@ function validate() {
 
   (c.initialAreas || []).forEach(a => { if (!areaIds.has(a)) err(`初期エリア "${a}" が存在しません。`, 'overview'); });
   if (c.initialWeaponId && !weaponIds.has(c.initialWeaponId)) err(`初期武器 "${c.initialWeaponId}" の定義が見つかりません。`, 'overview');
+  (c.initialWeaponIds || []).forEach(w => { if (!w || !weaponIds.has(w)) err(`初期銃 "${w || '空'}" の定義が見つかりません。`, 'overview'); });
+  if ((c.initialArmorTier || 0) > 0 && !allArmorTiers().some(t => t.tier === c.initialArmorTier)) err(`初期防具 Tier ${c.initialArmorTier} の定義が見つかりません。`, 'overview');
+  (c.initialPerkIds || []).forEach(pk => { if (!pk || !perkIds.has(pk)) err(`初期パーク "${pk || '空'}" の定義が見つかりません。`, 'overview'); });
+  if (c.initialSkillId && !skillIds.has(c.initialSkillId)) err(`初期スキル "${c.initialSkillId}" の定義が見つかりません。`, 'overview');
 
   const roundNums = new Set();
   if (!(c.rounds || []).length && !c.roundSetId) err('ラウンドが1つ以上必要です。', 'rounds');
@@ -2191,7 +2266,7 @@ function bindDynamic() {
       else if (el.dataset.array === 'true') {
         const parts = el.value.split(',').map(s => s.trim()).filter(Boolean);
         val = el.dataset.arrayNum === 'true' ? parts.map(Number).filter(n => !Number.isNaN(n)) : parts;
-      } else if (el.type === 'number') {
+      } else if (el.type === 'number' || el.dataset.num === 'true') {
         if (el.value === '' && el.dataset.nullable === 'true') val = null;
         else val = el.value === '' ? 0 : Number(el.value);
       } else {
@@ -2200,6 +2275,25 @@ function bindDynamic() {
       mutate(() => pathSet(state.project, path, val));
     });
   });
+
+  document.querySelectorAll('[data-init-weapon-idx]').forEach(sel => sel.addEventListener('change', () => {
+    const idx = Number(sel.dataset.initWeaponIdx);
+    mutate(p => {
+      if (!p.content.initialWeaponIds || !p.content.initialWeaponIds.length) {
+        p.content.initialWeaponIds = p.content.initialWeaponId ? [p.content.initialWeaponId] : [];
+      }
+      p.content.initialWeaponIds[idx] = sel.value;
+      p.content.initialWeaponId = p.content.initialWeaponIds[0] || '';
+    });
+  }));
+
+  document.querySelectorAll('[data-init-perk-idx]').forEach(sel => sel.addEventListener('change', () => {
+    const idx = Number(sel.dataset.initPerkIdx);
+    mutate(p => {
+      p.content.initialPerkIds ??= [];
+      p.content.initialPerkIds[idx] = sel.value;
+    });
+  }));
 
   document.querySelectorAll('[data-toggle-initial-area]').forEach(cb => cb.addEventListener('change', () => {
     const id = cb.dataset.toggleInitialArea;
@@ -2403,6 +2497,51 @@ document.addEventListener('click', e => {
   }
   if (act === 'toggle-melee') {
     mutate(p => { p.content.meleeWeapon = p.content.meleeWeapon ? null : createEmptyProject().content.meleeWeapon; });
+    return;
+  }
+  if (act === 'add-init-weapon') {
+    mutate(p => {
+      if (!p.content.initialWeaponIds || !p.content.initialWeaponIds.length) {
+        p.content.initialWeaponIds = p.content.initialWeaponId ? [p.content.initialWeaponId] : [];
+      }
+      const nextWeapon = allWeapons()[0]?.weaponId || 'pistol';
+      p.content.initialWeaponIds.push(nextWeapon);
+      p.content.initialWeaponId = p.content.initialWeaponIds[0] || '';
+    });
+    return;
+  }
+  if (act === 'del-init-weapon') {
+    const idx = Number(el.dataset.index);
+    mutate(p => {
+      if (!p.content.initialWeaponIds || !p.content.initialWeaponIds.length) {
+        p.content.initialWeaponIds = p.content.initialWeaponId ? [p.content.initialWeaponId] : [];
+      }
+      p.content.initialWeaponIds.splice(idx, 1);
+      p.content.initialWeaponId = p.content.initialWeaponIds[0] || '';
+    });
+    return;
+  }
+  if (act === 'add-init-perk') {
+    mutate(p => {
+      p.content.initialPerkIds ??= [];
+      p.content.initialPerkIds.push(allPerks()[0]?.perkId || '');
+    });
+    return;
+  }
+  if (act === 'del-init-perk') {
+    const idx = Number(el.dataset.index);
+    mutate(p => {
+      p.content.initialPerkIds ??= [];
+      p.content.initialPerkIds.splice(idx, 1);
+    });
+    return;
+  }
+  if (act === 'toggle-init-armor-pieces') {
+    mutate(p => {
+      p.content.initialArmorPieces = p.content.initialArmorPieces
+        ? null
+        : { helmet: '', chestplate: '', leggings: '', boots: '' };
+    });
     return;
   }
   if (act === 'add-round') {
