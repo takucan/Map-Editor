@@ -2731,7 +2731,7 @@ async function uploadPaste() {
   try {
     const paste = await createPaste(content);
     const baseUrl = window.location.href.split('#')[0].split('?')[0];
-    const pageUrl = `${baseUrl}#paste=${encodeURIComponent(paste.url)}`;
+    const pageUrl = `${baseUrl}#paste=${encodeURIComponent(paste.id)}`;
     const importCmd = `/zombies editor import ${paste.id}`;
     modalRoot.innerHTML = `<div class="modal-backdrop"><section class="modal">
       <div class="modal-header"><h3>共有コードを作成しました</h3><button class="modal-close" data-action="close-modal">×</button></div>
