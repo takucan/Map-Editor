@@ -2958,6 +2958,7 @@ async function tryAutoLoadFromExternalShare() {
   if (!reference) return;
   const uri = normalizePasteReference(reference);
   if (!uri) return toast('共有リンクの形式を確認してください。', 'error');
+  toast('外部共有リンクからマップを読み込み中です...', 'ok');
   try {
     const res = await fetch(uri);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -2969,6 +2970,7 @@ async function tryAutoLoadFromExternalShare() {
   }
 }
 
+window.addEventListener('hashchange', tryAutoLoadFromExternalShare);
 populateDatalists();
 render();
 tryAutoLoadFromExternalShare();
