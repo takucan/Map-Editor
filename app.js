@@ -39,16 +39,9 @@ const state = {
 // ---------------------------------------------------------------------------
 const ENUMS = {
   fireMode: [
-    ['SINGLE', 'SINGLE (ヒットスキャン / 即時命中)'],
-    ['PROJECTILE_EFFECT', 'PROJECTILE_EFFECT (飛翔体)'],
-    ['PROJECTILE_EXPLOSIVE', 'PROJECTILE_EXPLOSIVE (爆発飛翔体)'],
-    ['SPECIAL', 'SPECIAL (周囲攻撃のみ)'],
-    ['PIERCING_SINGLE', 'PIERCING_SINGLE (互換: ヒットスキャン)'],
-    ['SHOTGUN', 'SHOTGUN (互換: 散弾)'],
-    ['BURST', 'BURST (互換: バースト)'],
-    ['CHAIN', 'CHAIN (互換: 連鎖)'],
-    ['FIRE', 'FIRE (互換: 炎上)'],
-    ['TYPE_EFFECTIVE', 'TYPE_EFFECTIVE (互換: 特効)']
+    ['SINGLE', 'ヒットスキャン（即時命中）'],
+    ['PROJECTILE_EFFECT', '飛翔体（雪玉など）'],
+    ['SPECIAL', '周囲攻撃のみ（弾なし）']
   ],
   projectileType: ['DEFAULT', 'NONE', 'SHOTGUN_SMOKE', 'DOUBLE_BARREL_LAVA', 'RAINBOW_DUST', 'ZAPPER_MAGIC'],
   mobTargetRule: ['NEAREST_ALIVE', 'RANDOM_ALIVE', 'LOWEST_HEALTH', 'NONE'],
@@ -264,7 +257,22 @@ function normalizeProjectInput(raw) {
     ...(base.spatial.aiGraph || {})
   };
   base.content.mobs.forEach(promoteLegacyMobFields);
+  base.content.weapons.forEach(w => normalizeLegacyFireMode(w, false));
+  base.content.ultimates.forEach(u => normalizeLegacyFireMode(u, true));
   return base;
+}
+
+function normalizeLegacyFireMode(w, allowEmpty = false) {
+  if (!w || typeof w !== 'object') return;
+  const raw = String(w.fireMode || '').toUpperCase();
+  if (!raw && allowEmpty) return;
+  if (raw === 'PROJECTILE_EXPLOSIVE' || raw === 'PROJECTILE_EFFECT') {
+    w.fireMode = 'PROJECTILE_EFFECT';
+  } else if (raw === 'SPECIAL') {
+    w.fireMode = 'SPECIAL';
+  } else {
+    w.fireMode = 'SINGLE';
+  }
 }
 
 function promoteLegacyMobFields(m) {
@@ -325,6 +333,8 @@ function mergeSharedCatalog(shared) {
       state.shared[k] = clone(shared[k]);
     }
   });
+  if (Array.isArray(state.shared.weapons)) state.shared.weapons.forEach(w => normalizeLegacyFireMode(w, false));
+  if (Array.isArray(state.shared.ultimates)) state.shared.ultimates.forEach(u => normalizeLegacyFireMode(u, true));
 }
 
 // ---------------------------------------------------------------------------
@@ -1017,6 +1027,7 @@ function renderAbilityCard(ab, prefix, onDeleteAttr) {
       ${t === 'PROJECTILE_BURST' ? numberInput(`${prefix}.burstIntervalTicks`, '連射間隔', { min: 0, hint: ticks(ab.burstIntervalTicks), tip: '弾ごとの間隔tick。' }) : ''}
       ${textInput(`${prefix}.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds', tip: '任意のBukkit Sound名。' })}
       ${textInput(`${prefix}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: '任意のBukkit Particle名。' })}
+      ${checkInput(`${prefix}.setFire`, '炎上付与', { text: '攻撃時に相手を燃やす', tip: 'アビリティ発動時にターゲットへ炎上を付与します。' })}
     </div>
   </div>`;
 }
@@ -1091,7 +1102,7 @@ function renderMobForm(m, i) {
 
   <div class="section-title"><div><h2>ボスバー設定</h2></div></div>
   <div class="field-grid three">
-    ${checkInput(`${pfx}.bossBar.enabled`, 'ボスバー表示', { text: 'ボスバーを有効化', tip: '有効にすると画面上部にHPバーが表示されます。' })}
+    ${checkInput(`${pfx}.bossBar.enabled`, 'ボスバー表示', { text: 'ボスバーを有効化', tip: '有効にすると画面上部にHPバーが表示されます（bossフラグに関わらず表示）。' })}
     ${textInput(`${pfx}.bossBar.title`, 'バータイトル', { tip: 'ボスバーに表示する名前。' })}
     ${selectInput(`${pfx}.bossBar.color`, '色', ENUMS.bossBarColor, { tip: 'ボスバーの色。' })}
     ${selectInput(`${pfx}.bossBar.style`, 'スタイル', ENUMS.bossBarStyle, { tip: 'バーの分割目盛り。' })}
@@ -1196,10 +1207,9 @@ function renderWeaponsView() {
   });
 }
 
-function renderWeaponForm(w, i) {
-  const pfx = `content.weapons.${i}`;
-  const mode = (w.fireMode || 'SINGLE').toUpperCase();
-  const potionRows = (w.onHitPotionEffects || []).map((ef, ei) => `<div class="subcard">
+function renderWeaponPotionEffects(pfx, effects, emptyMessage = '命中時ポーション効果はありません。') {
+  const list = effects || [];
+  const rows = list.map((ef, ei) => `<div class="subcard">
     <div class="subcard-head"><strong>命中効果 #${ei + 1}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${pfx}.onHitPotionEffects" data-index="${ei}">×</button></div>
     <div class="field-grid three">
       ${textInput(`${pfx}.onHitPotionEffects.${ei}.type`, '効果タイプ', { mono: true, datalist: 'dl-potions' })}
@@ -1210,6 +1220,13 @@ function renderWeaponForm(w, i) {
       ${checkInput(`${pfx}.onHitPotionEffects.${ei}.criticalOnly`, '発動条件', { text: 'クリティカルヒット（HS）時のみ適用', tip: 'ONにするとヘッドショット（クリティカルヒット）時のみ付与します。OFFなら通常命中時にも付与されます。' })}
     </div>
   </div>`).join('');
+  return `<div class="section-title"><div><h2>命中時ポーション効果 (${list.length})</h2></div>${btn('add-nested-arr', '＋ 効果追加', 'secondary small', `data-path="${pfx}.onHitPotionEffects" data-kind="weaponPotion"`)}</div>
+  ${rows || `<div class="muted-row">${esc(emptyMessage)}</div>`}`;
+}
+
+function renderWeaponForm(w, i) {
+  const pfx = `content.weapons.${i}`;
+  const mode = (w.fireMode || 'SINGLE').toUpperCase();
 
   const isProj = mode === 'PROJECTILE_EXPLOSIVE' || mode === 'PROJECTILE_EFFECT';
   const activeModules = {
@@ -1368,8 +1385,7 @@ function renderWeaponForm(w, i) {
   ${moduleCards.length ? moduleCards.join('') : '<div class="muted-row">追加モジュールはありません（下のボタンから追加できます）。</div>'}
   ${addModuleButtons ? `<div class="header-actions" style="margin-top:8px">${addModuleButtons}</div>` : ''}
 
-  <div class="section-title"><div><h2>命中時ポーション効果 (${(w.onHitPotionEffects || []).length})</h2></div>${btn('add-nested-arr', '＋ 効果追加', 'secondary small', `data-path="${pfx}.onHitPotionEffects" data-kind="weaponPotion"`)}</div>
-  ${potionRows || '<div class="muted-row">命中時ポーション効果はありません。</div>'}
+  ${renderWeaponPotionEffects(pfx, w.onHitPotionEffects)}
 
   <div class="section-title"><div><h2>演出・サウンド</h2></div></div>
   <div class="field-grid three">
@@ -1391,7 +1407,7 @@ function renderUltimateForm(u, i) {
     ${selectInput(`${pfx}.weaponId`, '元武器ID', weaponChoices(true), { tip: '強化対象となる元の武器ID。' })}
     ${numberInput(`${pfx}.level`, '強化レベル (1〜)', { min: 1, tip: '1から連番で段階を設定します。' })}
     ${textInput(`${pfx}.displayName`, '強化後表示名', { tip: '例: &6Ultimate Pistol' })}
-    ${selectInput(`${pfx}.fireMode`, '射撃方式 (空で継承)', [['', '-- 元武器から継承 --'], ...ENUMS.fireMode])}
+    ${selectInput(`${pfx}.fireMode`, 'ベース発射形態 (空で継承)', [['', '-- 元武器から継承 --'], ...ENUMS.fireMode])}
     ${numberInput(`${pfx}.magazineSize`, 'マガジン装弾数', { min: 1 })}
     ${numberInput(`${pfx}.reserveAmmo`, '予備弾薬数', { min: 0 })}
     ${numberInput(`${pfx}.damage`, 'ダメージ', { min: 0.1, step: 0.5 })}
@@ -1408,14 +1424,23 @@ function renderUltimateForm(u, i) {
     ${numberInput(`${pfx}.burstIntervalTicks`, 'バースト間隔 (-1で継承)', { min: -1 })}
     ${numberInput(`${pfx}.chainTargets`, '連鎖数 (-1で継承)', { min: -1 })}
     ${numberInput(`${pfx}.chainRadius`, '連鎖半径 (-1で継承)', { min: -1, step: 0.5 })}
+    ${numberInput(`${pfx}.chainDamageMultiplier`, '連鎖ダメージ倍率 (-1で継承)', { min: -1, step: 0.1 })}
+    ${numberInput(`${pfx}.chainDamage`, '連鎖固定ダメージ (-2で継承/-1倍率)', { min: -2, step: 0.5 })}
+    ${numberInput(`${pfx}.chainKnockback`, '連鎖ノックバック (-2で継承/-1通常)', { min: -2, step: 0.1 })}
+    ${triBoolInput(`${pfx}.chainGold`, '連鎖Gold (nullで継承)')}
     ${numberInput(`${pfx}.fireTicks`, '炎上時間 (-1で継承)', { min: -1 })}
+    ${arrayInput(`${pfx}.targetMobIds`, '特効対象モブID (空で継承)', { mono: true })}
+    ${numberInput(`${pfx}.targetMultiplier`, '特効ダメージ倍率 (-1で継承)', { min: -1, step: 0.1 })}
     ${numberInput(`${pfx}.explosionRadius`, '爆発半径 (-1で継承)', { min: -1, step: 0.5 })}
     ${numberInput(`${pfx}.explosionDamage`, '爆発ダメージ (-1で継承)', { min: -1, step: 0.5 })}
+    ${textInput(`${pfx}.projectileVisualMaterial`, '飛翔体見た目素材 (空で継承)', { mono: true, datalist: 'dl-materials' })}
+    ${numberInput(`${pfx}.projectileSpeed`, '弾速 (-1で継承)', { min: -1, step: 0.1 })}
     ${textInput(`${pfx}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles' })}
     ${textInput(`${pfx}.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds' })}
     ${numberInput(`${pfx}.soundVolume`, '音量 (-1で継承)', { min: -1, step: 0.05 })}
     ${numberInput(`${pfx}.soundPitch`, 'ピッチ (-1で継承)', { min: -1, max: 2, step: 0.05 })}
-  </div>`;
+  </div>
+  ${renderWeaponPotionEffects(pfx, u.onHitPotionEffects, '空の場合は元武器の効果を継承します。')}`;
 }
 
 // ---------------------------------------------------------------------------
