@@ -801,7 +801,7 @@ function renderOverview() {
         ${numberInput('content.maxPlayers', '最大定員', { min: 1, tip: 'アリーナに参加できる最大人数（通常4人）。' })}
         ${numberInput('content.lobbyCountdownSeconds', 'ロビー待機時間 (秒)', { min: 1, tip: '必要人数に達してからゲームが自動開始するまでの待機秒数（初期値: 90秒）。' })}
         ${textInput('content.defaultDifficulty', '標準難易度ID', { mono: true, tip: '投票無し・同数時に適用される難易度ID（例: normal）。' })}
-        ${selectInput('content.mobAttackDamageMode', 'モブ攻撃力計算', ENUMS.mobAttackDamageMode, { tip: 'モブの攻撃ダメージの計算方法です。CONFIGURED_ONLY=モブ設定の攻撃力のみを使う / INCLUDE_EQUIPMENT=モブ設定の攻撃力に手に持たせた剣などの武器攻撃力を加算する。' })}
+        ${selectInput('content.mobAttackDamageMode', 'モブ攻撃力計算', ENUMS.mobAttackDamageMode, { tip: 'モブの攻撃ダメージの計算方法です。\n・CONFIGURED_ONLY: モブ設定の攻撃力のみを使う\n・INCLUDE_EQUIPMENT: 手に持たせた剣などの武器攻撃力も加算する' })}
         ${selectInput('content.roundSetId', '共有ラウンドセット', roundSetChoices, { tip: '共通のラウンド構成（globals/rounds.json）を流用したい場合に指定します。マップ独自の「ラウンド」が1つも設定されていない（空の）ときだけこの共通セットが使われます。' })}
         ${numberInput('content.mobSpawnRange', '通常スポーン範囲', { min: 1, step: 1, tip: '生きているプレイヤーからこの距離（ブロック）以内にある窓やスポーン地点が優先して選ばれます。' })}
       </div>
@@ -1007,7 +1007,7 @@ function renderAbilityCard(ab, prefix, onDeleteAttr) {
     <div class="subcard-head"><strong>能力: ${esc(t)} (${esc(ab.trigger || 'TICK')})</strong><button class="tiny-button danger" ${onDeleteAttr}>×</button></div>
     <div class="field-grid three">
       ${selectInput(`${prefix}.type`, '能力タイプ', ENUMS.abilityType, { tip: 'モブが発動する特殊能力の種類です。選んだタイプによって設定できるパラメータや対応する発動トリガーが変わります。' })}
-      ${selectInput(`${prefix}.trigger`, '発動トリガー', ENUMS.abilityTrigger, { tip: '特殊能力が発動するタイミングです。能力タイプごとに対応トリガーが決まっています — DEATH(死亡時): 爆発・範囲ダメージ・モブ召喚・ターゲット位置召喚 / TICK(定期): 爆発・範囲ダメージ・召喚・ビーム・火の跡・連射・テレポート / ATTACK(攻撃命中時): 炎上・ポーション付与 / DAMAGE(被弾時): 加速 / PROJECTILE_HIT(弾命中時): ターゲット位置召喚' })}
+      ${selectInput(`${prefix}.trigger`, '発動トリガー', ENUMS.abilityTrigger, { tip: '特殊能力が発動するタイミングです（能力タイプごとに対応が異なります）。\n・DEATH (死亡時): 爆発 / 範囲ダメージ / モブ召喚 / ターゲット位置召喚\n・TICK (定期): 爆発 / 範囲ダメージ / 召喚 / ビーム / 火の跡 / 連射 / テレポート\n・ATTACK (攻撃命中時): 炎上 / ポーション付与\n・DAMAGE (被弾時): 加速\n・PROJECTILE_HIT (弾命中時): ターゲット位置召喚' })}
       ${numberInput(`${prefix}.cooldownTicks`, 'クールダウン', { min: 0, hint: ticks(ab.cooldownTicks), tip: '再発動までの間隔（tick）。' })}
       ${['EXPLOSION', 'DAMAGE_AREA'].includes(t) ? numberInput(`${prefix}.radius`, '範囲半径', { min: 0, step: 0.5, tip: '効果範囲の半径（ブロック）。' }) : ''}
       ${['EXPLOSION', 'DAMAGE_AREA', 'BEAM', 'FIRE_TRAIL', 'PROJECTILE_BURST'].includes(t) ? numberInput(`${prefix}.damage`, 'ダメージ', { min: 0, step: 0.5, tip: '与えるダメージ量。' }) : ''}
@@ -1075,7 +1075,7 @@ function renderMobForm(m, i) {
     ${numberInput(`${pfx}.size`, 'Slime系サイズ (-1で自動)', { min: -1, tip: 'スライム/マグマキューブ用サイズ。通常モブは-1。' })}
     ${numberInput(`${pfx}.despawnTicks`, '自動消滅時間', { min: 0, hint: ticks(m.despawnTicks), tip: '0で無効。正の値で指定tick後に自動消滅。' })}
     ${selectInput(`${pfx}.targetRule`, 'ターゲット規則', ENUMS.mobTargetRule, { tip: '生きているプレイヤーのうち誰を優先して追いかけるかのルール（最寄り・ランダム・最も体力が低い・狙わない）を設定します。' })}
-    ${selectInput(`${pfx}.aiType`, 'AIタイプ', ENUMS.mobAiType, { tip: 'モブの移動・行動AIの種類です。VANILLA=通常のバニラAI / CUSTOM_CHASE=マップに設定したAIノード経路を辿って追跡 / NO_AI=その場から動かず固定配置 / BOSS=ボス用AI。' })}
+    ${selectInput(`${pfx}.aiType`, 'AIタイプ', ENUMS.mobAiType, { tip: 'モブの移動・行動AIの種類です。\n・VANILLA: 通常のバニラAI\n・CUSTOM_CHASE: マップのAIノード経路を辿って追跡\n・NO_AI: その場から動かず固定配置\n・BOSS: ボス用AI' })}
   </div>
   <div class="field-grid two" style="margin-top:10px">
     ${textInput(`${pfx}.spawnMessage`, '出現チャットメッセージ', { tip: '出現時にアリーナ内全員へ送るメッセージ（空欄でなし）。' })}
@@ -1361,14 +1361,14 @@ function renderWeaponForm(w, i) {
     ${textInput(`${pfx}.weaponId`, '武器ID', { mono: true, tip: 'ショップや初期武器で参照するID。' })}
     ${textInput(`${pfx}.displayName`, '表示名', { tip: 'アイテム名やショップ表示名（&色コード可）。' })}
     ${textInput(`${pfx}.material`, '素材', { mono: true, datalist: 'dl-materials', tip: '銃アイコンとなるBukkit Material名。' })}
-    ${selectInput(`${pfx}.fireMode`, 'ベース発射形態', ENUMS.fireMode, { tip: '射撃時の基本方式です。SINGLE=ヒットスキャン（即時命中）、PROJECTILE_EFFECT=飛翔体（雪玉等のエンティティ発射）、SPECIAL=周囲攻撃のみ（弾なし）。下の攻撃モジュールはどの方式でも複数組み合わせられます。' })}
+    ${selectInput(`${pfx}.fireMode`, 'ベース発射形態', ENUMS.fireMode, { tip: '射撃時の基本方式です。\n・SINGLE: ヒットスキャン（即時命中）\n・PROJECTILE_EFFECT: 飛翔体（雪玉等のエンティティ発射）\n・SPECIAL: 周囲攻撃のみ（弾なし）\n下の攻撃モジュールはどの方式でも複数組み合わせられます。' })}
     ${numberInput(`${pfx}.damage`, '基礎ダメージ', { min: 0.1, step: 0.5, tip: '1発（ショットガンは1ペレット）あたりのダメージ。' })}
     ${numberInput(`${pfx}.magazineSize`, 'マガジン装弾数', { min: 1, tip: '1リロードで撃てる弾数。' })}
     ${numberInput(`${pfx}.reserveAmmo`, '予備弾薬数', { min: 0, tip: '所持できる予備弾薬の最大数。' })}
     ${numberInput(`${pfx}.fireCooldownTicks`, '射撃間隔', { min: 0, hint: ticks(w.fireCooldownTicks), tip: '発射ごとのクールダウンtick（20tick=1秒）。' })}
     ${numberInput(`${pfx}.reloadTicks`, 'リロード時間', { min: 1, hint: ticks(w.reloadTicks), tip: 'リロード完了までにかかるtick。' })}
     ${numberInput(`${pfx}.range`, '射程距離', { min: 1, step: 1, tip: '弾が届く最大距離（ブロック）。' })}
-    ${numberInput(`${pfx}.pierceCount`, '貫通数 (-1で無制限)', { min: -1, tip: '1発の弾が敵を貫通できる回数です。0=貫通しない（1体のみ命中）、1=1回貫通して最大2体に命中、-1=射程内の敵すべてを無制限に貫通します。' })}
+    ${numberInput(`${pfx}.pierceCount`, '貫通数 (-1で無制限)', { min: -1, tip: '1発の弾が敵を貫通できる回数です。\n・0: 貫通しない（1体のみ命中）\n・1: 1回貫通して最大2体に命中\n・-1: 射程内の敵すべてを無制限に貫通' })}
     ${numberInput(`${pfx}.knockback`, 'ノックバック', { min: 0, step: 0.1, tip: '命中時にモブを押し戻す強さ。' })}
     ${numberInput(`${pfx}.goldPerHit`, '命中Gold', { min: 0, tip: '命中時に獲得するGold。' })}
     ${numberInput(`${pfx}.headshotGold`, 'ヘッドショットGold (-1で通常と同じ)', { min: -1, tip: 'ヘッドショットで命中したときに獲得するGoldです。-1 にすると通常の「命中Gold」と同じ金額になります。' })}
@@ -1487,10 +1487,10 @@ function renderShopForm(s, i) {
   return `<div class="field-grid three">
     ${textInput(`${pfx}.shopId`, 'ショップID', { mono: true, tip: '一意のショップID。' })}
     ${textInput(`${pfx}.displayName`, '表示名', { tip: 'ホログラム等に表示される名前。' })}
-    ${selectInput(`${pfx}.type`, 'ショップ種別', ENUMS.shopType, { tip: 'WEAPON=武器, AMMO=弾薬, ARMOR=防具, PERK=パーク, SKILL=スキル。' })}
+    ${selectInput(`${pfx}.type`, 'ショップ種別', ENUMS.shopType, { tip: 'このショップで販売する商品の種類です。\n・WEAPON: 武器（銃）\n・AMMO: 弾薬\n・ARMOR: 防具\n・PERK: パーク\n・SKILL: スキル' })}
     ${selectInput(`${pfx}.areaId`, '所属エリア', areaChoices(true), { tip: 'このエリアが開いている時のみ有効になります。' })}
-    ${numberInput(`${pfx}.price`, '購入価格 (Gold)', { min: 0, tip: '購入に必要なGoldです。0 にすると「防具Tier」「パーク」「スキル」側の定義に設定された価格が使われます。1以上を入力するとショップ側のこの価格が優先されます。' })}
-    ${selectInput(`${pfx}.purchaseMode`, '購入モード', ENUMS.purchaseMode, { tip: 'AUTO: ショップ種別ごとの標準動作（防具はTier順に強化または指定Tier販売、パークは重複購入可/不可をパーク設定に従う）。 / SINGLE: 同じショップを1回だけ購入可能にします。 / UPGRADE: 防具ショップでプレイヤーの現在Tierの次の段階を順番に購入できるようにします。' })}
+    ${numberInput(`${pfx}.price`, '購入価格 (Gold)', { min: 0, tip: '購入に必要なGoldです。\n・0: 「防具Tier」「パーク」「スキル」側の定義価格を使用\n・1以上: ショップ側のこの価格を優先' })}
+    ${selectInput(`${pfx}.purchaseMode`, '購入モード', ENUMS.purchaseMode, { tip: '購入時の挙動を指定します。\n・AUTO: ショップ種別ごとの標準動作（防具はTier順に強化または指定Tier販売、パークは各パーク設定に従う）\n・SINGLE: 同じショップを1回だけ購入可能\n・UPGRADE: 防具ショップで現在Tierの次の段階を順番に購入' })}
     ${checkInput(`${pfx}.enabled`, '有効状態', { text: '購入可能にする' })}
     ${checkInput(`${pfx}.requiresPower`, '電源条件', { text: '電源ONが必要', tip: 'trueにするとパワースイッチONまで購入・表示されません。' })}
   </div>
@@ -1498,8 +1498,8 @@ function renderShopForm(s, i) {
   <div class="field-grid three">
     ${t === 'WEAPON' ? selectInput(`${pfx}.weaponId`, '販売武器ID', weaponChoices(true), { tip: '販売する銃。ローカルまたは共有武器から選択。' }) : ''}
     ${t === 'WEAPON' ? numberInput(`${pfx}.refillPrice`, '弾薬補充価格 (Gold)', { min: 0, tip: '既に同じ銃を手持ちしている時の弾薬補充価格。' }) : ''}
-    ${t === 'AMMO' ? selectInput(`${pfx}.target`, '補充対象', ENUMS.ammoTarget, { tip: 'HELD_WEAPON=手持ち武器, ALL_WEAPONS=所持中の全武器。' }) : ''}
-    ${t === 'ARMOR' ? numberInput(`${pfx}.armorTier`, '販売する防具Tier番号 (0=自動で次の段階)', { min: 0, tip: '「パーク・スキル・防具」タブの「防具Tier」で設定したTier番号（1, 2, 3...）を指定します。0 にすると（または購入モードが UPGRADE のときは）、プレイヤーが今着ている防具の「次の段階」を自動で順番に販売します。' }) : ''}
+    ${t === 'AMMO' ? selectInput(`${pfx}.target`, '補充対象', ENUMS.ammoTarget, { tip: '弾薬を補充する対象です。\n・HELD_WEAPON: 手に持っている武器のみ\n・ALL_WEAPONS: 所持している全武器' }) : ''}
+    ${t === 'ARMOR' ? numberInput(`${pfx}.armorTier`, '販売する防具Tier番号 (0=自動で次の段階)', { min: 0, tip: '「パーク・スキル・防具」タブの「防具Tier」で設定した番号を指定します。\n・1以上: 指定したTier番号の防具を販売\n・0（または購入モードが UPGRADE）: 所持防具の「次の段階」を自動で順番に販売' }) : ''}
     ${t === 'ARMOR' && (s.armorTierId || state.detailMode) ? textInput(`${pfx}.armorTierId`, '防具TierID (旧互換・通常空欄)', { mono: true, placeholder: 'tier_1 / next', tip: '旧バージョン互換用のID指定（例: tier_1, next）。通常は空欄のままにして、上の「販売する防具Tier番号」を使用してください。番号が1以上指定されている場合は番号が優先されます。' }) : ''}
     ${t === 'PERK' ? selectInput(`${pfx}.perkId`, 'パークID', perkChoices(), { tip: '販売するパーク。' }) : ''}
     ${t === 'SKILL' ? selectInput(`${pfx}.skillId`, 'スキルID', skillChoices(), { tip: '販売するアクティブスキル。' }) : ''}
@@ -1537,7 +1537,7 @@ function renderTeamMachineForm(tm, i) {
     <div class="field-grid three">
       ${textInput(`${pfx}.options.${oi}.optionId`, 'オプションID', { mono: true })}
       ${textInput(`${pfx}.options.${oi}.displayName`, '表示名')}
-      ${selectInput(`${pfx}.options.${oi}.type`, '効果タイプ', ENUMS.teamOptionType, { tip: 'AMMO_SUPPLY=全員弾補充, FULL_REVIVE=全員蘇生, DRAGON_WRATH=周囲広範囲雷撃。' })}
+      ${selectInput(`${pfx}.options.${oi}.type`, '効果タイプ', ENUMS.teamOptionType, { tip: 'チーム全体に発動する効果の種類です。\n・AMMO_SUPPLY: 全員の弾薬を補充\n・FULL_REVIVE: 全員を蘇生\n・DRAGON_WRATH: 周囲広範囲に雷撃攻撃' })}
       ${textInput(`${pfx}.options.${oi}.material`, 'GUIアイコン素材', { mono: true, datalist: 'dl-materials' })}
       ${numberInput(`${pfx}.options.${oi}.slot`, 'GUIスロット', { min: 0, max: 53, tip: 'インベントリGUI内の配置番号（0始まり）。重複不可。' })}
       ${numberInput(`${pfx}.options.${oi}.price`, '基本価格 (Gold)', { min: 0 })}
@@ -1598,7 +1598,7 @@ function renderLuckyChestForm(ch, i) {
     ${numberInput(`${pfx}.rollTicks`, '抽選演出時間', { min: 1, hint: ticks(ch.rollTicks) })}
     ${numberInput(`${pfx}.claimTicks`, '受取猶予時間', { min: 1, hint: ticks(ch.claimTicks) })}
     ${numberInput(`${pfx}.moveAfterUses`, '移動回数目安 (0で移動なし)', { min: 0 })}
-    ${selectInput(`${pfx}.slotFullPolicy`, 'スロット満杯時', ENUMS.slotFullPolicy, { tip: '銃スロットがすべて埋まっている状態で新しい銃を入手したときの動作です。REPLACE_HELD=今手に持っている銃と入れ替える / REPLACE_FIRST=最初のスロットの銃と入れ替える / REJECT=受け取らず拒否する。' })}
+    ${selectInput(`${pfx}.slotFullPolicy`, 'スロット満杯時', ENUMS.slotFullPolicy, { tip: '銃スロットがすべて埋まっている状態で新しい銃を入手したときの動作です。\n・REPLACE_HELD: 今手に持っている銃と入れ替える\n・REPLACE_FIRST: 最初のスロットの銃と入れ替える\n・REJECT: 受け取らず拒否する' })}
     ${checkInput(`${pfx}.enabled`, '有効', { text: '使用可能にする' })}
     ${checkInput(`${pfx}.requiresPower`, '電源条件', { text: '電源ONが必要' })}
     ${checkInput(`${pfx}.moveEnabled`, '場所移動あり', { text: '他チェストへ移動する' })}
@@ -1712,7 +1712,7 @@ function renderProgressionView() {
           <div class="subcard-head"><strong>効果 #${ei + 1}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${pfx}.effects" data-index="${ei}">×</button></div>
           <div class="field-grid four">
             ${selectInput(`${pfx}.effects.${ei}.type`, '効果種別', ENUMS.perkEffectType)}
-            ${numberInput(`${pfx}.effects.${ei}.amount`, '効果量', { step: 0.1, tip: '効果の強さです。効果タイプによって意味が変わります — MAX_HEALTH: 増えるHP量（2=ハート1個分） / QUICK_FIRE: 射撃間隔の倍率（0.75なら25%短縮） / FAST_REVIVE: 蘇生時間の倍率（0.5なら半分の時間） / SPEED等: レベルや倍率。' })}
+            ${numberInput(`${pfx}.effects.${ei}.amount`, '効果量', { step: 0.1, tip: '効果の強さです（効果タイプによって意味が変わります）。\n・MAX_HEALTH: 増えるHP量（2=ハート1個分）\n・QUICK_FIRE: 射撃間隔の倍率（0.75なら25%短縮）\n・FAST_REVIVE: 蘇生時間の倍率（0.5なら半分の時間）\n・SPEED 等: レベルや倍率' })}
             ${numberInput(`${pfx}.effects.${ei}.amplifier`, 'ポーションLv (0=Lv1)', { min: 0 })}
             ${numberInput(`${pfx}.effects.${ei}.durationTicks`, '付与持続tick', { min: 1 })}
           </div>
@@ -1833,7 +1833,7 @@ function renderRulesView() {
 
     ${card('アリーナルール', '参加中の制限・境界動作・自然湧き抑制', `
       <div class="field-grid">
-        ${selectInput('content.arenaRules.boundaryBehavior', '境界逸脱時の動作', ENUMS.boundaryBehavior, { tip: 'CANCEL=引き戻し, TELEPORT_TO_SPAWN=スポーンへ戻す, ELIMINATE=即脱落。' })}
+        ${selectInput('content.arenaRules.boundaryBehavior', '境界逸脱時の動作', ENUMS.boundaryBehavior, { tip: 'マップ境界（bounds）から外へ出たときの動作です。\n・CANCEL: 移動をキャンセルして引き戻す\n・TELEPORT_TO_SPAWN: スポーン地点へ戻す\n・ELIMINATE: 即脱落させる' })}
         ${checkInput('content.arenaRules.suppressNaturalMobSpawns', '自然スポーン抑止', { text: 'バニラの自然湧きを禁止する' })}
         ${arrayInput('content.arenaRules.allowedCommands', '許可コマンド', { mono: true, tip: 'アリーナでプレイしている最中でも実行を許可するコマンドの先頭名です（スラッシュ不要・カンマ区切り。例: msg, tell, me）。ここにないコマンドはプレイ中制限されます。' })}
         ${textInput('content.arenaRules.commandDeniedMessage', 'コマンド拒否メッセージ')}
@@ -1869,7 +1869,7 @@ function renderRulesView() {
         ${numberInput('content.ui.victorySoundPitch', '勝利ピッチ (0-2)', { min: 0, max: 2, step: 0.1 })}
       </div>
       <div style="margin-top:12px">
-        ${textareaLinesInput('content.ui.scoreboardLines', 'スコアボードテンプレート行 (最大15行・1行ずつ)', { rows: 5, tip: 'スコアボード右側に表示する行を1行ずつ指定します（最大15行）。{date}=日付, {round}=ラウンド, {wave}=ウェーブ, {zombies}=残り敵数, {time}=経過時間, {map}=マップ名, {player}=自分名, {gold}=所持Gold, {kills}=キル数, {power}=電源(ON/OFF), {players}=参加人数, {team}=チーム全員のステータス行 にそれぞれ置き換わります。' })}
+        ${textareaLinesInput('content.ui.scoreboardLines', 'スコアボードテンプレート行 (最大15行・1行ずつ)', { rows: 5, tip: 'スコアボード右側に表示する行を1行ずつ指定します（最大15行）。\n使用できる変数:\n・{date} 日付 / {time} 経過時間 / {map} マップ名\n・{round} ラウンド / {wave} ウェーブ / {zombies} 残り敵数\n・{player} 自分名 / {gold} 所持Gold / {kills} キル数\n・{power} 電源(ON/OFF) / {players} 参加人数\n・{team} チーム全員のステータス行' })}
       </div>
     `)}</div>
   </div>`;

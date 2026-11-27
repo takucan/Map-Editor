@@ -1027,14 +1027,14 @@ select option {
   left: 0;
   top: calc(100% + 6px);
   width: max-content;
-  max-width: 260px;
-  padding: 6px 8px;
+  max-width: 340px;
+  padding: 7px 9px;
   border-radius: 2px;
   border: 1px solid var(--border);
   background: #0f1115;
   color: #f0f4fa;
-  font: 500 11px/1.38 "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif;
-  white-space: normal;
+  font: 500 11px/1.45 "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif;
+  white-space: pre-line;
   text-align: left;
   box-shadow: var(--shadow);
   z-index: 70;
