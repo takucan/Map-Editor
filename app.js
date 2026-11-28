@@ -3351,6 +3351,11 @@ document.addEventListener('drop', e => {
   if (f) readMapFile(f);
 });
 
+document.addEventListener('mousedown', e => {
+  const restoreBtn = e.target.closest('[data-action="restore-field"], [data-action="restore-fields"]');
+  if (restoreBtn) e.preventDefault();
+});
+
 document.addEventListener('click', e => {
   const nav = e.target.closest('.nav-item[data-view]');
   if (nav) {
