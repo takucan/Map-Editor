@@ -1792,7 +1792,8 @@ function renderUltimatesView(tabsHtml) {
 
   const selectedBase = curWeaponId !== null ? (weaponMap.get(curWeaponId) || null) : null;
   const tiers = selectedBase ? getTiersFor(selectedBase.weaponId || '') : [];
-  const selectedArrayIdx = Number(state.selected['content.ultimates.idx'] ?? -1);
+  const selectedRawIdx = state.selected['content.ultimates.idx'];
+  const selectedArrayIdx = selectedRawIdx !== undefined && selectedRawIdx !== null && selectedRawIdx !== '' ? Number(selectedRawIdx) : -1;
   let tierSortedIdx = tiers.findIndex(({ idx }) => idx === selectedArrayIdx);
   if (tierSortedIdx < 0 && tiers.length) tierSortedIdx = 0;
 
@@ -3510,7 +3511,7 @@ document.addEventListener('click', e => {
     if (!path || raw === undefined) return;
     let parsed;
     try { parsed = JSON.parse(raw); } catch { return; }
-    mutate(() => pathSet(state.project, path, deepClone(parsed)));
+    mutate(() => pathSet(state.project, path, clone(parsed)));
     return;
   }
   if (act === 'restore-fields') {
@@ -3520,7 +3521,7 @@ document.addEventListener('click', e => {
     try { patch = JSON.parse(el.dataset.values); } catch { return; }
     mutate(() => {
       Object.entries(patch).forEach(([k, v]) => {
-        target[k] = deepClone(v);
+        target[k] = clone(v);
       });
     });
     return;
@@ -3535,7 +3536,7 @@ document.addEventListener('click', e => {
       const nextLevel = existing.length ? Math.max(...existing.map(u => Number(u.level) || 0)) + 1 : 1;
       let obj;
       if (existing.length) {
-        obj = deepClone(existing[existing.length - 1]);
+        obj = clone(existing[existing.length - 1]);
         obj.weaponId = weaponId;
         obj.level = nextLevel;
       } else {
@@ -3585,11 +3586,11 @@ document.addEventListener('click', e => {
               if (baseWeapon[k] !== undefined) obj[k] = baseWeapon[k];
             });
           });
-          if (modActive.typeEffective) obj.targetMobIds = deepClone(baseWeapon.targetMobIds || []);
-          obj.lore = deepClone(baseWeapon.lore || []);
-          obj.onHitPotionEffects = deepClone(baseWeapon.onHitPotionEffects || []);
-          obj.itemAttributes = deepClone(baseWeapon.itemAttributes || []);
-          obj.heldPotionEffects = deepClone(baseWeapon.heldPotionEffects || []);
+          if (modActive.typeEffective) obj.targetMobIds = clone(baseWeapon.targetMobIds || []);
+          obj.lore = clone(baseWeapon.lore || []);
+          obj.onHitPotionEffects = clone(baseWeapon.onHitPotionEffects || []);
+          obj.itemAttributes = clone(baseWeapon.itemAttributes || []);
+          obj.heldPotionEffects = clone(baseWeapon.heldPotionEffects || []);
           obj.displayName = `&6Ultimate ${(baseWeapon.displayName || weaponId).replace(/^(&[0-9a-fk-or])+/i, '')}`;
         }
       }
@@ -3604,7 +3605,7 @@ document.addEventListener('click', e => {
     mutate(p => {
       const src = p.content.ultimates[idx];
       if (!src) return;
-      const copy = deepClone(src);
+      const copy = clone(src);
       const maxLv = p.content.ultimates.filter(u => u && (u.weaponId || '') === (src.weaponId || '')).reduce((m, u) => Math.max(m, Number(u.level) || 0), 0);
       copy.level = maxLv + 1;
       p.content.ultimates.splice(idx + 1, 0, copy);
@@ -3822,9 +3823,17 @@ document.addEventListener('click', e => {
     mutate(p => {
       const targetList = isSpatial ? p.spatial[key] : p.content[key];
       if (key === 'mobs' && !isSpatial) promoteLegacyMobFields(sharedItem);
-      const existing = targetList.findIndex(x => String(x[idKey]) === String(sharedItem[idKey]));
+      const existing = key === 'ultimates'
+        ? targetList.findIndex(x => String(x[idKey]) === String(sharedItem[idKey]) && Number(x.level) === Number(sharedItem.level))
+        : targetList.findIndex(x => String(x[idKey]) === String(sharedItem[idKey]));
+      const targetIdx = existing >= 0 ? existing : targetList.length;
       if (existing >= 0) targetList[existing] = sharedItem; else targetList.push(sharedItem);
-      state.selected[`${isSpatial ? 'spatial' : 'content'}.${key}`] = sharedItem[idKey];
+      if (key === 'ultimates') {
+        state.selected['content.ultimates.weapon'] = sharedItem.weaponId || '';
+        state.selected['content.ultimates.idx'] = String(targetIdx);
+      } else {
+        state.selected[`${isSpatial ? 'spatial' : 'content'}.${key}`] = sharedItem[idKey];
+      }
     });
     toast(`共有定義「${sharedItem[idKey]}」をマップに取り込みました。`, 'ok');
     return;
