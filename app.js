@@ -65,7 +65,7 @@ const ENUMS = {
   ],
   bossBarColor: ['PINK', 'BLUE', 'RED', 'GREEN', 'YELLOW', 'PURPLE', 'WHITE'],
   bossBarStyle: ['SOLID', 'SEGMENTED_6', 'SEGMENTED_10', 'SEGMENTED_12', 'SEGMENTED_20'],
-  abilityType: ['EXPLOSION', 'DAMAGE_AREA', 'SPAWN_MOBS', 'SPAWN_AT_TARGET', 'IGNITE_TARGET', 'POTION_EFFECT', 'BEAM', 'PROJECTILE_BURST', 'TELEPORT_TO_TARGET', 'FIRE_TRAIL', 'ACCELERATE'],
+  abilityType: ['EXPLOSION', 'DAMAGE_AREA', 'SPAWN_MOBS', 'SPAWN_AT_TARGET', 'IGNITE_TARGET', 'POTION_EFFECT', 'BEAM', 'GUN_SHOT', 'PROJECTILE_BURST', 'TELEPORT_TO_TARGET', 'FIRE_TRAIL', 'ACCELERATE'],
   abilityTrigger: ['DEATH', 'TICK', 'ATTACK', 'DAMAGE', 'PROJECTILE_HIT'],
   legacyMobHooks: ['FIRE_IMMUNE', 'EXPLODE_ON_DEATH', 'IGNITE_TARGET'],
   shopType: ['WEAPON', 'AMMO', 'ARMOR', 'PERK', 'SKILL', 'REPAIR'],
@@ -212,7 +212,7 @@ function defaultMob(mobId = 'normal_zombie') {
     immuneToInstaKill: null, goldReward: 10, equipment: {}, armor: {}, equipmentItems: {}, armorItems: {},
     disableGunKnockback: null, ignoreArmorDefense: false, despawnTicks: 0, boss: false,
     bossBar: { enabled: false, title: '', color: 'RED', style: 'SOLID', visibleToTeam: true },
-    abilities: [], abilityConfigs: [], explosion: null, beam: null, fire: null, deathSummon: null,
+    abilities: [], abilityConfigs: [], explosion: null, beam: null, fire: null, deathSummon: null, gunAttack: null,
     roundModifiers: [], tags: [], targetRule: 'NEAREST_ALIVE', aiType: 'VANILLA'
   };
 }
@@ -662,7 +662,7 @@ function viewTitle(view) {
     overview: '概要・基本設定',
     rounds: 'ラウンド・ウェーブ',
     mobs: 'モブ定義',
-    weapons: '武器・アルティメット',
+    weapons: '武器・近接・アルティメット',
     facilities: 'ショップ・設置物',
     progression: 'パーク・スキル・防具',
     rules: 'ルール・UI・窓設定',
@@ -789,74 +789,14 @@ function renderOverview() {
   </div>`).join('');
 
   const melee = p.content.meleeWeapon;
-  const meleeBody = melee ? `
-    <div class="field-grid three">
-      ${textInput('content.meleeWeapon.meleeId', '近接ID', { mono: true, tip: '近接武器の識別ID（例: knife）。' })}
-      ${textInput('content.meleeWeapon.displayName', '表示名', { tip: '&記号の色コードが使えます（例: &fKnife）。' })}
-      ${textInput('content.meleeWeapon.material', 'アイテム素材', { mono: true, datalist: 'dl-materials', tip: 'Material名（例: IRON_SWORD）。' })}
-      ${numberInput('content.meleeWeapon.slot', 'ホットバースロット (0-8)', { min: 0, max: 8, tip: '通常0番（左端）に設定します。gunSlotsと重複不可。' })}
-      ${numberInput('content.meleeWeapon.damage', '基礎ダメージ', { min: 0.1, step: 0.5, tip: '近接攻撃1回の基礎ダメージ。' })}
-      ${numberInput('content.meleeWeapon.cooldownTicks', 'クールダウン', { min: 0, hint: ticks(melee.cooldownTicks), tip: '再攻撃できるまでのtick（20tick=1秒）。' })}
-      ${numberInput('content.meleeWeapon.goldPerHit', '命中Gold', { min: 0, tip: 'モブに命中した時に獲得するGold。' })}
-      ${numberInput('content.meleeWeapon.headshotGold', 'ヘッドショットGold (-1で通常と同じ)', { min: -1 })}
-      ${numberInput('content.meleeWeapon.headshotDamageMultiplier', 'HSダメージ倍率', { min: 0.1, step: 0.1, tip: '敵の頭部を狙って斬った時のダメージ倍率。' })}
-      ${numberInput('content.meleeWeapon.headshotKnockbackMultiplier', 'HSノックバック倍率', { min: 0, step: 0.1 })}
-      ${numberInput('content.meleeWeapon.jumpCriticalMultiplier', 'ジャンプクリティカル倍率', { min: 0.1, step: 0.1, tip: '落下中に攻撃した時のクリティカル倍率（既定 1.5）。' })}
-      ${numberInput('content.meleeWeapon.knockback', 'ノックバック', { min: 0, step: 0.1, tip: '吹き飛ばし強さ。' })}
-      ${numberInput('content.meleeWeapon.sweepRadius', '薙ぎ払い半径 (0で無効)', { min: 0, step: 0.5, tip: '0より大きいと命中対象の周囲の敵にも範囲ダメージを与えます。' })}
-      ${numberInput('content.meleeWeapon.sweepMaxTargets', '薙ぎ払い最大対象数 (0=無制限)', { min: 0 })}
-      ${numberInput('content.meleeWeapon.sweepDamageMultiplier', '薙ぎ払いダメージ倍率', { min: 0, step: 0.05 })}
-      ${numberInput('content.meleeWeapon.fireTicks', '炎上時間 (tick)', { min: 0 })}
-      ${arrayInput('content.meleeWeapon.targetMobIds', '特効対象モブID', { mono: true })}
-      ${numberInput('content.meleeWeapon.targetMultiplier', '特効ダメージ倍率', { min: 0, step: 0.1 })}
-      ${textInput('content.meleeWeapon.particle', '命中パーティクル', { mono: true, datalist: 'dl-particles' })}
-      ${textInput('content.meleeWeapon.sound', '命中サウンド', { mono: true, datalist: 'dl-sounds' })}
-      ${numberInput('content.meleeWeapon.soundVolume', '音量', { min: 0, step: 0.05 })}
-      ${numberInput('content.meleeWeapon.soundPitch', 'ピッチ', { min: 0.5, max: 2, step: 0.05 })}
-      ${checkInput('content.meleeWeapon.headshotArmorPierce', 'HS防具貫通', { text: 'HS時に防具無視' })}
-      ${checkInput('content.meleeWeapon.blockEnabled', 'ガード有効 (BLOCK時)', { text: '右クリガードを使用可能にする' })}
-      ${numberInput('content.meleeWeapon.blockDamageFactor', 'ガード時被ダメ倍率', { min: 0, max: 1, step: 0.05 })}
-      ${numberInput('content.meleeWeapon.maxDurability', '最大耐久値 (0=無制限)', { min: 0, tip: '0より大きくするとプラグイン管理の耐久値が有効になります（Loreに表示）。' })}
-      ${numberInput('content.meleeWeapon.durabilityCostPerHit', '命中毎の耐久消費', { min: 0 })}
-      ${numberInput('content.meleeWeapon.durabilityCostPerRightClick', '右クリ毎の耐久消費', { min: 0 })}
-      ${checkInput('content.meleeWeapon.breakOnZeroDurability', '耐久0で消滅', { text: '0になると壊れて消える（OFFなら修理まで使用不可）' })}
-      ${checkInput('content.meleeWeapon.repairable', '修理可能', { text: '修理ショップで修理できる' })}
-      ${arrayInput('content.meleeWeapon.repairShopIds', '修理可能ショップID (空で全修理所)', { mono: true, tip: '特定の修理ショップ（shopId）でしか修理できないように制限したい場合に指定します。' })}
-    </div>
-    <div class="section-title" style="margin-top:12px"><div><h2>反動・リコイル</h2></div></div>
+  const meleeSummaryBody = melee ? `
     <div class="field-grid four">
-      ${numberInput('content.meleeWeapon.recoilYaw', '視点Yaw反動', { step: 0.5 })}
-      ${numberInput('content.meleeWeapon.recoilPitch', '視点Pitch反動', { step: 0.5 })}
-      ${numberInput('content.meleeWeapon.recoilYawSpread', 'Yawブレ', { min: 0, step: 0.5 })}
-      ${numberInput('content.meleeWeapon.recoilPitchSpread', 'Pitchブレ', { min: 0, step: 0.5 })}
-      ${numberInput('content.meleeWeapon.recoilPushForward', '前後ノックバック反動', { step: 0.1, tip: '正で踏み込み、負で跳ね返り。' })}
-      ${numberInput('content.meleeWeapon.recoilPushRight', '左右反動', { step: 0.1 })}
-      ${numberInput('content.meleeWeapon.recoilPushUp', '上下反動', { step: 0.1 })}
+      <div class="field"><span class="field-label"><span class="field-title">近接ID / 表示名</span></span><div class="control" style="background:transparent;border-color:transparent;padding-left:0"><strong>${esc(melee.meleeId || 'knife')}</strong> (${esc(melee.displayName || '')})</div></div>
+      <div class="field"><span class="field-label"><span class="field-title">素材 / スロット</span></span><div class="control" style="background:transparent;border-color:transparent;padding-left:0">${esc(melee.material || 'IRON_SWORD')} / スロット ${Number(melee.slot ?? 0)}</div></div>
+      <div class="field"><span class="field-label"><span class="field-title">基礎ダメージ / CD</span></span><div class="control" style="background:transparent;border-color:transparent;padding-left:0">${Number(melee.damage ?? 6)} / ${Number(melee.cooldownTicks ?? 10)}t</div></div>
+      <div class="field"><span class="field-label"><span class="field-title">右クリック動作</span></span><div class="control" style="background:transparent;border-color:transparent;padding-left:0">${esc(melee.rightClickAction || 'BLOCK')}</div></div>
     </div>
-    <div class="section-title" style="margin-top:12px"><div><h2>右クリック時アクション</h2></div></div>
-    <div class="field-grid three">
-      ${selectInput('content.meleeWeapon.rightClickAction', '右クリック動作', [['BLOCK', 'BLOCK (ガード)'], ['NONE', 'NONE (なし)'], ['DASH', 'DASH (前方ダッシュ＋斬撃)'], ['SWEEP', 'SWEEP (周囲薙ぎ払い)'], ['WEAPON_FIRE', 'WEAPON_FIRE (銃/弾発射)'], ['SKILL_EFFECTS', 'SKILL_EFFECTS (カスタム効果リスト)']], { tip: '近接武器を右クリックした時の動作を選びます。BLOCK以外にするとガードの代わりに独自アクションが発動します。' })}
-      ${numberInput('content.meleeWeapon.rightClickCooldownTicks', '右クリCD', { min: 0, hint: ticks(melee.rightClickCooldownTicks) })}
-      ${numberInput('content.meleeWeapon.rightClickDamage', '右クリダメージ', { min: 0, step: 0.5 })}
-      ${numberInput('content.meleeWeapon.rightClickRadius', '右クリ範囲半径', { min: 0, step: 0.5 })}
-      ${numberInput('content.meleeWeapon.rightClickMaxTargets', '右クリ最大対象数 (0=無制限)', { min: 0 })}
-      ${numberInput('content.meleeWeapon.rightClickKnockback', '右クリノックバック', { min: 0, step: 0.1 })}
-      ${numberInput('content.meleeWeapon.rightClickFireTicks', '右クリ炎上tick', { min: 0 })}
-      ${numberInput('content.meleeWeapon.rightClickPushForward', 'ダッシュ前進速度 (DASH)', { step: 0.1 })}
-      ${numberInput('content.meleeWeapon.rightClickPushUp', 'ダッシュ上昇速度 (DASH)', { step: 0.1 })}
-      ${numberInput('content.meleeWeapon.rightClickRecoilYaw', '右クリYaw反動', { step: 0.5 })}
-      ${numberInput('content.meleeWeapon.rightClickRecoilPitch', '右クリPitch反動', { step: 0.5 })}
-      ${selectInput('content.meleeWeapon.rightClickWeaponId', '発射武器ID (WEAPON_FIRE)', [['', '-- 選択 --'], ...weaponChoices(true)])}
-      ${textInput('content.meleeWeapon.rightClickParticle', '右クリパーティクル', { mono: true, datalist: 'dl-particles' })}
-      ${textInput('content.meleeWeapon.rightClickSound', '右クリサウンド', { mono: true, datalist: 'dl-sounds' })}
-      ${numberInput('content.meleeWeapon.rightClickSoundVolume', '音量', { min: 0, step: 0.05 })}
-      ${numberInput('content.meleeWeapon.rightClickSoundPitch', 'ピッチ', { min: 0.5, max: 2, step: 0.05 })}
-    </div>
-    ${(melee.rightClickAction || '').toUpperCase() === 'SKILL_EFFECTS' ? renderSkillEffectList('content.meleeWeapon.rightClickEffects', melee.rightClickEffects, 'skillEffect') : ''}
-    ${renderWeaponPotionEffects('content.meleeWeapon', melee.onHitPotionEffects)}
-    ${renderWeaponItemAttributes('content.meleeWeapon', melee.itemAttributes)}
-    ${renderWeaponHeldPotionEffects('content.meleeWeapon', melee.heldPotionEffects)}
-    ${renderEffectCuesEditor('content.meleeWeapon', melee.effectCues, '追加演出キュー（近接）')}
+    <p class="muted-row" style="margin-top:8px">詳細なモジュール（薙ぎ払い・連鎖・爆発・炎上・特効・リコイル・属性・演出等）は「武器・近接・アルティメット」タブから銃と同じ操作感で編集できます。</p>
   ` : '<div class="empty-state"><div><strong>近接武器は無効です</strong><p>右上のボタンから有効化できます。</p></div></div>';
 
   const roundSetChoices = [['', '-- マップ固有のroundsを使用 --'], ...(state.shared.roundSets || []).map(r => [r.roundSetId, `${r.roundSetId} (${r.rounds?.length || 0}ラウンド) [共有]`])];
@@ -966,8 +906,9 @@ function renderOverview() {
       </div>
     `)}
 
-    <div class="full">${card('近接武器 (Melee)', 'スロット0に常備される近接武器の設定', meleeBody,
-      melee ? btn('toggle-melee', '無効にする', 'danger small') : btn('toggle-melee', '＋ 有効にする', 'secondary small'))}</div>
+    <div class="full">${card('近接武器 (Melee)', 'スロット0に常備される近接武器の設定', meleeSummaryBody,
+      (melee ? btn('nav-to-melee', '詳細を編集 →', 'primary small') : '') +
+      (melee ? btn('toggle-melee', '無効にする', 'danger small') : btn('toggle-melee', '＋ 有効にする', 'secondary small')))}</div>
 
     ${card('難易度プロファイル', '投票で選べる難易度ごとの倍率設定', diffRows || '<div class="muted-row">プロファイルがありません（標準設定で動作します）。</div>',
       btn('add-arr', '＋ 難易度追加', 'secondary small', 'data-root="content" data-key="difficultyProfiles"'))}
@@ -1127,17 +1068,19 @@ function renderAbilityCard(ab, prefix, onDeleteAttr) {
       ${selectInput(`${prefix}.trigger`, '発動トリガー', ENUMS.abilityTrigger, { tip: '特殊能力が発動するタイミングです（能力タイプごとに対応が異なります）。\n・DEATH (死亡時): 爆発 / 範囲ダメージ / モブ召喚 / ターゲット位置召喚\n・TICK (定期): 爆発 / 範囲ダメージ / 召喚 / ビーム / 火の跡 / 連射 / テレポート\n・ATTACK (攻撃命中時): 炎上 / ポーション付与\n・DAMAGE (被弾時): 加速\n・PROJECTILE_HIT (弾命中時): ターゲット位置召喚' })}
       ${numberInput(`${prefix}.cooldownTicks`, 'クールダウン', { min: 0, hint: ticks(ab.cooldownTicks), tip: '再発動までの間隔（tick）。' })}
       ${['EXPLOSION', 'DAMAGE_AREA'].includes(t) ? numberInput(`${prefix}.radius`, '範囲半径', { min: 0, step: 0.5, tip: '効果範囲の半径（ブロック）。' }) : ''}
-      ${['EXPLOSION', 'DAMAGE_AREA', 'BEAM', 'FIRE_TRAIL', 'PROJECTILE_BURST'].includes(t) ? numberInput(`${prefix}.damage`, 'ダメージ', { min: 0, step: 0.5, tip: '与えるダメージ量。' }) : ''}
+      ${['EXPLOSION', 'DAMAGE_AREA', 'BEAM', 'GUN_SHOT', 'FIRE_TRAIL', 'PROJECTILE_BURST'].includes(t) ? numberInput(`${prefix}.damage`, 'ダメージ', { min: -1, step: 0.5, tip: '与えるダメージ量（GUN_SHOT時は -1 で銃の設定を使用）。' }) : ''}
       ${['IGNITE_TARGET', 'POTION_EFFECT', 'FIRE_TRAIL', 'ACCELERATE'].includes(t) ? numberInput(`${prefix}.durationTicks`, '持続時間', { min: 0, hint: ticks(ab.durationTicks), tip: '炎上やポーション効果の持続tick。' }) : ''}
       ${['POTION_EFFECT'].includes(t) ? textInput(`${prefix}.effect`, 'ポーション効果', { mono: true, datalist: 'dl-potions', tip: 'PotionEffectType名。' }) : ''}
       ${['POTION_EFFECT'].includes(t) ? numberInput(`${prefix}.amplifier`, '増幅レベル', { min: 0, tip: 'ポーション効果の強さ（レベル）です。0 が Lv1、1 が Lv2 になります。' }) : ''}
       ${['SPAWN_MOBS', 'SPAWN_AT_TARGET'].includes(t) ? selectInput(`${prefix}.mobId`, '召喚モブID', mobChoices(true), { tip: '召喚するモブのID。' }) : ''}
       ${['SPAWN_MOBS', 'SPAWN_AT_TARGET'].includes(t) ? numberInput(`${prefix}.count`, '召喚数', { min: 1, tip: '1回で召喚する数。' }) : ''}
+      ${t === 'GUN_SHOT' ? selectInput(`${prefix}.weaponId`, '使用する銃', [['', '-- カスタム (銃IDなし) --'], ...weaponChoices(true)], { tip: '選択した銃の弾・バースト・拡散・音・パーティクル等を使用します。' }) : ''}
+      ${t === 'GUN_SHOT' ? numberInput(`${prefix}.spreadDegrees`, '拡散ブレ角度 (-1で銃の設定)', { min: -1, step: 0.5 }) : ''}
       ${t === 'ACCELERATE' ? numberInput(`${prefix}.amount`, '速度加算量', { step: 0.01, tip: '被弾ごとに加算される移動速度。' }) : ''}
       ${t === 'ACCELERATE' ? numberInput(`${prefix}.maxValue`, '最大速度上限', { step: 0.01, tip: '加速後の移動速度の上限。' }) : ''}
-      ${['BEAM', 'TELEPORT_TO_TARGET'].includes(t) ? numberInput(`${prefix}.distance`, '有効距離', { min: 0, step: 1, tip: '射程やテレポート反応距離。' }) : ''}
-      ${t === 'BEAM' ? selectInput(`${prefix}.targetMode`, 'ターゲット方式', ['NEAREST', 'ALL'], { tip: 'NEAREST=最寄り1体, ALL=範囲内の全員。' }) : ''}
-      ${t === 'BEAM' ? checkInput(`${prefix}.requireLineOfSight`, '視線判定', { text: '視線が通る時のみ', tip: '壁越しに照射しない場合はtrue。' }) : ''}
+      ${['BEAM', 'GUN_SHOT', 'TELEPORT_TO_TARGET'].includes(t) ? numberInput(`${prefix}.distance`, '有効距離', { min: -1, step: 1, tip: '射程やテレポート反応距離（GUN_SHOT時は -1 で銃の射程）。' }) : ''}
+      ${['BEAM', 'GUN_SHOT'].includes(t) ? selectInput(`${prefix}.targetMode`, 'ターゲット方式', ['NEAREST', 'ALL'], { tip: 'NEAREST=最寄り1体, ALL=範囲内の全員。' }) : ''}
+      ${['BEAM', 'GUN_SHOT'].includes(t) ? checkInput(`${prefix}.requireLineOfSight`, '視線判定', { text: '視線が通る時のみ', tip: '壁越しに照射/射撃しない場合はON。' }) : ''}
       ${t === 'PROJECTILE_BURST' ? textInput(`${prefix}.projectileType`, '弾種 EntityType', { mono: true, placeholder: 'SMALL_FIREBALL', tip: 'Projectileエンティティ種別（例: SMALL_FIREBALL, ARROW, SNOWBALL）。' }) : ''}
       ${t === 'PROJECTILE_BURST' ? numberInput(`${prefix}.projectileSpeed`, '弾速', { min: 0.1, step: 0.1, tip: '弾の飛行速度。' }) : ''}
       ${t === 'PROJECTILE_BURST' ? numberInput(`${prefix}.burstCount`, '連射数', { min: 1, tip: '1回のバーストで撃つ弾数。' }) : ''}
@@ -1293,9 +1236,30 @@ function renderMobForm(m, i) {
         ${renderEffectCuesEditor(`${pfx}.deathSummon`, m.deathSummon.effectCues, '召喚演出キュー')}
       </div>`);
     }
+    if (m.gunAttack) {
+      mobModuleCards.push(`<div class="subcard">
+        <div class="subcard-head"><strong>銃撃 (gunAttack) ${helpTip('設定した銃を持たせ、定期的にプレイヤーへ向けて射撃させます。')}</strong>
+          <button class="tiny-button danger" data-action="toggle-mob-sub" data-mob="${i}" data-field="gunAttack">×</button>
+        </div>
+        <div class="field-grid three">
+          ${selectInput(`${pfx}.gunAttack.weaponId`, '使用する銃', [['', '-- カスタム (銃IDなし) --'], ...weaponChoices(true)], { tip: '選択した銃の見た目・連射・散弾・サウンド・パーティクル等を使用します。' })}
+          ${checkInput(`${pfx}.gunAttack.equipWeaponInHand`, '銃を手に持つ', { text: 'スポーン時にメインハンドに自動装備', tip: '手持ち装備(mainhand)が未設定の場合、選択した銃のアイテムを自動で持たせます。' })}
+          ${numberInput(`${pfx}.gunAttack.cooldownTicks`, '射撃間隔 (-1で銃の設定)', { min: -1, hint: m.gunAttack.cooldownTicks >= 0 ? ticks(m.gunAttack.cooldownTicks) : '銃のクールダウンを使用' })}
+          ${numberInput(`${pfx}.gunAttack.distance`, '射程距離 (-1で銃の設定)', { min: -1, step: 1 })}
+          ${numberInput(`${pfx}.gunAttack.damage`, 'ダメージ (-1で銃の設定)', { min: -1, step: 0.5 })}
+          ${numberInput(`${pfx}.gunAttack.spreadDegrees`, '拡散ブレ角度 (-1で銃の設定)', { min: -1, step: 0.5, tip: 'ゾンビの射撃精度を調整できます（数値を大きくすると当たりにくくなります）。' })}
+          ${selectInput(`${pfx}.gunAttack.targetMode`, '対象', ['NEAREST', 'ALL'])}
+          ${checkInput(`${pfx}.gunAttack.requireLineOfSight`, '視線判定', { text: '視線が通る時のみ射撃' })}
+          ${textInput(`${pfx}.gunAttack.sound`, '射撃サウンド (空で銃の設定)', { mono: true, datalist: 'dl-sounds' })}
+          ${textInput(`${pfx}.gunAttack.particle`, '弾道パーティクル (空で銃の設定)', { mono: true, datalist: 'dl-particles' })}
+        </div>
+        ${renderEffectCuesEditor(`${pfx}.gunAttack`, m.gunAttack.effectCues, '銃撃演出キュー')}
+      </div>`);
+    }
     const addMobModuleButtons = [
       ['explosion', '爆発', '死亡時または一定間隔で爆発ダメージを与えます'],
       ['beam', 'ビーム', '周期的にビーム攻撃を行います'],
+      ['gunAttack', '銃撃', '銃を持たせて定期的にプレイヤーへ射撃させます'],
       ['fire', '火炎', '攻撃時の着火または足元の炎トレイルを発生させます'],
       ['deathSummon', '死亡時召喚', '撃破された時に子モブを召喚します']
     ].filter(([k]) => !m[k])
@@ -1324,21 +1288,250 @@ function renderMobForm(m, i) {
 // ---------------------------------------------------------------------------
 function renderWeaponsView() {
   const tab = state.subtabs.weapons || 'weapons';
+  const meleeCount = state.project?.content?.meleeWeapon ? 1 : 0;
   const tabsHtml = `<div class="subtabs">
     <button class="subtab ${tab === 'weapons' ? 'active' : ''}" data-action="subtab" data-group="weapons" data-tab="weapons">武器 <span class="chip">${contentArr('weapons').length}</span></button>
+    <button class="subtab ${tab === 'melee' ? 'active' : ''}" data-action="subtab" data-group="weapons" data-tab="melee">近接武器 <span class="chip">${meleeCount}</span></button>
     <button class="subtab ${tab === 'ultimates' ? 'active' : ''}" data-action="subtab" data-group="weapons" data-tab="ultimates">アルティメット段階 <span class="chip">${contentArr('ultimates').length}</span></button>
   </div>`;
 
+  if (tab === 'melee') {
+    return renderMeleeView(tabsHtml);
+  }
   if (tab === 'ultimates') {
     return renderUltimatesView(tabsHtml);
   }
   return renderEntityCollection({
     root: 'content', key: 'weapons', idKey: 'weaponId', nameKey: 'displayName', icon: '⌁',
-    title: '武器・アルティメット', desc: '銃の性能・射撃方式・弾数・サウンド・特殊効果を設定します。',
+    title: '武器・近接・アルティメット', desc: '銃の性能・射撃方式・弾数・サウンド・特殊効果を設定します。',
     prefixHtml: tabsHtml,
     sharedList: state.shared.weapons, sharedLabel: '共有武器 (weapons.json)',
     renderForm: (w, i) => renderWeaponForm(w, i)
   });
+}
+
+function renderMeleeView(tabsHtml) {
+  const melee = state.project?.content?.meleeWeapon;
+  const header = pageHeader(
+    'MELEE WEAPON',
+    '武器・近接・アルティメット',
+    'スロット0に常備される近接武器の性能・攻撃モジュール・右クリック動作・特殊効果を設定します。',
+    btn('toggle-detail', state.detailMode ? '通常表示' : '詳細キー表示', 'secondary small') +
+    btn('show-json', '{} JSONプレビュー', 'secondary small')
+  );
+  if (!melee) {
+    return header + tabsHtml + card(
+      '近接武器 (Melee)',
+      '現在このマップでは近接武器が無効になっています',
+      '<div class="empty-state"><div><strong>近接武器は無効です</strong><p>右上のボタンから有効化すると、銃と同じ操作感でカスタマイズできます。</p></div></div>',
+      btn('toggle-melee', '＋ 有効にする', 'primary small')
+    );
+  }
+  return header + tabsHtml + card(
+    `${melee.displayName ? esc(melee.displayName) : esc(melee.meleeId || 'knife')} (${esc(melee.meleeId || 'knife')})`,
+    `素材: ${esc(melee.material || 'IRON_SWORD')} / スロット ${Number(melee.slot ?? 0)} / 右クリック: ${esc(melee.rightClickAction || 'BLOCK')}`,
+    renderMeleeForm(melee),
+    btn('toggle-melee', '無効にする', 'danger small')
+  );
+}
+
+function renderMeleeForm(m) {
+  const pfx = 'content.meleeWeapon';
+  const rcAction = (m.rightClickAction || 'BLOCK').toUpperCase();
+
+  const activeModules = {
+    sweep: (m.sweepRadius || 0) > 0,
+    block: m.blockEnabled === true,
+    chain: (m.chainTargets || 0) > 0 || (m.chainRadius || 0) > 0,
+    explosion: (m.explosionRadius || 0) > 0,
+    fire: (m.fireTicks || 0) > 0,
+    typeEffective: (m.targetMobIds || []).length > 0 || (m.targetMultiplier != null && m.targetMultiplier !== 1),
+    recoil: (m.recoilYaw || 0) !== 0 || (m.recoilPitch || 0) !== 0 || (m.recoilYawSpread || 0) > 0 || (m.recoilPitchSpread || 0) > 0,
+    recoilPush: (m.recoilPushForward || 0) !== 0 || (m.recoilPushRight || 0) !== 0 || (m.recoilPushUp || 0) !== 0
+  };
+
+  const moduleCards = [];
+  if (activeModules.sweep) {
+    moduleCards.push(`<div class="subcard">
+      <div class="subcard-head"><strong>薙ぎ払い（範囲斬撃） ${helpTip('近接命中時に周囲の敵へも範囲ダメージを与えます（近接特化）。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="sweep" data-enable="false">×</button></div>
+      <div class="field-grid three">
+        ${numberInput(`${pfx}.sweepRadius`, '薙ぎ払い半径', { min: 0, step: 0.5, tip: '命中した敵を中心にダメージが広がる半径（ブロック）。' })}
+        ${numberInput(`${pfx}.sweepMaxTargets`, '最大対象数 (0=無制限)', { min: 0, tip: '同時に巻き込める追加の敵数上限。0で無制限。' })}
+        ${numberInput(`${pfx}.sweepDamageMultiplier`, '薙ぎ払いダメージ倍率', { min: 0, step: 0.05, tip: '本体への最終ダメージに対する倍率（例: 0.75で75%）。' })}
+      </div>
+    </div>`);
+  }
+  if (activeModules.block) {
+    moduleCards.push(`<div class="subcard">
+      <div class="subcard-head"><strong>ガード軽減（BLOCK） ${helpTip('右クリック動作が BLOCK の時に有効になるシールドガードの軽減率を設定します（近接特化）。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="block" data-enable="false">×</button></div>
+      <div class="field-grid two">
+        ${checkInput(`${pfx}.blockEnabled`, 'ガード有効 (BLOCK時)', { text: '右クリガードを使用可能にする' })}
+        ${numberInput(`${pfx}.blockDamageFactor`, 'ガード時被ダメ倍率', { min: 0, max: 1, step: 0.05, tip: '0.5 で被ダメージ半減、0 で完全ガード。' })}
+      </div>
+    </div>`);
+  }
+  if (activeModules.chain) {
+    moduleCards.push(`<div class="subcard">
+      <div class="subcard-head"><strong>連鎖電撃 ${helpTip('斬りつけた敵から周囲の別の敵へ電撃のように追加ヒットが連鎖します。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="chain" data-enable="false">×</button></div>
+      <div class="field-grid three">
+        ${numberInput(`${pfx}.chainTargets`, '連鎖数', { min: 0, tip: '初撃後に連鎖する最大敵数。' })}
+        ${numberInput(`${pfx}.chainRadius`, '連鎖半径', { min: 0, step: 0.5, tip: '次の敵を探す距離（ブロック）。' })}
+        ${numberInput(`${pfx}.chainDamageMultiplier`, '連鎖ダメージ倍率', { min: 0, step: 0.1, tip: '連鎖固定ダメージが -1 のときに最終ダメージへ掛ける倍率。' })}
+        ${numberInput(`${pfx}.chainDamage`, '連鎖固定ダメージ (-1で倍率使用)', { min: -1, step: 0.5, tip: '0以上で固定ダメージを指定、-1なら上の倍率を使用。' })}
+        ${numberInput(`${pfx}.chainKnockback`, '連鎖ノックバック (-1で通常)', { min: -1, step: 0.1, tip: '連鎖ヒット時のノックバック。-1で近接の通常ノックバックを使用。' })}
+        ${checkInput(`${pfx}.chainGold`, '連鎖Gold', { text: '連鎖ヒットでもGold付与', tip: 'ONにすると連鎖で当たった敵からも命中Goldを獲得します。' })}
+      </div>
+    </div>`);
+  }
+  if (activeModules.explosion) {
+    moduleCards.push(`<div class="subcard">
+      <div class="subcard-head"><strong>命中爆発 ${helpTip('近接攻撃が当たった敵の周囲に爆発を起こし、範囲ダメージを与えます。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="explosion" data-enable="false">×</button></div>
+      <div class="field-grid two">
+        ${numberInput(`${pfx}.explosionRadius`, '爆発半径', { min: 0, step: 0.5, tip: '爆発ダメージが届く半径（ブロック）。' })}
+        ${numberInput(`${pfx}.explosionDamage`, '爆発ダメージ (0で基礎ダメ)', { min: 0, step: 0.5, tip: '0を指定すると近接攻撃のダメージが使われます。' })}
+      </div>
+    </div>`);
+  }
+  if (activeModules.fire) {
+    moduleCards.push(`<div class="subcard">
+      <div class="subcard-head"><strong>炎上付与 ${helpTip('斬りつけた敵を炎上させ、継続ダメージを与えます。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="fire" data-enable="false">×</button></div>
+      <div class="field-grid two">
+        ${numberInput(`${pfx}.fireTicks`, '炎上時間', { min: 0, hint: ticks(m.fireTicks), tip: '命中した敵が燃え続ける時間（20tick=1秒）。' })}
+      </div>
+    </div>`);
+  }
+  if (activeModules.typeEffective) {
+    moduleCards.push(`<div class="subcard">
+      <div class="subcard-head"><strong>特効倍率 ${helpTip('指定したモブIDに対して与えるダメージを倍率で増減させます。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="typeEffective" data-enable="false">×</button></div>
+      <div class="field-grid two">
+        ${arrayInput(`${pfx}.targetMobIds`, '特効対象モブID', { mono: true, tip: '倍率を適用するモブID（カンマ区切り）。' })}
+        ${numberInput(`${pfx}.targetMultiplier`, '特効ダメージ倍率', { min: 0, step: 0.1, tip: '対象モブに命中したときのダメージ倍率（例: 1.5で1.5倍）。' })}
+      </div>
+    </div>`);
+  }
+  if (activeModules.recoil) {
+    moduleCards.push(`<div class="subcard">
+      <div class="subcard-head"><strong>リコイル（視点跳ね） ${helpTip('攻撃ごとにプレイヤーの視点を跳ね上げます。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="recoil" data-enable="false">×</button></div>
+      <div class="field-grid two">
+        ${numberInput(`${pfx}.recoilYaw`, 'Yaw基準 (度)', { step: 0.5 })}
+        ${numberInput(`${pfx}.recoilYawSpread`, 'Yawランダム幅 (度)', { min: 0, step: 0.5 })}
+        ${numberInput(`${pfx}.recoilPitch`, 'Pitch基準 (度)', { step: 0.5 })}
+        ${numberInput(`${pfx}.recoilPitchSpread`, 'Pitchランダム幅 (度)', { min: 0, step: 0.5 })}
+      </div>
+    </div>`);
+  }
+  if (activeModules.recoilPush) {
+    moduleCards.push(`<div class="subcard">
+      <div class="subcard-head"><strong>反動吹き飛び（踏み込み／跳ね返り） ${helpTip('攻撃した瞬間にプレイヤー自身を視点基準の向きへ加速させます（正で前踏み込み、負で跳ね返り）。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="recoilPush" data-enable="false">×</button></div>
+      <div class="field-grid three">
+        ${numberInput(`${pfx}.recoilPushForward`, '前後 (正で踏み込み)', { step: 0.1, tip: '正で前方へ踏み込み、負で後方へ跳ね返ります。' })}
+        ${numberInput(`${pfx}.recoilPushRight`, '左右 (正で右)', { step: 0.1 })}
+        ${numberInput(`${pfx}.recoilPushUp`, '上下 (正で上)', { step: 0.1 })}
+      </div>
+    </div>`);
+  }
+
+  const addModuleButtons = [
+    ['sweep', '薙ぎ払い', '命中時に周囲の敵へ範囲斬撃ダメージを与えます'],
+    ['block', 'ガード設定', 'BLOCK時のガード有効化と被ダメージ倍率を設定します'],
+    ['chain', '連鎖', '命中した敵から周囲の敵へ電撃を連鎖させます'],
+    ['explosion', '爆発', '命中地点で範囲爆発ダメージを与えます'],
+    ['fire', '炎上', '命中した敵を炎上させます'],
+    ['typeEffective', '特効', '特定のモブIDへのダメージ倍率を設定します'],
+    ['recoil', 'リコイル', '攻撃ごとにプレイヤーの視点を跳ねさせます'],
+    ['recoilPush', '反動吹き飛び', '攻撃時に視点基準の方向へ踏み込み・跳ね返りを与えます']
+  ].filter(([k]) => !activeModules[k])
+   .map(([k, label, titleText]) => btn('toggle-weapon-module', `＋ ${label}`, 'secondary small', `data-path="${pfx}" data-module="${k}" data-enable="true" title="${esc(titleText)}"`))
+   .join('');
+
+  const rcNeedsParams = rcAction !== 'NONE' && rcAction !== 'BLOCK';
+  const rcAreaFields = (rcAction === 'DASH' || rcAction === 'SWEEP') ? `
+    ${numberInput(`${pfx}.rightClickDamage`, '右クリダメージ', { min: 0, step: 0.5 })}
+    ${numberInput(`${pfx}.rightClickRadius`, '右クリ範囲半径', { min: 0, step: 0.5 })}
+    ${numberInput(`${pfx}.rightClickMaxTargets`, '右クリ最大対象数 (0=無制限)', { min: 0 })}
+    ${numberInput(`${pfx}.rightClickKnockback`, '右クリノックバック', { min: 0, step: 0.1 })}
+    ${numberInput(`${pfx}.rightClickFireTicks`, '右クリ炎上tick', { min: 0 })}
+  ` : '';
+  const rcDashFields = rcAction === 'DASH' ? `
+    ${numberInput(`${pfx}.rightClickPushForward`, 'ダッシュ前進速度', { step: 0.1 })}
+    ${numberInput(`${pfx}.rightClickPushUp`, 'ダッシュ上昇速度', { step: 0.1 })}
+  ` : '';
+  const rcWeaponField = rcAction === 'WEAPON_FIRE' ? `
+    ${selectInput(`${pfx}.rightClickWeaponId`, '発射武器ID', [['', '-- 選択 --'], ...weaponChoices(true)], { tip: '右クリック時に弾として発射する銃IDを選択します。' })}
+  ` : '';
+  const rcSkillFields = rcAction === 'SKILL_EFFECTS' ? `
+    ${numberInput(`${pfx}.rightClickDamage`, 'デフォルト効果ダメージ', { min: 0, step: 0.5 })}
+    ${numberInput(`${pfx}.rightClickRadius`, 'デフォルト効果半径', { min: 0, step: 0.5 })}
+  ` : '';
+
+  return `
+  <div class="section-title"><div><h2>基本性能</h2></div></div>
+  <div class="field-grid three">
+    ${textInput(`${pfx}.meleeId`, '近接ID', { mono: true, tip: '近接武器の識別ID（例: knife）。' })}
+    ${textInput(`${pfx}.displayName`, '表示名', { tip: '&記号の色コードが使えます（例: &fKnife）。' })}
+    ${textInput(`${pfx}.material`, '素材', { mono: true, datalist: 'dl-materials', tip: 'Bukkit Material名（例: IRON_SWORD）。' })}
+    ${numberInput(`${pfx}.slot`, 'ホットバースロット (0-8)', { min: 0, max: 8, tip: '通常0番（左端）に設定します。initialGunSlotsと重複不可。' })}
+    ${numberInput(`${pfx}.damage`, '基礎ダメージ', { min: 0.1, step: 0.5, tip: '近接攻撃1回の基礎ダメージ。' })}
+    ${numberInput(`${pfx}.cooldownTicks`, '攻撃間隔', { min: 0, hint: ticks(m.cooldownTicks), tip: '再攻撃できるまでのクールダウンtick（20tick=1秒）。' })}
+    ${numberInput(`${pfx}.knockback`, 'ノックバック', { min: 0, step: 0.1, tip: '命中時にモブを押し戻す強さ。' })}
+    ${numberInput(`${pfx}.goldPerHit`, '命中Gold', { min: 0, tip: 'モブに命中した時に獲得するGold。' })}
+    ${numberInput(`${pfx}.headshotGold`, 'ヘッドショットGold (-1で通常と同じ)', { min: -1 })}
+    ${numberInput(`${pfx}.headshotDamageMultiplier`, 'HSダメージ倍率', { min: 0.1, step: 0.1, tip: '敵の頭部を狙って斬った時のダメージ倍率。' })}
+    ${numberInput(`${pfx}.headshotKnockbackMultiplier`, 'HSノックバック倍率', { min: 0, step: 0.1 })}
+    ${numberInput(`${pfx}.jumpCriticalMultiplier`, 'ジャンプクリティカル倍率', { min: 0.1, step: 0.1, tip: '落下中に攻撃した時のクリティカル倍率（既定 1.5）。' })}
+  </div>
+  <div class="field-grid three" style="margin-top:10px">
+    ${checkInput(`${pfx}.headshotArmorPierce`, 'HS防具貫通', { text: 'HS時に防具無視', tip: 'ヘッドショット時に敵の防御を貫通します。' })}
+  </div>
+  <div class="field-grid" style="margin-top:10px">
+    ${textareaLinesInput(`${pfx}.lore`, '武器Lore（任意・1行ごと）', { span: 2, rows: 2, placeholder: '空欄可（&色コード可）。耐久値表示の上に追加されます。' })}
+  </div>
+
+  <div class="section-title"><div><h2>攻撃モジュール（複数同時組み合わせ可能）</h2><p>必要なモジュールだけ追加して自由に組み合わせられます</p></div></div>
+  ${moduleCards.length ? moduleCards.join('') : '<div class="muted-row">追加モジュールはありません（下のボタンから追加できます）。</div>'}
+  ${addModuleButtons ? `<div class="header-actions" style="margin-top:8px">${addModuleButtons}</div>` : ''}
+
+  <div class="section-title"><div><h2>右クリック時アクション（近接特化）</h2><p>右クリック時のガード・ダッシュ・薙ぎ払い・銃発射・カスタム効果を設定します</p></div></div>
+  <div class="field-grid three">
+    ${selectInput(`${pfx}.rightClickAction`, '右クリック動作', [['BLOCK', 'BLOCK (ガード)'], ['NONE', 'NONE (なし)'], ['DASH', 'DASH (前方ダッシュ＋斬撃)'], ['SWEEP', 'SWEEP (周囲薙ぎ払い)'], ['WEAPON_FIRE', 'WEAPON_FIRE (銃/弾発射)'], ['SKILL_EFFECTS', 'SKILL_EFFECTS (カスタム効果リスト)']], { tip: '近接武器を右クリックした時の動作を選びます。BLOCK以外にするとガードの代わりに独自アクションが発動します。' })}
+    ${rcNeedsParams ? numberInput(`${pfx}.rightClickCooldownTicks`, '右クリCD', { min: 0, hint: ticks(m.rightClickCooldownTicks) }) : ''}
+    ${rcDashFields}
+    ${rcAreaFields}
+    ${rcWeaponField}
+    ${rcSkillFields}
+    ${rcNeedsParams ? `
+      ${numberInput(`${pfx}.rightClickRecoilYaw`, '右クリYaw反動', { step: 0.5 })}
+      ${numberInput(`${pfx}.rightClickRecoilPitch`, '右クリPitch反動', { step: 0.5 })}
+      ${textInput(`${pfx}.rightClickParticle`, '右クリパーティクル', { mono: true, datalist: 'dl-particles' })}
+      ${textInput(`${pfx}.rightClickSound`, '右クリサウンド', { mono: true, datalist: 'dl-sounds' })}
+      ${numberInput(`${pfx}.rightClickSoundVolume`, '右クリ音量', { min: 0, step: 0.05 })}
+      ${numberInput(`${pfx}.rightClickSoundPitch`, '右クリピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05 })}
+    ` : ''}
+  </div>
+  ${rcAction === 'SKILL_EFFECTS' ? renderSkillEffectList(`${pfx}.rightClickEffects`, m.rightClickEffects, 'skillEffect') : ''}
+
+  ${renderWeaponPotionEffects(pfx, m.onHitPotionEffects)}
+  ${renderWeaponItemAttributes(pfx, m.itemAttributes)}
+  ${renderWeaponHeldPotionEffects(pfx, m.heldPotionEffects)}
+
+  <div class="section-title"><div><h2>耐久値・修理制限</h2><p>0 にすると耐久値なし（無限）になります</p></div></div>
+  <div class="field-grid three">
+    ${numberInput(`${pfx}.maxDurability`, '最大耐久値 (0=無制限)', { min: 0, tip: '0より大きくするとプラグイン管理の耐久値が有効になります（Loreに表示）。' })}
+    ${numberInput(`${pfx}.durabilityCostPerHit`, '命中毎の耐久消費', { min: 0 })}
+    ${numberInput(`${pfx}.durabilityCostPerRightClick`, '右クリ毎の耐久消費', { min: 0 })}
+    ${checkInput(`${pfx}.breakOnZeroDurability`, '耐久0で消滅', { text: '0になると壊れて消える（OFFなら修理まで使用不可）' })}
+    ${checkInput(`${pfx}.repairable`, '修理可能', { text: '修理ショップで修理できる' })}
+    ${arrayInput(`${pfx}.repairShopIds`, '修理可能ショップID (空で全修理所)', { mono: true, tip: '特定の修理ショップ（shopId）でしか修理できないように制限したい場合に指定します。' })}
+  </div>
+
+  <div class="section-title"><div><h2>演出・サウンド</h2></div></div>
+  <div class="field-grid three">
+    ${textInput(`${pfx}.particle`, '命中パーティクル', { mono: true, datalist: 'dl-particles', tip: 'Bukkit Particle名。' })}
+    ${textInput(`${pfx}.sound`, '命中サウンド', { mono: true, datalist: 'dl-sounds', tip: 'Bukkit Sound名。' })}
+    ${numberInput(`${pfx}.soundVolume`, '命中音量', { min: 0, step: 0.05 })}
+    ${numberInput(`${pfx}.soundPitch`, '命中ピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05 })}
+  </div>
+  ${renderEffectCuesEditor(pfx, m.effectCues, '追加演出キュー（近接）')}`;
 }
 
 function nestedPrevFieldOpts(prevItem, curItem, key, prevLabel) {
@@ -1936,7 +2129,7 @@ function renderUltimatesView(tabsHtml) {
     sharedHtml = card(`共有アルティメット (weapons.json) (${sharedUltimates.length}件)`, 'マップに取り込んで独自にカスタマイズできます', `<div class="header-actions">${chips}</div>`);
   }
 
-  return pageHeader('EDITOR', '武器・アルティメット', '元武器ごとに強化ティア（Lv.1〜）を通常の武器作成と同じモジュール操作で設定します。',
+  return pageHeader('EDITOR', '武器・近接・アルティメット', '元武器ごとに強化ティア（Lv.1〜）を通常の武器作成と同じモジュール操作で設定します。',
     btn('toggle-detail', state.detailMode ? '通常表示' : '詳細キー表示', 'secondary small') +
     (selectedBase ? btn('add-ultimate-tier', '＋ ティア追加', 'primary', `data-weapon-id="${esc(selectedBase.weaponId)}"`) : '')
   ) + tabsHtml + `
@@ -3584,6 +3777,8 @@ document.addEventListener('click', e => {
         shotgun: { pelletCount: 6, spreadDegrees: 15 },
         centerSpread: { centerYawSpread: 4, centerPitchSpread: 4, sneakSpreadMultiplier: 0.4 },
         burst: { burstCount: 3, burstIntervalTicks: 2 },
+        sweep: { sweepRadius: 2.5, sweepMaxTargets: 3, sweepDamageMultiplier: 0.75 },
+        block: { blockEnabled: true, blockDamageFactor: 0.5 },
         chain: { chainTargets: 3, chainRadius: 5, chainDamageMultiplier: 0.8 },
         explosion: { explosionRadius: 3, explosionDamage: 0 },
         special: { specialRadius: 4, specialMaxTargets: 5, specialCooldownTicks: 100, specialKnockback: 2 },
@@ -3606,6 +3801,8 @@ document.addEventListener('click', e => {
         shotgun: { pelletCount: 1, spreadDegrees: 0 },
         centerSpread: { centerYawSpread: 0, centerPitchSpread: 0, sneakSpreadMultiplier: 1 },
         burst: { burstCount: 1 },
+        sweep: { sweepRadius: 0, sweepMaxTargets: 0 },
+        block: { blockEnabled: false },
         chain: { chainTargets: 0, chainRadius: 0 },
         explosion: { explosionRadius: 0, explosionDamage: 0 },
         special: { specialRadius: 0, specialMaxTargets: 0 },
@@ -3754,6 +3951,12 @@ document.addEventListener('click', e => {
     mutate(p => { p.content.meleeWeapon = p.content.meleeWeapon ? null : createEmptyProject().content.meleeWeapon; });
     return;
   }
+  if (act === 'nav-to-melee') {
+    state.view = 'weapons';
+    state.subtabs.weapons = 'melee';
+    render();
+    return;
+  }
   if (act === 'add-init-weapon') {
     mutate(p => {
       if (!p.content.initialWeaponIds || !p.content.initialWeaponIds.length) {
@@ -3872,6 +4075,7 @@ document.addEventListener('click', e => {
     const defs = {
       explosion: { trigger: 'DEATH', radius: 3, damage: 6, cooldownTicks: 0, sound: '', particle: '' },
       beam: { cooldownTicks: 20, distance: 32, damage: 4, targetMode: 'NEAREST', requireLineOfSight: true, sound: '', particle: '' },
+      gunAttack: { weaponId: allWeapons()[0]?.weaponId || '', equipWeaponInHand: true, cooldownTicks: 30, distance: 24, damage: 3, spreadDegrees: 4, targetMode: 'NEAREST', requireLineOfSight: true, sound: '', particle: '' },
       fire: { trigger: 'ATTACK', durationTicks: 40, cooldownTicks: 20, damage: 0, sound: '', particle: '' },
       deathSummon: { mobId: allMobs()[0]?.mobId || 'normal_zombie', count: 2, locationMode: 'SELF', sound: '', particle: '' }
     };
@@ -3879,7 +4083,7 @@ document.addEventListener('click', e => {
     return;
   }
   if (act === 'add-mob-ability') {
-    mutate(p => { p.content.mobs[Number(el.dataset.mob)].abilityConfigs.push({ type: 'EXPLOSION', trigger: 'DEATH', radius: 3, damage: 6, durationTicks: 0, amplifier: 0, cooldownTicks: 0, count: 1, amount: 0, maxValue: 0, distance: 16, projectileType: 'SMALL_FIREBALL', projectileSpeed: 1, burstCount: 1, burstIntervalTicks: 2, setFire: false, targetMode: 'NEAREST', requireLineOfSight: true, mobId: '', effect: '', sound: '', particle: '' }); });
+    mutate(p => { p.content.mobs[Number(el.dataset.mob)].abilityConfigs.push({ type: 'EXPLOSION', trigger: 'DEATH', radius: 3, damage: 6, durationTicks: 0, amplifier: 0, cooldownTicks: 0, count: 1, amount: 0, maxValue: 0, distance: 16, projectileType: 'SMALL_FIREBALL', projectileSpeed: 1, burstCount: 1, burstIntervalTicks: 2, setFire: false, targetMode: 'NEAREST', requireLineOfSight: true, mobId: '', weaponId: '', spreadDegrees: -1, effect: '', sound: '', particle: '' }); });
     return;
   }
   if (act === 'del-mob-ability') {
