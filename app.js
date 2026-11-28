@@ -1310,50 +1310,92 @@ function renderWeaponsView() {
   });
 }
 
-function renderWeaponItemAttributes(pfx, attrs) {
+function nestedPrevFieldOpts(prevItem, curItem, key, prevLabel) {
+  if (!prevItem || !(key in prevItem)) return {};
+  const prevRaw = prevItem[key];
+  const curRaw = curItem ? curItem[key] : undefined;
+  const same = (prevRaw ?? null) === (curRaw ?? null);
+  const disp = prevRaw === null || prevRaw === undefined ? '(未設定)' : typeof prevRaw === 'boolean' ? (prevRaw ? 'ON' : 'OFF') : (prevRaw === '' ? '(空)' : String(prevRaw));
+  return {
+    hasPrev: true,
+    prevLabel: prevLabel || '前段階',
+    prevRaw: prevRaw === undefined ? null : prevRaw,
+    prevDisplay: disp,
+    canRestore: !same
+  };
+}
+
+function nestedItemRestoreBtn(path, curItem, prevItem, prevLabel) {
+  if (!prevItem) return '';
+  if (JSON.stringify(curItem || {}) === JSON.stringify(prevItem || {})) return '';
+  return `<button type="button" class="tiny-button restore-btn" data-action="restore-field" data-path="${path}" data-value="${esc(JSON.stringify(prevItem))}" title="この項目を${esc(prevLabel || '前段階')}の値に戻します">↺ 復元</button>`;
+}
+
+function nestedArrayRestoreBtn(path, curList, prevInfo) {
+  if (!prevInfo || !Array.isArray(prevInfo.list)) return '';
+  if (JSON.stringify(curList || []) === JSON.stringify(prevInfo.list)) return '';
+  return `<button type="button" class="button secondary small" data-action="restore-field" data-path="${path}" data-value="${esc(JSON.stringify(prevInfo.list))}">↺ ${esc(prevInfo.label || '前段階')} (${prevInfo.list.length}件) に復元</button>`;
+}
+
+function renderWeaponItemAttributes(pfx, attrs, prevInfo = null) {
   const list = attrs || [];
-  const rows = list.map((a, ai) => `<div class="subcard">
-    <div class="subcard-head"><strong>Attribute #${ai + 1}: ${esc(a.attribute || '未設定')}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${pfx}.itemAttributes" data-index="${ai}">×</button></div>
-    <div class="field-grid four">
-      ${textInput(`${pfx}.itemAttributes.${ai}.attribute`, 'Attribute名', { mono: true, datalist: 'dl-attributes', tip: 'Bukkit Attribute名（例: MOVEMENT_SPEED, ATTACK_SPEED, MAX_HEALTH, ARMOR）。' })}
-      ${numberInput(`${pfx}.itemAttributes.${ai}.amount`, '数値', { step: 0.01, tip: '加減算・乗算する数値（例: MOVEMENT_SPEED に -0.02 で重装武器、0.03 で軽量武器）。' })}
-      ${selectInput(`${pfx}.itemAttributes.${ai}.operation`, '演算方式', ENUMS.attributeOperation)}
-      ${selectInput(`${pfx}.itemAttributes.${ai}.slot`, '適用スロット', ENUMS.attributeSlot)}
-    </div>
-  </div>`).join('');
-  return `<div class="section-title"><div><h2>アイテム Attribute (${list.length})</h2><p>武器アイテム自体に付与する属性補正（移動速度・攻撃速度など）</p></div>${btn('add-nested-arr', '＋ Attribute追加', 'secondary small', `data-path="${pfx}.itemAttributes" data-kind="itemAttribute"`)}</div>
+  const prevList = prevInfo?.list || [];
+  const rows = list.map((a, ai) => {
+    const prevItem = prevList[ai] || null;
+    const f = k => nestedPrevFieldOpts(prevItem, a, k, prevInfo?.label);
+    return `<div class="subcard">
+      <div class="subcard-head"><strong>Attribute #${ai + 1}: ${esc(a.attribute || '未設定')}</strong><div class="inline-actions">${nestedItemRestoreBtn(`${pfx}.itemAttributes.${ai}`, a, prevItem, prevInfo?.label)}<button class="tiny-button danger" data-action="del-nested-arr" data-path="${pfx}.itemAttributes" data-index="${ai}">×</button></div></div>
+      <div class="field-grid four">
+        ${textInput(`${pfx}.itemAttributes.${ai}.attribute`, 'Attribute名', { mono: true, datalist: 'dl-attributes', tip: 'Bukkit Attribute名（例: MOVEMENT_SPEED, ATTACK_SPEED, MAX_HEALTH, ARMOR）。', ...f('attribute') })}
+        ${numberInput(`${pfx}.itemAttributes.${ai}.amount`, '数値', { step: 0.01, tip: '加減算・乗算する数値（例: MOVEMENT_SPEED に -0.02 で重装武器、0.03 で軽量武器）。', ...f('amount') })}
+        ${selectInput(`${pfx}.itemAttributes.${ai}.operation`, '演算方式', ENUMS.attributeOperation, f('operation'))}
+        ${selectInput(`${pfx}.itemAttributes.${ai}.slot`, '適用スロット', ENUMS.attributeSlot, f('slot'))}
+      </div>
+    </div>`;
+  }).join('');
+  return `<div class="section-title"><div><h2>アイテム Attribute (${list.length})</h2><p>武器アイテム自体に付与する属性補正（移動速度・攻撃速度など）</p></div><div class="inline-actions">${nestedArrayRestoreBtn(`${pfx}.itemAttributes`, list, prevInfo)}${btn('add-nested-arr', '＋ Attribute追加', 'secondary small', `data-path="${pfx}.itemAttributes" data-kind="itemAttribute"`)}</div></div>
   ${rows || '<div class="muted-row">アイテム Attribute はありません。</div>'}`;
 }
 
-function renderWeaponHeldPotionEffects(pfx, effects) {
+function renderWeaponHeldPotionEffects(pfx, effects, prevInfo = null) {
   const list = effects || [];
-  const rows = list.map((ef, ei) => `<div class="subcard">
-    <div class="subcard-head"><strong>所持時ポーション #${ei + 1}: ${esc(ef.type || '未設定')}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${pfx}.heldPotionEffects" data-index="${ei}">×</button></div>
-    <div class="field-grid four">
-      ${textInput(`${pfx}.heldPotionEffects.${ei}.type`, 'ポーション種別', { mono: true, datalist: 'dl-potions', tip: 'メインハンドに持っている間だけ付与されるポーション効果（例: SPEED, NIGHT_VISION, JUMP_BOOST）。' })}
-      ${numberInput(`${pfx}.heldPotionEffects.${ei}.amplifier`, 'レベル (0=Lv1)', { min: 0 })}
-      ${checkInput(`${pfx}.heldPotionEffects.${ei}.particles`, 'パーティクル', { text: '粒子を表示' })}
-      ${checkInput(`${pfx}.heldPotionEffects.${ei}.icon`, 'アイコン', { text: 'HUDに表示' })}
-    </div>
-  </div>`).join('');
-  return `<div class="section-title"><div><h2>所持時ポーション効果 (${list.length})</h2><p>この武器を手に持っている間だけプレイヤーに付与される効果</p></div>${btn('add-nested-arr', '＋ 所持効果追加', 'secondary small', `data-path="${pfx}.heldPotionEffects" data-kind="heldPotion"`)}</div>
+  const prevList = prevInfo?.list || [];
+  const rows = list.map((ef, ei) => {
+    const prevItem = prevList[ei] || null;
+    const f = k => nestedPrevFieldOpts(prevItem, ef, k, prevInfo?.label);
+    return `<div class="subcard">
+      <div class="subcard-head"><strong>所持時ポーション #${ei + 1}: ${esc(ef.type || '未設定')}</strong><div class="inline-actions">${nestedItemRestoreBtn(`${pfx}.heldPotionEffects.${ei}`, ef, prevItem, prevInfo?.label)}<button class="tiny-button danger" data-action="del-nested-arr" data-path="${pfx}.heldPotionEffects" data-index="${ei}">×</button></div></div>
+      <div class="field-grid four">
+        ${textInput(`${pfx}.heldPotionEffects.${ei}.type`, 'ポーション種別', { mono: true, datalist: 'dl-potions', tip: 'メインハンドに持っている間だけ付与されるポーション効果（例: SPEED, NIGHT_VISION, JUMP_BOOST）。', ...f('type') })}
+        ${numberInput(`${pfx}.heldPotionEffects.${ei}.amplifier`, 'レベル (0=Lv1)', { min: 0, ...f('amplifier') })}
+        ${checkInput(`${pfx}.heldPotionEffects.${ei}.particles`, 'パーティクル', { text: '粒子を表示', ...f('particles') })}
+        ${checkInput(`${pfx}.heldPotionEffects.${ei}.icon`, 'アイコン', { text: 'HUDに表示', ...f('icon') })}
+      </div>
+    </div>`;
+  }).join('');
+  return `<div class="section-title"><div><h2>所持時ポーション効果 (${list.length})</h2><p>この武器を手に持っている間だけプレイヤーに付与される効果</p></div><div class="inline-actions">${nestedArrayRestoreBtn(`${pfx}.heldPotionEffects`, list, prevInfo)}${btn('add-nested-arr', '＋ 所持効果追加', 'secondary small', `data-path="${pfx}.heldPotionEffects" data-kind="heldPotion"`)}</div></div>
   ${rows || '<div class="muted-row">所持時ポーション効果はありません。</div>'}`;
 }
 
-function renderWeaponPotionEffects(pfx, effects, emptyMessage = '命中時ポーション効果はありません。') {
+function renderWeaponPotionEffects(pfx, effects, emptyMessage = '命中時ポーション効果はありません。', prevInfo = null) {
   const list = effects || [];
-  const rows = list.map((ef, ei) => `<div class="subcard">
-    <div class="subcard-head"><strong>命中効果 #${ei + 1}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${pfx}.onHitPotionEffects" data-index="${ei}">×</button></div>
-    <div class="field-grid three">
-      ${textInput(`${pfx}.onHitPotionEffects.${ei}.type`, '効果タイプ', { mono: true, datalist: 'dl-potions' })}
-      ${numberInput(`${pfx}.onHitPotionEffects.${ei}.durationTicks`, '持続時間', { min: 1, hint: ticks(ef.durationTicks) })}
-      ${numberInput(`${pfx}.onHitPotionEffects.${ei}.amplifier`, 'レベル (0=Lv1)', { min: 0 })}
-    </div>
-    <div style="margin-top:8px">
-      ${checkInput(`${pfx}.onHitPotionEffects.${ei}.criticalOnly`, '発動条件', { text: 'クリティカルヒット（HS）時のみ適用', tip: 'ONにするとヘッドショット（クリティカルヒット）時のみ付与します。OFFなら通常命中時にも付与されます。' })}
-    </div>
-  </div>`).join('');
-  return `<div class="section-title"><div><h2>命中時ポーション効果 (${list.length})</h2></div>${btn('add-nested-arr', '＋ 効果追加', 'secondary small', `data-path="${pfx}.onHitPotionEffects" data-kind="weaponPotion"`)}</div>
+  const prevList = prevInfo?.list || [];
+  const rows = list.map((ef, ei) => {
+    const prevItem = prevList[ei] || null;
+    const f = k => nestedPrevFieldOpts(prevItem, ef, k, prevInfo?.label);
+    return `<div class="subcard">
+      <div class="subcard-head"><strong>命中効果 #${ei + 1}</strong><div class="inline-actions">${nestedItemRestoreBtn(`${pfx}.onHitPotionEffects.${ei}`, ef, prevItem, prevInfo?.label)}<button class="tiny-button danger" data-action="del-nested-arr" data-path="${pfx}.onHitPotionEffects" data-index="${ei}">×</button></div></div>
+      <div class="field-grid three">
+        ${textInput(`${pfx}.onHitPotionEffects.${ei}.type`, '効果タイプ', { mono: true, datalist: 'dl-potions', ...f('type') })}
+        ${numberInput(`${pfx}.onHitPotionEffects.${ei}.durationTicks`, '持続時間', { min: 1, hint: ticks(ef.durationTicks), ...f('durationTicks') })}
+        ${numberInput(`${pfx}.onHitPotionEffects.${ei}.amplifier`, 'レベル (0=Lv1)', { min: 0, ...f('amplifier') })}
+      </div>
+      <div style="margin-top:8px">
+        ${checkInput(`${pfx}.onHitPotionEffects.${ei}.criticalOnly`, '発動条件', { text: 'クリティカルヒット（HS）時のみ適用', tip: 'ONにするとヘッドショット（クリティカルヒット）時のみ付与します。OFFなら通常命中時にも付与されます。', ...f('criticalOnly') })}
+      </div>
+    </div>`;
+  }).join('');
+  return `<div class="section-title"><div><h2>命中時ポーション効果 (${list.length})</h2></div><div class="inline-actions">${nestedArrayRestoreBtn(`${pfx}.onHitPotionEffects`, list, prevInfo)}${btn('add-nested-arr', '＋ 効果追加', 'secondary small', `data-path="${pfx}.onHitPotionEffects" data-kind="weaponPotion"`)}</div></div>
   ${rows || `<div class="muted-row">${esc(emptyMessage)}</div>`}`;
 }
 
@@ -1575,6 +1617,8 @@ function resolveUltimateStats(baseWeapon, u) {
     knockback: numInherit(u.knockback, b.knockback ?? 0.5, 0),
     goldPerHit: u.goldPerHit ?? b.goldPerHit ?? 10,
     headshotGold: numInherit(u.headshotGold, b.headshotGold ?? -1, -1),
+    headshotDamageMultiplier: posInherit(u.headshotDamageMultiplier, b.headshotDamageMultiplier ?? 1),
+    headshotKnockbackMultiplier: numInherit(u.headshotKnockbackMultiplier, b.headshotKnockbackMultiplier ?? 1, 0),
     pelletCount: posInherit(u.pelletCount, b.pelletCount ?? 1),
     spreadDegrees: numInherit(u.spreadDegrees, b.spreadDegrees ?? 0, 0),
     centerYawSpread: numInherit(u.centerYawSpread, b.centerYawSpread ?? 0, 0),
@@ -1591,6 +1635,10 @@ function resolveUltimateStats(baseWeapon, u) {
     targetMultiplier: numInherit(u.targetMultiplier, b.targetMultiplier ?? 1, 0),
     explosionRadius: numInherit(u.explosionRadius, b.explosionRadius ?? 0, 0),
     explosionDamage: numInherit(u.explosionDamage, b.explosionDamage ?? 0, 0),
+    specialRadius: numInherit(u.specialRadius, b.specialRadius ?? 0, 0),
+    specialMaxTargets: numInherit(u.specialMaxTargets, b.specialMaxTargets ?? 0, 0),
+    specialCooldownTicks: numInherit(u.specialCooldownTicks, b.specialCooldownTicks ?? 100, 0),
+    specialKnockback: numInherit(u.specialKnockback, b.specialKnockback ?? 2, 0),
     projectileSpeed: posInherit(u.projectileSpeed, b.projectileSpeed ?? 1.5)
   };
 }
@@ -1619,6 +1667,8 @@ function computeUltimateDowngrades(baseWeapon, tiersSorted, tierIdxInSorted) {
     ['range', '射程距離'],
     ['knockback', 'ノックバック'],
     ['goldPerHit', '命中Gold'],
+    ['headshotDamageMultiplier', 'HSダメージ倍率'],
+    ['headshotKnockbackMultiplier', 'HSノックバック倍率'],
     ['pelletCount', 'ペレット数'],
     ['burstCount', 'バースト数'],
     ['chainTargets', '連鎖数'],
@@ -1628,6 +1678,9 @@ function computeUltimateDowngrades(baseWeapon, tiersSorted, tierIdxInSorted) {
     ['targetMultiplier', '特効ダメージ倍率'],
     ['explosionRadius', '爆発半径'],
     ['explosionDamage', '爆発ダメージ'],
+    ['specialRadius', '周囲攻撃半径'],
+    ['specialMaxTargets', '周囲攻撃最大対象数'],
+    ['specialKnockback', '衝撃ノックバック'],
     ['projectileSpeed', '弾速']
   ];
   higherBetter.forEach(([key, label]) => {
@@ -1664,6 +1717,7 @@ function computeUltimateDowngrades(baseWeapon, tiersSorted, tierIdxInSorted) {
     ['fireCooldownTicks', '射撃間隔'],
     ['reloadTicks', 'リロード時間'],
     ['burstIntervalTicks', 'バースト間隔'],
+    ['specialCooldownTicks', '周囲攻撃クールダウン'],
     ['spreadDegrees', '拡散角度'],
     ['centerYawSpread', '横ブレ幅'],
     ['centerPitchSpread', '縦ブレ幅'],
@@ -1683,20 +1737,27 @@ function renderUltimatesView(tabsHtml) {
   const mapWeapons = contentArr('weapons');
   const sharedWeapons = state.shared.weapons || [];
 
-  // 元武器リストを構築（マップ武器＋アルティメットでのみ参照されている武器）
+  // 元武器リストを構築（マップ武器＋アルティメットでのみ参照されている武器＋空weaponIdの孤立データ）
   const weaponMap = new Map();
   mapWeapons.forEach(w => { if (w.weaponId) weaponMap.set(w.weaponId, w); });
   ultimates.forEach(u => {
-    if (u.weaponId && !weaponMap.has(u.weaponId)) {
-      const sh = sharedWeapons.find(w => w.weaponId === u.weaponId);
-      weaponMap.set(u.weaponId, sh || { weaponId: u.weaponId, displayName: u.weaponId });
+    if (!u || typeof u !== 'object') return;
+    const wid = u.weaponId || '';
+    if (!weaponMap.has(wid)) {
+      if (wid) {
+        const sh = sharedWeapons.find(w => w.weaponId === wid);
+        weaponMap.set(wid, sh || { weaponId: wid, displayName: wid });
+      } else {
+        weaponMap.set('', { weaponId: '', displayName: '⚠ 元武器未設定（空データ）' });
+      }
     }
   });
   let baseList = [...weaponMap.values()];
   if (state.query) {
     const q = state.query.toLowerCase();
     baseList = baseList.filter(w => {
-      const tiers = ultimates.filter(u => u.weaponId === w.weaponId);
+      const wid = w.weaponId || '';
+      const tiers = ultimates.filter(u => u && (u.weaponId || '') === wid);
       return JSON.stringify(w).toLowerCase().includes(q) || JSON.stringify(tiers).toLowerCase().includes(q);
     });
   }
@@ -1705,32 +1766,34 @@ function renderUltimatesView(tabsHtml) {
   }
 
   let curWeaponId = state.selected['content.ultimates.weapon'];
-  if (!curWeaponId || !baseList.some(w => w.weaponId === curWeaponId)) {
-    curWeaponId = baseList[0]?.weaponId || '';
-    state.selected['content.ultimates.weapon'] = curWeaponId;
+  if (curWeaponId === undefined || curWeaponId === null || !baseList.some(w => (w.weaponId || '') === curWeaponId)) {
+    curWeaponId = baseList.length ? (baseList[0].weaponId || '') : null;
+    if (curWeaponId !== null) state.selected['content.ultimates.weapon'] = curWeaponId;
   }
 
   const getTiersFor = wid => ultimates
     .map((u, idx) => ({ u, idx }))
-    .filter(({ u }) => u.weaponId === wid)
-    .sort((a, b) => (a.u.level || 1) - (b.u.level || 1));
+    .filter(({ u }) => u && (u.weaponId || '') === wid)
+    .sort((a, b) => (Number(a.u.level) || 0) - (Number(b.u.level) || 0));
 
   const listRows = baseList.map(w => {
-    const wid = w.weaponId;
+    const wid = w.weaponId || '';
     const tiers = getTiersFor(wid);
-    const hasDowngrade = tiers.some((_, ti) => Object.keys(computeUltimateDowngrades(w, tiers.map(t => t.u), ti).downgrades).length > 0);
-    const badge = hasDowngrade ? '<span class="chip red">低下あり</span>' : `<span class="chip">${tiers.length}段階</span>`;
+    const hasDowngrade = wid !== '' && tiers.some((_, ti) => Object.keys(computeUltimateDowngrades(w, tiers.map(t => t.u), ti).downgrades).length > 0);
+    const badge = wid === ''
+      ? `<span class="chip red">空 ${tiers.length}件</span>`
+      : (hasDowngrade ? '<span class="chip red">低下あり</span>' : `<span class="chip">${tiers.length}段階</span>`);
     return `<button class="item-row ${wid === curWeaponId ? 'active' : ''}" data-action="select-ultimate-weapon" data-weapon-id="${esc(wid)}">
       <span class="item-avatar">★</span>
-      <span class="item-main"><strong>${esc(w.displayName || wid)}</strong><span>${esc(wid)}</span></span>
+      <span class="item-main"><strong>${esc(w.displayName || wid || '元武器未設定')}</strong><span>${esc(wid || '(weaponId空)')}</span></span>
       <span class="item-meta">${badge}</span>
     </button>`;
   }).join('') || `<div class="empty-state"><div><div class="empty-icon">★</div><strong>元武器がありません</strong><p>先に「武器」タブで武器を追加してください。</p></div></div>`;
 
-  const selectedBase = weaponMap.get(curWeaponId) || null;
-  const tiers = curWeaponId ? getTiersFor(curWeaponId) : [];
-  let selectedTierLevel = Number(state.selected['content.ultimates.tier'] || 0);
-  let tierSortedIdx = tiers.findIndex(({ u }) => Number(u.level) === selectedTierLevel);
+  const selectedBase = curWeaponId !== null ? (weaponMap.get(curWeaponId) || null) : null;
+  const tiers = selectedBase ? getTiersFor(selectedBase.weaponId || '') : [];
+  const selectedArrayIdx = Number(state.selected['content.ultimates.idx'] ?? -1);
+  let tierSortedIdx = tiers.findIndex(({ idx }) => idx === selectedArrayIdx);
   if (tierSortedIdx < 0 && tiers.length) tierSortedIdx = 0;
 
   let formHtml = '';
@@ -1739,32 +1802,35 @@ function renderUltimatesView(tabsHtml) {
   } else if (!tiers.length) {
     formHtml = card(
       `${esc(selectedBase.displayName || selectedBase.weaponId)} のアルティメット`,
-      `元武器ID: ${esc(selectedBase.weaponId)}`,
+      `元武器ID: ${esc(selectedBase.weaponId || '(未設定)')}`,
       `<div class="empty-state"><div><div class="empty-icon">★</div><strong>アルティメット段階がまだありません</strong><p>下のボタンから Lv.1 を作成すると、通常の武器エディタと同じ操作感で強化設定を行えます。</p><div style="margin-top:12px">${btn('add-ultimate-tier', '＋ Lv.1 アルティメットを作成', 'primary', `data-weapon-id="${esc(selectedBase.weaponId)}"`)}</div></div></div>`
     );
   } else {
     const currentEntry = tiers[tierSortedIdx];
     const u = currentEntry.u;
     const arrayIdx = currentEntry.idx;
-    state.selected['content.ultimates.tier'] = String(u.level);
+    state.selected['content.ultimates.idx'] = String(arrayIdx);
 
-    const prevSource = tierSortedIdx > 0 ? tiers[tierSortedIdx - 1].u : selectedBase;
-    const { prevLabel, downgrades } = computeUltimateDowngrades(selectedBase, tiers.map(t => t.u), tierSortedIdx);
-    const tierOptions = tiers.map(({ u: t }, ti) => {
-      const dgCount = Object.keys(computeUltimateDowngrades(selectedBase, tiers.map(x => x.u), ti).downgrades).length;
+    const prevSource = tierSortedIdx > 0 ? tiers[tierSortedIdx - 1].u : (selectedBase.weaponId ? selectedBase : null);
+    const { prevLabel, downgrades } = selectedBase.weaponId
+      ? computeUltimateDowngrades(selectedBase, tiers.map(t => t.u), tierSortedIdx)
+      : { prevLabel: '', downgrades: {} };
+    const tierOptions = tiers.map(({ u: t, idx }, ti) => {
+      const dgCount = selectedBase.weaponId ? Object.keys(computeUltimateDowngrades(selectedBase, tiers.map(x => x.u), ti).downgrades).length : 0;
       const warnMark = dgCount > 0 ? ` ⚠(${dgCount}件低下)` : '';
-      return `<option value="${esc(t.level)}" ${ti === tierSortedIdx ? 'selected' : ''}>Lv.${esc(t.level)} — ${esc(t.displayName || selectedBase.weaponId)}${warnMark}</option>`;
+      const lvText = t.level != null && t.level !== '' ? `Lv.${t.level}` : 'Lv.(未設定)';
+      return `<option value="${idx}" ${ti === tierSortedIdx ? 'selected' : ''}>${esc(lvText)} — ${esc(t.displayName || selectedBase.weaponId || '(表示名なし)')}${warnMark}</option>`;
     }).join('');
 
     const tierControls = `<div class="tier-toolbar">
       <select class="control" data-role="ultimate-tier-select" aria-label="編集するティアを選択">${tierOptions}</select>
-      ${btn('add-ultimate-tier', '＋ ティア追加', 'primary small', `data-weapon-id="${esc(selectedBase.weaponId)}"`)}
+      ${selectedBase.weaponId ? btn('add-ultimate-tier', '＋ ティア追加', 'primary small', `data-weapon-id="${esc(selectedBase.weaponId)}"`) : ''}
       ${btn('dup-ultimate-tier', '複製', 'secondary small', `data-index="${arrayIdx}"`)}
     </div>`;
 
     formHtml = card(
-      `${esc(selectedBase.displayName || selectedBase.weaponId)} · Lv.${esc(u.level)}`,
-      `元武器ID: ${esc(selectedBase.weaponId)}`,
+      `${esc(selectedBase.displayName || selectedBase.weaponId || '元武器未設定')} · Lv.${esc(u.level ?? '?')}`,
+      `元武器ID: ${esc(selectedBase.weaponId || '(未設定)')}`,
       renderUltimateForm(u, arrayIdx, selectedBase, prevSource, prevLabel, downgrades) +
         `<div class="form-footer"><span class="muted-note">変更は自動で下書き保存されます</span>${btn('del-ultimate-tier', 'このティアを削除', 'danger small', `data-index="${arrayIdx}"`)}</div>`,
       tierControls
@@ -1834,14 +1900,52 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
     burst: (u.burstCount != null && u.burstCount > 1) || (u.burstIntervalTicks != null && u.burstIntervalTicks > 0) || resolvedMode === 'BURST',
     chain: (u.chainTargets != null && u.chainTargets >= 0) || (u.chainRadius != null && u.chainRadius >= 0) || resolvedMode === 'CHAIN',
     explosion: (u.explosionRadius != null && u.explosionRadius >= 0) || (u.explosionDamage != null && u.explosionDamage >= 0) || resolvedMode === 'PROJECTILE_EXPLOSIVE',
+    special: (u.specialRadius != null && u.specialRadius >= 0) || (u.specialMaxTargets != null && u.specialMaxTargets >= 0) || resolvedMode === 'SPECIAL',
     fire: (u.fireTicks != null && u.fireTicks >= 0) || resolvedMode === 'FIRE',
-    typeEffective: (u.targetMobIds || []).length > 0 || (u.targetMultiplier != null && u.targetMultiplier >= 0) || resolvedMode === 'TYPE_EFFECTIVE'
+    typeEffective: (u.targetMobIds || []).length > 0 || (u.targetMultiplier != null && u.targetMultiplier >= 0) || resolvedMode === 'TYPE_EFFECTIVE',
+    recoil: u.recoilYaw != null || u.recoilPitch != null || (u.recoilYawSpread != null && u.recoilYawSpread >= 0) || (u.recoilPitchSpread != null && u.recoilPitchSpread >= 0),
+    recoilPush: u.recoilPushForward != null || u.recoilPushRight != null || u.recoilPushUp != null
+  };
+
+  const moduleFieldGroups = {
+    projectile: ['projectileVisualMaterial', 'projectileSpeed'],
+    shotgun: ['pelletCount', 'spreadDegrees'],
+    centerSpread: ['centerYawSpread', 'centerPitchSpread', 'sneakSpreadMultiplier'],
+    burst: ['burstCount', 'burstIntervalTicks'],
+    chain: ['chainTargets', 'chainRadius', 'chainDamageMultiplier', 'chainDamage', 'chainKnockback', 'chainGold'],
+    explosion: ['explosionRadius', 'explosionDamage'],
+    special: ['specialRadius', 'specialMaxTargets', 'specialCooldownTicks', 'specialKnockback'],
+    fire: ['fireTicks'],
+    typeEffective: ['targetMobIds', 'targetMultiplier'],
+    recoil: ['recoilYaw', 'recoilPitch', 'recoilYawSpread', 'recoilPitchSpread'],
+    recoilPush: ['recoilPushForward', 'recoilPushRight', 'recoilPushUp']
+  };
+  const buildRestorePatch = keys => {
+    if (!prevSource) return null;
+    const patch = {};
+    let changed = false;
+    keys.forEach(k => {
+      if (!(k in prevSource)) return;
+      const pv = prevSource[k];
+      const cv = u[k];
+      const same = Array.isArray(pv) || Array.isArray(cv)
+        ? JSON.stringify(pv ?? []) === JSON.stringify(cv ?? [])
+        : (pv ?? null) === (cv ?? null);
+      if (!same) changed = true;
+      patch[k] = pv === undefined ? null : pv;
+    });
+    return changed ? patch : null;
+  };
+  const moduleRestoreBtn = modKey => {
+    const patch = buildRestorePatch(moduleFieldGroups[modKey] || []);
+    if (!patch) return '';
+    return `<button type="button" class="tiny-button restore-btn" data-action="restore-fields" data-path="${pfx}" data-values="${esc(JSON.stringify(patch))}" title="このモジュールの全項目を${esc(prevLabel || '前段階')}の値に戻します">↺ 復元</button>`;
   };
 
   const moduleCards = [];
   if (isProj) {
     moduleCards.push(`<div class="subcard">
-      <div class="subcard-head"><strong>飛翔体パラメータ ${helpTip('空欄または -1 で元武器から継承します。')}</strong></div>
+      <div class="subcard-head"><strong>飛翔体パラメータ ${helpTip('空欄または -1 で元武器から継承します。')}</strong>${moduleRestoreBtn('projectile')}</div>
       <div class="field-grid two">
         ${textInput(`${pfx}.projectileVisualMaterial`, '飛翔体見た目素材 (空で継承)', { mono: true, datalist: 'dl-materials', ...fOpts('projectileVisualMaterial') })}
         ${numberInput(`${pfx}.projectileSpeed`, '弾速 (-1で継承)', { min: -1, step: 0.1, ...fOpts('projectileSpeed') })}
@@ -1850,7 +1954,7 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
   }
   if (activeModules.shotgun) {
     moduleCards.push(`<div class="subcard">
-      <div class="subcard-head"><strong>散弾（マルチペレット） ${helpTip('×で元武器からの継承（-1）に戻します。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="shotgun" data-enable="false" data-ultimate="true">×</button></div>
+      <div class="subcard-head"><strong>散弾（マルチペレット） ${helpTip('×で元武器からの継承（-1）に戻します。')}</strong><div class="inline-actions">${moduleRestoreBtn('shotgun')}<button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="shotgun" data-enable="false" data-ultimate="true">×</button></div></div>
       <div class="field-grid two">
         ${numberInput(`${pfx}.pelletCount`, 'ペレット数 (-1で継承)', { min: -1, ...fOpts('pelletCount') })}
         ${numberInput(`${pfx}.spreadDegrees`, '拡散角度 (-1で継承)', { min: -1, step: 0.5, ...fOpts('spreadDegrees') })}
@@ -1859,7 +1963,7 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
   }
   if (activeModules.centerSpread) {
     moduleCards.push(`<div class="subcard">
-      <div class="subcard-head"><strong>射撃精度 ${helpTip('×で元武器からの継承（-1）に戻します。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="centerSpread" data-enable="false" data-ultimate="true">×</button></div>
+      <div class="subcard-head"><strong>射撃精度 ${helpTip('×で元武器からの継承（-1）に戻します。')}</strong><div class="inline-actions">${moduleRestoreBtn('centerSpread')}<button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="centerSpread" data-enable="false" data-ultimate="true">×</button></div></div>
       <div class="field-grid three">
         ${numberInput(`${pfx}.centerYawSpread`, '横ブレ幅 (-1で継承)', { min: -1, step: 0.5, ...fOpts('centerYawSpread') })}
         ${numberInput(`${pfx}.centerPitchSpread`, '縦ブレ幅 (-1で継承)', { min: -1, step: 0.5, ...fOpts('centerPitchSpread') })}
@@ -1869,7 +1973,7 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
   }
   if (activeModules.burst) {
     moduleCards.push(`<div class="subcard">
-      <div class="subcard-head"><strong>バースト連射 ${helpTip('×で元武器からの継承（-1）に戻します。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="burst" data-enable="false" data-ultimate="true">×</button></div>
+      <div class="subcard-head"><strong>バースト連射 ${helpTip('×で元武器からの継承（-1）に戻します。')}</strong><div class="inline-actions">${moduleRestoreBtn('burst')}<button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="burst" data-enable="false" data-ultimate="true">×</button></div></div>
       <div class="field-grid two">
         ${numberInput(`${pfx}.burstCount`, 'バースト数 (-1で継承)', { min: -1, ...fOpts('burstCount') })}
         ${numberInput(`${pfx}.burstIntervalTicks`, 'バースト間隔 (-1で継承)', { min: -1, hint: u.burstIntervalTicks > 0 ? ticks(u.burstIntervalTicks) : '', ...fOpts('burstIntervalTicks') })}
@@ -1878,7 +1982,7 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
   }
   if (activeModules.chain) {
     moduleCards.push(`<div class="subcard">
-      <div class="subcard-head"><strong>連鎖電撃 ${helpTip('×で元武器からの継承（-1 / -2 / null）に戻します。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="chain" data-enable="false" data-ultimate="true">×</button></div>
+      <div class="subcard-head"><strong>連鎖電撃 ${helpTip('×で元武器からの継承（-1 / -2 / null）に戻します。')}</strong><div class="inline-actions">${moduleRestoreBtn('chain')}<button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="chain" data-enable="false" data-ultimate="true">×</button></div></div>
       <div class="field-grid three">
         ${numberInput(`${pfx}.chainTargets`, '連鎖数 (-1で継承)', { min: -1, ...fOpts('chainTargets') })}
         ${numberInput(`${pfx}.chainRadius`, '連鎖半径 (-1で継承)', { min: -1, step: 0.5, ...fOpts('chainRadius') })}
@@ -1891,16 +1995,27 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
   }
   if (activeModules.explosion) {
     moduleCards.push(`<div class="subcard">
-      <div class="subcard-head"><strong>着弾爆発 ${helpTip('×で元武器からの継承（-1）に戻します。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="explosion" data-enable="false" data-ultimate="true">×</button></div>
+      <div class="subcard-head"><strong>着弾爆発 ${helpTip('×で元武器からの継承（-1）に戻します。')}</strong><div class="inline-actions">${moduleRestoreBtn('explosion')}<button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="explosion" data-enable="false" data-ultimate="true">×</button></div></div>
       <div class="field-grid two">
         ${numberInput(`${pfx}.explosionRadius`, '爆発半径 (-1で継承)', { min: -1, step: 0.5, ...fOpts('explosionRadius') })}
         ${numberInput(`${pfx}.explosionDamage`, '爆発ダメージ (-1で継承/0基礎)', { min: -1, step: 0.5, ...fOpts('explosionDamage') })}
       </div>
     </div>`);
   }
+  if (activeModules.special) {
+    moduleCards.push(`<div class="subcard">
+      <div class="subcard-head"><strong>周囲攻撃（衝撃波） ${helpTip('×で元武器からの継承（-1）に戻します。')}</strong><div class="inline-actions">${moduleRestoreBtn('special')}<button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="special" data-enable="false" data-ultimate="true">×</button></div></div>
+      <div class="field-grid two">
+        ${numberInput(`${pfx}.specialRadius`, '攻撃半径 (-1で継承)', { min: -1, step: 0.5, ...fOpts('specialRadius') })}
+        ${numberInput(`${pfx}.specialMaxTargets`, '最大対象数 (-1で継承)', { min: -1, ...fOpts('specialMaxTargets') })}
+        ${numberInput(`${pfx}.specialCooldownTicks`, 'ノックバックCD (-1で継承)', { min: -1, hint: u.specialCooldownTicks >= 0 ? ticks(u.specialCooldownTicks) : '', ...fOpts('specialCooldownTicks') })}
+        ${numberInput(`${pfx}.specialKnockback`, '衝撃ノックバック (-1で継承)', { min: -1, step: 0.1, ...fOpts('specialKnockback') })}
+      </div>
+    </div>`);
+  }
   if (activeModules.fire) {
     moduleCards.push(`<div class="subcard">
-      <div class="subcard-head"><strong>炎上付与 ${helpTip('×で元武器からの継承（-1）に戻します。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="fire" data-enable="false" data-ultimate="true">×</button></div>
+      <div class="subcard-head"><strong>炎上付与 ${helpTip('×で元武器からの継承（-1）に戻します。')}</strong><div class="inline-actions">${moduleRestoreBtn('fire')}<button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="fire" data-enable="false" data-ultimate="true">×</button></div></div>
       <div class="field-grid two">
         ${numberInput(`${pfx}.fireTicks`, '炎上時間 (-1で継承)', { min: -1, hint: u.fireTicks > 0 ? ticks(u.fireTicks) : '', ...fOpts('fireTicks') })}
       </div>
@@ -1908,13 +2023,40 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
   }
   if (activeModules.typeEffective) {
     moduleCards.push(`<div class="subcard">
-      <div class="subcard-head"><strong>特効倍率 ${helpTip('×で元武器からの継承（空/-1）に戻します。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="typeEffective" data-enable="false" data-ultimate="true">×</button></div>
+      <div class="subcard-head"><strong>特効倍率 ${helpTip('×で元武器からの継承（空/-1）に戻します。')}</strong><div class="inline-actions">${moduleRestoreBtn('typeEffective')}<button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="typeEffective" data-enable="false" data-ultimate="true">×</button></div></div>
       <div class="field-grid two">
         ${arrayInput(`${pfx}.targetMobIds`, '特効対象モブID (空で継承)', { mono: true, ...fOpts('targetMobIds') })}
         ${numberInput(`${pfx}.targetMultiplier`, '特効ダメージ倍率 (-1で継承)', { min: -1, step: 0.1, ...fOpts('targetMultiplier') })}
       </div>
     </div>`);
   }
+  if (activeModules.recoil) {
+    moduleCards.push(`<div class="subcard">
+      <div class="subcard-head"><strong>リコイル（視点跳ね） ${helpTip('×で元武器からの継承（空/-1）に戻します。')}</strong><div class="inline-actions">${moduleRestoreBtn('recoil')}<button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="recoil" data-enable="false" data-ultimate="true">×</button></div></div>
+      <div class="field-grid two">
+        ${numberInput(`${pfx}.recoilYaw`, 'Yaw基準 (空で継承)', { nullable: true, step: 0.5, ...fOpts('recoilYaw') })}
+        ${numberInput(`${pfx}.recoilYawSpread`, 'Yawランダム幅 (-1で継承)', { min: -1, step: 0.5, ...fOpts('recoilYawSpread') })}
+        ${numberInput(`${pfx}.recoilPitch`, 'Pitch基準 (空で継承)', { nullable: true, step: 0.5, ...fOpts('recoilPitch') })}
+        ${numberInput(`${pfx}.recoilPitchSpread`, 'Pitchランダム幅 (-1で継承)', { min: -1, step: 0.5, ...fOpts('recoilPitchSpread') })}
+      </div>
+    </div>`);
+  }
+  if (activeModules.recoilPush) {
+    moduleCards.push(`<div class="subcard">
+      <div class="subcard-head"><strong>反動吹き飛び（視点基準） ${helpTip('×で元武器からの継承（空）に戻します。')}</strong><div class="inline-actions">${moduleRestoreBtn('recoilPush')}<button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="recoilPush" data-enable="false" data-ultimate="true">×</button></div></div>
+      <div class="field-grid three">
+        ${numberInput(`${pfx}.recoilPushForward`, '前後 (空で継承)', { nullable: true, step: 0.1, ...fOpts('recoilPushForward') })}
+        ${numberInput(`${pfx}.recoilPushRight`, '左右 (空で継承)', { nullable: true, step: 0.1, ...fOpts('recoilPushRight') })}
+        ${numberInput(`${pfx}.recoilPushUp`, '上下 (空で継承)', { nullable: true, step: 0.1, ...fOpts('recoilPushUp') })}
+      </div>
+    </div>`);
+  }
+
+  const allModuleKeys = Object.values(moduleFieldGroups).flat();
+  const allModulesPatch = buildRestorePatch(allModuleKeys);
+  const restoreAllModulesBtn = allModulesPatch
+    ? `<button type="button" class="button secondary small" data-action="restore-fields" data-path="${pfx}" data-values="${esc(JSON.stringify(allModulesPatch))}">↺ モジュール全体を${esc(prevLabel || '前段階')}に復元</button>`
+    : '';
 
   const addModuleButtons = [
     ['shotgun', '散弾', '散弾パラメータを上書き設定します'],
@@ -1922,8 +2064,11 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
     ['burst', 'バースト', 'バースト連射を上書き設定します'],
     ['chain', '連鎖', '連鎖電撃を上書き設定します'],
     ['explosion', '爆発', '着弾爆発を上書き設定します'],
+    ['special', '周囲攻撃', '周囲攻撃（衝撃波）を上書き設定します'],
     ['fire', '炎上', '炎上時間を上書き設定します'],
-    ['typeEffective', '特効', '特効対象モブと倍率を上書き設定します']
+    ['typeEffective', '特効', '特効対象モブと倍率を上書き設定します'],
+    ['recoil', 'リコイル', '発射ごとの視点跳ねを上書き設定します'],
+    ['recoilPush', '反動吹き飛び', '発射時の自分への吹き飛びを上書き設定します']
   ].filter(([k]) => !activeModules[k])
    .map(([k, label, titleText]) => btn('toggle-weapon-module', `＋ ${label}`, 'secondary small', `data-path="${pfx}" data-module="${k}" data-enable="true" data-ultimate="true" title="${esc(titleText)}"`))
    .join('');
@@ -1933,18 +2078,23 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
     ? `<div class="callout error" style="margin-bottom:12px"><strong>⚠ 下位段階（${esc(prevLabel)}）より低性能な項目が ${dgList.length} 件あります:</strong> ${dgList.map(d => esc(d.label)).join(' / ')}</div>`
     : '';
 
-  const nestedRestoreBtn = (key, label) => {
-    if (!prevSource || !Array.isArray(prevSource[key])) return '';
-    const prevArr = prevSource[key];
-    const curArr = u[key] || [];
-    if (JSON.stringify(prevArr) === JSON.stringify(curArr)) return '';
-    return `<div style="margin-top:6px"><button type="button" class="button secondary small" data-action="restore-field" data-path="${pfx}.${key}" data-value="${esc(JSON.stringify(prevArr))}">↺ ${esc(label)}を${esc(prevLabel)} (${prevArr.length}件) に復元</button></div>`;
-  };
+  const basicKeys = ['fireMode', 'deliveryMode', 'damage', 'magazineSize', 'reserveAmmo', 'fireCooldownTicks', 'reloadTicks', 'range', 'pierceCount', 'knockback', 'goldPerHit', 'headshotGold', 'headshotDamageMultiplier', 'headshotKnockbackMultiplier', 'infiniteAmmo', 'autoReloadOnEmpty', 'headshotArmorPierce', 'lore'];
+  const basicPatch = buildRestorePatch(basicKeys);
+  const restoreBasicBtn = basicPatch
+    ? `<button type="button" class="button secondary small" data-action="restore-fields" data-path="${pfx}" data-values="${esc(JSON.stringify(basicPatch))}">↺ 基本性能を${esc(prevLabel || '前段階')}に復元</button>`
+    : '';
+  const soundKeys = ['particle', 'sound', 'soundVolume', 'soundPitch'];
+  const soundPatch = buildRestorePatch(soundKeys);
+  const restoreSoundBtn = soundPatch
+    ? `<button type="button" class="button secondary small" data-action="restore-fields" data-path="${pfx}" data-values="${esc(JSON.stringify(soundPatch))}">↺ 演出・サウンドを${esc(prevLabel || '前段階')}に復元</button>`
+    : '';
+  const prevArrInfo = key => prevSource && Array.isArray(prevSource[key]) ? { label: prevLabel || '前段階', list: prevSource[key] } : null;
 
   return `${downgradeBanner}
   <div class="callout"><strong>継承ルール:</strong> <code>-1</code>（貫通数・HS Gold・連鎖ダメ等は <code>-2</code>）または空欄の項目は、元武器の定義を自動継承します。各欄の下に <strong>${esc(prevLabel || '前段階')}</strong> の値を表示しており、変更時は「↺ 復元」で戻せます。</div>
-  <div class="section-title"><div><h2>基本性能</h2></div></div>
+  <div class="section-title"><div><h2>基本性能</h2></div>${restoreBasicBtn}</div>
   <div class="field-grid three">
+    ${!u.weaponId ? selectInput(`${pfx}.weaponId`, '元武器ID（未設定）', weaponChoices(true), { tip: 'この空データに元武器を割り当てるか、下の「このティアを削除」で削除できます。' }) : ''}
     ${numberInput(`${pfx}.level`, '強化レベル (1〜)', { min: 1, tip: '1から連番で段階を設定します。' })}
     ${textInput(`${pfx}.displayName`, '強化後表示名', { tip: '例: &6Ultimate Pistol', ...fOpts('displayName') })}
     ${textInput(`${pfx}.fireMode`, '射撃モード名 (空で継承)', { mono: true, datalist: 'dl-firemodes', placeholder: '空欄で元武器から継承', ...fOpts('fireMode') })}
@@ -1959,22 +2109,26 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
     ${numberInput(`${pfx}.knockback`, 'ノックバック (-1で継承)', { min: -1, step: 0.1, ...fOpts('knockback') })}
     ${numberInput(`${pfx}.goldPerHit`, '命中Gold', { min: 0, ...fOpts('goldPerHit') })}
     ${numberInput(`${pfx}.headshotGold`, 'HS Gold (-2継承/-1通常)', { min: -2, ...fOpts('headshotGold') })}
+    ${numberInput(`${pfx}.headshotDamageMultiplier`, 'HSダメージ倍率 (-1で継承)', { min: -1, step: 0.1, ...fOpts('headshotDamageMultiplier') })}
+    ${numberInput(`${pfx}.headshotKnockbackMultiplier`, 'HSノックバック倍率 (-1で継承)', { min: -1, step: 0.1, ...fOpts('headshotKnockbackMultiplier') })}
+  </div>
+  <div class="field-grid three" style="margin-top:10px">
+    ${triBoolInput(`${pfx}.infiniteAmmo`, '無限弾薬 (nullで継承)', fOpts('infiniteAmmo'))}
+    ${triBoolInput(`${pfx}.autoReloadOnEmpty`, '自動リロード (nullで継承)', fOpts('autoReloadOnEmpty'))}
+    ${triBoolInput(`${pfx}.headshotArmorPierce`, 'HS防具貫通 (nullで継承)', fOpts('headshotArmorPierce'))}
   </div>
   <div class="field-grid" style="margin-top:10px">
     ${textareaLinesInput(`${pfx}.lore`, '強化後Lore（空で元武器から継承）', { span: 2, rows: 2, placeholder: '空欄で元武器のLoreを継承します。', ...fOpts('lore') })}
   </div>
 
-  <div class="section-title"><div><h2>攻撃モジュール（複数同時組み合わせ可能）</h2><p>変更したいモジュールだけ追加して上書きできます（×で元武器継承に戻ります）</p></div></div>
+  <div class="section-title"><div><h2>攻撃モジュール（複数同時組み合わせ可能）</h2><p>変更したいモジュールだけ追加して上書きできます（×で元武器継承に戻ります）</p></div>${restoreAllModulesBtn}</div>
   ${moduleCards.length ? moduleCards.join('') : '<div class="muted-row">上書きモジュールはありません（元武器のモジュール設定を継承中）。</div>'}
   ${addModuleButtons ? `<div class="header-actions" style="margin-top:8px">${addModuleButtons}</div>` : ''}
 
-  ${renderWeaponPotionEffects(pfx, u.onHitPotionEffects, '空の場合は元武器の効果を継承します。')}
-  ${nestedRestoreBtn('onHitPotionEffects', '命中時ポーション効果')}
-  ${renderWeaponItemAttributes(pfx, u.itemAttributes)}
-  ${nestedRestoreBtn('itemAttributes', 'アイテム Attribute')}
-  ${renderWeaponHeldPotionEffects(pfx, u.heldPotionEffects)}
-  ${nestedRestoreBtn('heldPotionEffects', '所持時ポーション効果')}
-  <div class="section-title"><div><h2>演出・サウンド</h2></div></div>
+  ${renderWeaponPotionEffects(pfx, u.onHitPotionEffects, '空の場合は元武器の効果を継承します。', prevArrInfo('onHitPotionEffects'))}
+  ${renderWeaponItemAttributes(pfx, u.itemAttributes, prevArrInfo('itemAttributes'))}
+  ${renderWeaponHeldPotionEffects(pfx, u.heldPotionEffects, prevArrInfo('heldPotionEffects'))}
+  <div class="section-title"><div><h2>演出・サウンド</h2></div>${restoreSoundBtn}</div>
   <div class="field-grid three">
     ${textInput(`${pfx}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', ...fOpts('particle') })}
     ${textInput(`${pfx}.sound`, '射撃サウンド', { mono: true, datalist: 'dl-sounds', ...fOpts('sound') })}
@@ -3007,7 +3161,7 @@ function makeDefaultObject(kind) {
     alwaysActivePotionEffects: () => ({ type: 'SPEED', amplifier: 0 }),
     mobs: () => defaultMob(nextId('mob', contentArr('mobs').map(x => x.mobId))),
     weapons: () => defaultWeapon(nextId('weapon', contentArr('weapons').map(x => x.weaponId))),
-    ultimates: () => ({ weaponId: weapon0, level: 1, displayName: 'Ultimate Weapon', lore: [], fireMode: '', deliveryMode: '', magazineSize: 15, reserveAmmo: 120, damage: 10, fireCooldownTicks: 8, reloadTicks: 25, range: 50, pierceCount: -2, knockback: -1, goldPerHit: 10, headshotGold: -2, particle: 'CRIT', sound: 'ENTITY_FIREWORK_ROCKET_BLAST', soundVolume: -1, soundPitch: -1, pelletCount: -1, spreadDegrees: -1, centerYawSpread: -1, centerPitchSpread: -1, sneakSpreadMultiplier: -1, burstCount: -1, burstIntervalTicks: -1, chainTargets: -1, chainRadius: -1, chainDamageMultiplier: -1, chainDamage: -2, chainKnockback: -2, chainGold: null, fireTicks: -1, targetMobIds: [], targetMultiplier: -1, explosionRadius: -1, explosionDamage: -1, projectileVisualMaterial: '', projectileSpeed: -1, onHitPotionEffects: [], itemAttributes: [], heldPotionEffects: [] }),
+    ultimates: () => ({ weaponId: weapon0, level: 1, displayName: 'Ultimate Weapon', lore: [], fireMode: '', deliveryMode: '', magazineSize: 15, reserveAmmo: 120, infiniteAmmo: null, damage: 10, fireCooldownTicks: 8, reloadTicks: 25, range: 50, pierceCount: -2, knockback: -1, goldPerHit: 10, headshotGold: -2, headshotDamageMultiplier: -1, headshotKnockbackMultiplier: -1, autoReloadOnEmpty: null, headshotArmorPierce: null, particle: 'CRIT', sound: 'ENTITY_FIREWORK_ROCKET_BLAST', soundVolume: -1, soundPitch: -1, pelletCount: -1, spreadDegrees: -1, centerYawSpread: -1, centerPitchSpread: -1, sneakSpreadMultiplier: -1, burstCount: -1, burstIntervalTicks: -1, chainTargets: -1, chainRadius: -1, chainDamageMultiplier: -1, chainDamage: -2, chainKnockback: -2, chainGold: null, fireTicks: -1, targetMobIds: [], targetMultiplier: -1, explosionRadius: -1, explosionDamage: -1, specialRadius: -1, specialMaxTargets: -1, specialCooldownTicks: -1, specialKnockback: -1, recoilYaw: null, recoilPitch: null, recoilYawSpread: -1, recoilPitchSpread: -1, recoilPushForward: null, recoilPushRight: null, recoilPushUp: null, projectileVisualMaterial: '', projectileSpeed: -1, onHitPotionEffects: [], itemAttributes: [], heldPotionEffects: [] }),
     armorTiers: () => ({ tier: (contentArr('armorTiers').reduce((m, t) => Math.max(m, t.tier || 0), 0) + 1), price: 1000, armorPieces: { helmet: 'IRON_HELMET', chestplate: 'IRON_CHESTPLATE', leggings: 'IRON_LEGGINGS', boots: 'IRON_BOOTS' } }),
     perks: () => ({ perkId: nextId('perk', contentArr('perks').map(x => x.perkId)), displayName: '新しいパーク', icon: 'NETHER_STAR', effects: [], presetIds: [], price: 1000, enabled: true, requiresPower: false, maxLevel: 1, maxUses: 0, consumeOnTrigger: false }),
     skills: () => ({ skillId: nextId('skill', contentArr('skills').map(x => x.skillId)), displayName: '新しいスキル', icon: 'BLAZE_POWDER', type: 'HEAL', price: 1000, cooldownTicks: 400, range: 5, healAmount: 16, allyHealAmount: 8, damage: 0, enabled: true, requiresPower: false, effects: [], presetIds: [], maxUses: 0, consumeOnUse: false, sound: '', soundVolume: 1, soundPitch: 1 }),
@@ -3171,7 +3325,7 @@ function bindDynamic() {
   if (sort) sort.addEventListener('change', () => { state.sort = sort.value; render(); });
   const tierSel = document.querySelector('[data-role="ultimate-tier-select"]');
   if (tierSel) tierSel.addEventListener('change', () => {
-    state.selected['content.ultimates.tier'] = tierSel.value;
+    state.selected['content.ultimates.idx'] = tierSel.value;
     render();
   });
 }
@@ -3316,8 +3470,11 @@ document.addEventListener('click', e => {
         burst: { burstCount: -1, burstIntervalTicks: -1 },
         chain: { chainTargets: -1, chainRadius: -1, chainDamageMultiplier: -1, chainDamage: -2, chainKnockback: -2, chainGold: null },
         explosion: { explosionRadius: -1, explosionDamage: -1 },
+        special: { specialRadius: -1, specialMaxTargets: -1, specialCooldownTicks: -1, specialKnockback: -1 },
         fire: { fireTicks: -1 },
-        typeEffective: { targetMobIds: [], targetMultiplier: -1 }
+        typeEffective: { targetMobIds: [], targetMultiplier: -1 },
+        recoil: { recoilYaw: null, recoilPitch: null, recoilYawSpread: -1, recoilPitchSpread: -1 },
+        recoilPush: { recoilPushForward: null, recoilPushRight: null, recoilPushUp: null }
       } : {
         shotgun: { pelletCount: 1, spreadDegrees: 0 },
         centerSpread: { centerYawSpread: 0, centerPitchSpread: 0, sneakSpreadMultiplier: 1 },
@@ -3342,8 +3499,8 @@ document.addEventListener('click', e => {
     return;
   }
   if (act === 'select-ultimate-weapon') {
-    state.selected['content.ultimates.weapon'] = el.dataset.weaponId;
-    delete state.selected['content.ultimates.tier'];
+    state.selected['content.ultimates.weapon'] = el.dataset.weaponId ?? '';
+    delete state.selected['content.ultimates.idx'];
     render();
     return;
   }
@@ -3356,13 +3513,26 @@ document.addEventListener('click', e => {
     mutate(() => pathSet(state.project, path, deepClone(parsed)));
     return;
   }
+  if (act === 'restore-fields') {
+    const target = pathGet(state.project, el.dataset.path);
+    if (!target || !el.dataset.values) return;
+    let patch;
+    try { patch = JSON.parse(el.dataset.values); } catch { return; }
+    mutate(() => {
+      Object.entries(patch).forEach(([k, v]) => {
+        target[k] = deepClone(v);
+      });
+    });
+    return;
+  }
   if (act === 'add-ultimate-tier') {
     const weaponId = el.dataset.weaponId || state.selected['content.ultimates.weapon'] || allWeapons()[0]?.weaponId || 'pistol';
+    if (!weaponId) return;
     const baseWeapon = allWeapons().find(w => w.weaponId === weaponId);
     mutate(p => {
       p.content.ultimates ??= [];
-      const existing = p.content.ultimates.filter(u => u.weaponId === weaponId).sort((a, b) => (a.level || 1) - (b.level || 1));
-      const nextLevel = existing.length ? Math.max(...existing.map(u => Number(u.level) || 1)) + 1 : 1;
+      const existing = p.content.ultimates.filter(u => u && u.weaponId === weaponId).sort((a, b) => (Number(a.level) || 0) - (Number(b.level) || 0));
+      const nextLevel = existing.length ? Math.max(...existing.map(u => Number(u.level) || 0)) + 1 : 1;
       let obj;
       if (existing.length) {
         obj = deepClone(existing[existing.length - 1]);
@@ -3373,21 +3543,50 @@ document.addEventListener('click', e => {
         obj.weaponId = weaponId;
         obj.level = 1;
         if (baseWeapon) {
+          const baseMode = (baseWeapon.fireMode || 'SINGLE').toUpperCase();
           const copyKeys = [
-            'fireMode', 'deliveryMode', 'magazineSize', 'reserveAmmo', 'damage',
+            'fireMode', 'deliveryMode', 'magazineSize', 'reserveAmmo', 'infiniteAmmo', 'damage',
             'fireCooldownTicks', 'reloadTicks', 'range', 'pierceCount', 'knockback',
-            'goldPerHit', 'headshotGold', 'particle', 'sound', 'soundVolume', 'soundPitch',
-            'pelletCount', 'spreadDegrees', 'centerYawSpread', 'centerPitchSpread',
-            'sneakSpreadMultiplier', 'burstCount', 'burstIntervalTicks', 'chainTargets',
-            'chainRadius', 'chainDamageMultiplier', 'chainDamage', 'chainKnockback',
-            'chainGold', 'fireTicks', 'targetMultiplier', 'explosionRadius',
-            'explosionDamage', 'projectileVisualMaterial', 'projectileSpeed'
+            'goldPerHit', 'headshotGold', 'headshotDamageMultiplier', 'headshotKnockbackMultiplier',
+            'autoReloadOnEmpty', 'headshotArmorPierce', 'particle', 'sound', 'soundVolume', 'soundPitch'
           ];
           copyKeys.forEach(k => {
             if (baseWeapon[k] !== undefined) obj[k] = baseWeapon[k];
           });
+          const modActive = {
+            projectile: baseMode === 'PROJECTILE_EXPLOSIVE' || baseMode === 'PROJECTILE_EFFECT' || !!baseWeapon.projectileVisualMaterial || (baseWeapon.projectileSpeed != null && baseWeapon.projectileSpeed !== 1.5),
+            shotgun: (baseWeapon.pelletCount || 1) > 1 || (baseWeapon.spreadDegrees || 0) > 0 || baseMode === 'SHOTGUN',
+            centerSpread: (baseWeapon.centerYawSpread || 0) > 0 || (baseWeapon.centerPitchSpread || 0) > 0,
+            burst: (baseWeapon.burstCount || 1) > 1 || baseMode === 'BURST',
+            chain: (baseWeapon.chainTargets || 0) > 0 || (baseWeapon.chainRadius || 0) > 0 || baseMode === 'CHAIN',
+            explosion: (baseWeapon.explosionRadius || 0) > 0 || baseMode === 'PROJECTILE_EXPLOSIVE',
+            special: (baseWeapon.specialRadius || 0) > 0 || baseMode === 'SPECIAL',
+            fire: (baseWeapon.fireTicks || 0) > 0 || baseMode === 'FIRE',
+            typeEffective: (baseWeapon.targetMobIds || []).length > 0 || (baseWeapon.targetMultiplier != null && baseWeapon.targetMultiplier !== 1) || baseMode === 'TYPE_EFFECTIVE',
+            recoil: (baseWeapon.recoilYaw || 0) !== 0 || (baseWeapon.recoilPitch || 0) !== 0 || (baseWeapon.recoilYawSpread || 0) > 0 || (baseWeapon.recoilPitchSpread || 0) > 0,
+            recoilPush: (baseWeapon.recoilPushForward || 0) !== 0 || (baseWeapon.recoilPushRight || 0) !== 0 || (baseWeapon.recoilPushUp || 0) !== 0
+          };
+          const modKeys = {
+            projectile: ['projectileVisualMaterial', 'projectileSpeed'],
+            shotgun: ['pelletCount', 'spreadDegrees'],
+            centerSpread: ['centerYawSpread', 'centerPitchSpread', 'sneakSpreadMultiplier'],
+            burst: ['burstCount', 'burstIntervalTicks'],
+            chain: ['chainTargets', 'chainRadius', 'chainDamageMultiplier', 'chainDamage', 'chainKnockback', 'chainGold'],
+            explosion: ['explosionRadius', 'explosionDamage'],
+            special: ['specialRadius', 'specialMaxTargets', 'specialCooldownTicks', 'specialKnockback'],
+            fire: ['fireTicks'],
+            typeEffective: ['targetMultiplier'],
+            recoil: ['recoilYaw', 'recoilPitch', 'recoilYawSpread', 'recoilPitchSpread'],
+            recoilPush: ['recoilPushForward', 'recoilPushRight', 'recoilPushUp']
+          };
+          Object.entries(modKeys).forEach(([m, keys]) => {
+            if (!modActive[m]) return;
+            keys.forEach(k => {
+              if (baseWeapon[k] !== undefined) obj[k] = baseWeapon[k];
+            });
+          });
+          if (modActive.typeEffective) obj.targetMobIds = deepClone(baseWeapon.targetMobIds || []);
           obj.lore = deepClone(baseWeapon.lore || []);
-          obj.targetMobIds = deepClone(baseWeapon.targetMobIds || []);
           obj.onHitPotionEffects = deepClone(baseWeapon.onHitPotionEffects || []);
           obj.itemAttributes = deepClone(baseWeapon.itemAttributes || []);
           obj.heldPotionEffects = deepClone(baseWeapon.heldPotionEffects || []);
@@ -3396,7 +3595,7 @@ document.addEventListener('click', e => {
       }
       p.content.ultimates.push(obj);
       state.selected['content.ultimates.weapon'] = weaponId;
-      state.selected['content.ultimates.tier'] = String(nextLevel);
+      state.selected['content.ultimates.idx'] = String(p.content.ultimates.length - 1);
     });
     return;
   }
@@ -3406,11 +3605,11 @@ document.addEventListener('click', e => {
       const src = p.content.ultimates[idx];
       if (!src) return;
       const copy = deepClone(src);
-      const maxLv = p.content.ultimates.filter(u => u.weaponId === src.weaponId).reduce((m, u) => Math.max(m, Number(u.level) || 1), 0);
+      const maxLv = p.content.ultimates.filter(u => u && (u.weaponId || '') === (src.weaponId || '')).reduce((m, u) => Math.max(m, Number(u.level) || 0), 0);
       copy.level = maxLv + 1;
       p.content.ultimates.splice(idx + 1, 0, copy);
-      state.selected['content.ultimates.weapon'] = copy.weaponId;
-      state.selected['content.ultimates.tier'] = String(copy.level);
+      state.selected['content.ultimates.weapon'] = copy.weaponId || '';
+      state.selected['content.ultimates.idx'] = String(idx + 1);
     });
     return;
   }
@@ -3419,8 +3618,13 @@ document.addEventListener('click', e => {
     mutate(p => {
       const removed = p.content.ultimates.splice(idx, 1)[0];
       if (removed) {
-        const remaining = p.content.ultimates.filter(u => u.weaponId === removed.weaponId).sort((a, b) => (a.level || 1) - (b.level || 1));
-        state.selected['content.ultimates.tier'] = remaining[0] ? String(remaining[0].level) : '';
+        const wid = removed.weaponId || '';
+        const nextIdx = p.content.ultimates.findIndex(u => u && (u.weaponId || '') === wid);
+        if (nextIdx >= 0) {
+          state.selected['content.ultimates.idx'] = String(nextIdx);
+        } else {
+          delete state.selected['content.ultimates.idx'];
+        }
       }
     });
     return;
