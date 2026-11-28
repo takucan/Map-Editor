@@ -1876,18 +1876,42 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
     if (val === '') return '(空)';
     return String(val);
   };
+  const inheritSentinels = {
+    fireMode: '', deliveryMode: '', projectileVisualMaterial: '',
+    lore: [], targetMobIds: [],
+    infiniteAmmo: null, autoReloadOnEmpty: null, headshotArmorPierce: null, chainGold: null,
+    recoilYaw: null, recoilPitch: null, recoilPushForward: null, recoilPushRight: null, recoilPushUp: null,
+    pierceCount: -2, headshotGold: -2, chainDamage: -2, chainKnockback: -2,
+    knockback: -1, headshotDamageMultiplier: -1, headshotKnockbackMultiplier: -1,
+    soundVolume: -1, soundPitch: -1, pelletCount: -1, spreadDegrees: -1,
+    centerYawSpread: -1, centerPitchSpread: -1, sneakSpreadMultiplier: -1,
+    burstCount: -1, burstIntervalTicks: -1, chainTargets: -1, chainRadius: -1,
+    chainDamageMultiplier: -1, fireTicks: -1, targetMultiplier: -1,
+    explosionRadius: -1, explosionDamage: -1, specialRadius: -1,
+    specialMaxTargets: -1, specialCooldownTicks: -1, specialKnockback: -1,
+    recoilYawSpread: -1, recoilPitchSpread: -1, projectileSpeed: -1
+  };
+  const isComparingToBase = prevSource && prevSource === baseWeapon;
+  const restoreTargetFor = key => {
+    if (isComparingToBase && key in inheritSentinels) return inheritSentinels[key];
+    return prevSource[key] === undefined ? null : prevSource[key];
+  };
+  const valuesEqual = (a, b) => (Array.isArray(a) || Array.isArray(b))
+    ? JSON.stringify(a ?? []) === JSON.stringify(b ?? [])
+    : (a ?? null) === (b ?? null);
+
   const prevOpt = key => {
     if (!prevSource || !(key in prevSource)) return {};
     const prevRaw = prevSource[key];
+    const restoreVal = restoreTargetFor(key);
     const curRaw = u[key];
-    const isSame = Array.isArray(prevRaw) || Array.isArray(curRaw)
-      ? JSON.stringify(prevRaw ?? []) === JSON.stringify(curRaw ?? [])
-      : (prevRaw ?? null) === (curRaw ?? null);
+    const isSame = valuesEqual(curRaw, restoreVal) || (isComparingToBase && valuesEqual(curRaw, prevRaw));
+    const inheritingNow = isComparingToBase && (key in inheritSentinels) && valuesEqual(curRaw, inheritSentinels[key]);
     return {
       hasPrev: true,
       prevLabel: prevLabel || '前段階',
-      prevRaw: prevRaw === undefined ? null : prevRaw,
-      prevDisplay: formatPrevVal(prevRaw),
+      prevRaw: restoreVal,
+      prevDisplay: formatPrevVal(prevRaw) + (inheritingNow ? ' (継承中)' : ''),
       canRestore: !isSame
     };
   };
@@ -1928,12 +1952,11 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
     keys.forEach(k => {
       if (!(k in prevSource)) return;
       const pv = prevSource[k];
+      const restoreVal = restoreTargetFor(k);
       const cv = u[k];
-      const same = Array.isArray(pv) || Array.isArray(cv)
-        ? JSON.stringify(pv ?? []) === JSON.stringify(cv ?? [])
-        : (pv ?? null) === (cv ?? null);
+      const same = valuesEqual(cv, restoreVal) || (isComparingToBase && valuesEqual(cv, pv));
       if (!same) changed = true;
-      patch[k] = pv === undefined ? null : pv;
+      patch[k] = restoreVal;
     });
     return changed ? patch : null;
   };
