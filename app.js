@@ -58,7 +58,7 @@ const ENUMS = {
   shopType: ['WEAPON', 'AMMO', 'ARMOR', 'PERK', 'SKILL'],
   purchaseMode: [['AUTO', 'AUTO (自動判定)'], ['SINGLE', 'SINGLE (1回購入)'], ['UPGRADE', 'UPGRADE (段階強化)']],
   ammoTarget: ['HELD_WEAPON', 'ALL_WEAPONS'],
-  perkEffectType: ['MAX_HEALTH', 'SPEED', 'FIRE_BULLETS', 'FROZEN_BULLETS', 'QUICK_FIRE', 'FAST_REVIVE', 'EXTRA_WEAPON'],
+  perkEffectType: ['MAX_HEALTH', 'SPEED', 'FIRE_BULLETS', 'FROZEN_BULLETS', 'QUICK_FIRE', 'FAST_REVIVE', 'EXTRA_WEAPON', 'ACCURACY'],
   skillType: ['HEAL', 'LIGHTNING'],
   teamOptionType: ['AMMO_SUPPLY', 'FULL_REVIVE', 'DRAGON_WRATH'],
   slotFullPolicy: ['REPLACE_HELD', 'REPLACE_FIRST', 'REJECT'],
@@ -1231,6 +1231,7 @@ function renderWeaponForm(w, i) {
   const isProj = mode === 'PROJECTILE_EXPLOSIVE' || mode === 'PROJECTILE_EFFECT';
   const activeModules = {
     shotgun: (w.pelletCount || 1) > 1 || (w.spreadDegrees || 0) > 0 || mode === 'SHOTGUN',
+    centerSpread: (w.centerYawSpread || 0) > 0 || (w.centerPitchSpread || 0) > 0,
     burst: (w.burstCount || 1) > 1 || mode === 'BURST',
     chain: (w.chainTargets || 0) > 0 || (w.chainRadius || 0) > 0 || mode === 'CHAIN',
     explosion: (w.explosionRadius || 0) > 0 || mode === 'PROJECTILE_EXPLOSIVE',
@@ -1257,6 +1258,16 @@ function renderWeaponForm(w, i) {
       <div class="field-grid two">
         ${numberInput(`${pfx}.pelletCount`, 'ペレット数', { min: 1, tip: '1射撃で発射する弾数。' })}
         ${numberInput(`${pfx}.spreadDegrees`, '拡散角度', { min: 0, step: 0.5, tip: '弾が広がる最大角度（度）。' })}
+      </div>
+    </div>`);
+  }
+  if (activeModules.centerSpread) {
+    moduleCards.push(`<div class="subcard">
+      <div class="subcard-head"><strong>射撃精度 ${helpTip('発射ごとに弾を打ち出す中心軸（基準方向）がランダムにずれるようになります。\n単発・散弾・飛翔体すべてに適用され、散弾ではペレット全体の基準軸がズレます。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="centerSpread" data-enable="false">×</button></div>
+      <div class="field-grid three">
+        ${numberInput(`${pfx}.centerYawSpread`, '横ブレ幅 (度)', { min: 0, step: 0.5, tip: '左右（Yaw）方向の中心軸ズレ幅（度）です。\n・0: 横ブレなし\n・例 4: ±2度の範囲で左右にランダムにズレます' })}
+        ${numberInput(`${pfx}.centerPitchSpread`, '縦ブレ幅 (度)', { min: 0, step: 0.5, tip: '上下（Pitch）方向の中心軸ズレ幅（度）です。\n・0: 縦ブレなし\n・例 4: ±2度の範囲で上下にランダムにズレます' })}
+        ${numberInput(`${pfx}.sneakSpreadMultiplier`, 'シフト時ブレ倍率', { min: 0, step: 0.05, tip: 'シフト（スニーク）中に縦横のブレ幅をどれだけ軽減するかの倍率です。\n・0: シフト時は完全にブレなし\n・0.5: ブレ幅を半分に軽減\n・1: 軽減なし（通常と同じ）' })}
       </div>
     </div>`);
   }
@@ -1343,6 +1354,7 @@ function renderWeaponForm(w, i) {
 
   const addModuleButtons = [
     ['shotgun', '散弾', '1回の射撃で複数ペレットを拡散発射します'],
+    ['centerSpread', '射撃精度', '発射ごとに弾を打ち出す中心軸をランダムにずらします（シフト軽減対応）'],
     ['burst', 'バースト', '1クリックで複数回自動連射します'],
     ['chain', '連鎖', '命中した敵から周囲の敵へ電撃を連鎖させます'],
     ['explosion', '爆発', '着弾地点で範囲爆発ダメージを与えます'],
@@ -1482,6 +1494,7 @@ function renderFacilitiesView() {
 function renderShopForm(s, i) {
   const pfx = `spatial.shops.${i}`;
   const t = (s.type || 'WEAPON').toUpperCase();
+  const isUpgrade = (s.purchaseMode || 'AUTO').toUpperCase() === 'UPGRADE';
   const hasArmorTiers = contentArr('armorTiers').length > 0;
   const hasDirectArmorPieces = Object.values(s.armorPieces || {}).some(v => String(v || '').trim().length > 0);
   return `<div class="field-grid three">
@@ -1499,17 +1512,18 @@ function renderShopForm(s, i) {
     ${t === 'WEAPON' ? selectInput(`${pfx}.weaponId`, '販売武器ID', weaponChoices(true), { tip: '販売する銃。ローカルまたは共有武器から選択。' }) : ''}
     ${t === 'WEAPON' ? numberInput(`${pfx}.refillPrice`, '弾薬補充価格 (Gold)', { min: 0, tip: '既に同じ銃を手持ちしている時の弾薬補充価格。' }) : ''}
     ${t === 'AMMO' ? selectInput(`${pfx}.target`, '補充対象', ENUMS.ammoTarget, { tip: '弾薬を補充する対象です。\n・HELD_WEAPON: 手に持っている武器のみ\n・ALL_WEAPONS: 所持している全武器' }) : ''}
-    ${t === 'ARMOR' ? numberInput(`${pfx}.armorTier`, '販売する防具Tier番号 (0=自動で次の段階)', { min: 0, tip: '「パーク・スキル・防具」タブの「防具Tier」で設定した番号を指定します。\n・1以上: 指定したTier番号の防具を販売\n・0（または購入モードが UPGRADE）: 所持防具の「次の段階」を自動で順番に販売' }) : ''}
-    ${t === 'ARMOR' && (s.armorTierId || state.detailMode) ? textInput(`${pfx}.armorTierId`, '防具TierID (旧互換・通常空欄)', { mono: true, placeholder: 'tier_1 / next', tip: '旧バージョン互換用のID指定（例: tier_1, next）。通常は空欄のままにして、上の「販売する防具Tier番号」を使用してください。番号が1以上指定されている場合は番号が優先されます。' }) : ''}
+    ${t === 'ARMOR' && !isUpgrade ? numberInput(`${pfx}.armorTier`, '販売する防具Tier番号 (0=自動で次の段階)', { min: 0, tip: '「パーク・スキル・防具」タブの「防具Tier」で設定した番号を指定します。\n・1以上: 指定したTier番号の防具を販売\n・0: 所持防具の「次の段階」を自動で順番に販売' }) : ''}
+    ${t === 'ARMOR' && !isUpgrade && (s.armorTierId || state.detailMode) ? textInput(`${pfx}.armorTierId`, '防具TierID (旧互換・通常空欄)', { mono: true, placeholder: 'tier_1 / next', tip: '旧バージョン互換用のID指定（例: tier_1, next）。通常は空欄のままにして、上の「販売する防具Tier番号」を使用してください。番号が1以上指定されている場合は番号が優先されます。' }) : ''}
     ${t === 'PERK' ? selectInput(`${pfx}.perkId`, 'パークID', perkChoices(), { tip: '販売するパーク。' }) : ''}
     ${t === 'SKILL' ? selectInput(`${pfx}.skillId`, 'スキルID', skillChoices(), { tip: '販売するアクティブスキル。' }) : ''}
   </div>
-  ${t === 'ARMOR' && (!hasArmorTiers || hasDirectArmorPieces) ? `<div class="subcard" style="margin-top:10px"><div class="subcard-head"><strong>直指定防具パーツ (armorTiers未使用時のみ有効)</strong></div>${hasArmorTiers ? '<p class="muted-note" style="margin-bottom:8px">※現在「防具Tier」定義が存在するため、この直指定パーツは実行時に無視されます（防具Tier側を使用してください）。</p>' : ''}<div class="field-grid four">
+  ${t === 'ARMOR' && isUpgrade ? '<p class="muted-note" style="margin-top:8px">※購入モードが UPGRADE のため、防具Tier番号の指定は無視され、「パーク・スキル・防具 → 防具Tier」の順番通りに次の段階が販売されます。</p>' : ''}
+  ${t === 'ARMOR' && (!hasArmorTiers || (!isUpgrade && hasDirectArmorPieces)) ? `<div class="subcard" style="margin-top:10px"><div class="subcard-head"><strong>直指定防具パーツ (armorTiers未使用時のみ有効)</strong></div>${hasArmorTiers ? '<p class="muted-note" style="margin-bottom:8px">※現在「防具Tier」定義が存在するため、この直指定パーツは実行時に無視されます（防具Tier側を使用してください）。</p>' : ''}<div class="field-grid four">
     ${textInput(`${pfx}.armorPieces.helmet`, '頭', { mono: true, datalist: 'dl-materials' })}
     ${textInput(`${pfx}.armorPieces.chestplate`, '胴', { mono: true, datalist: 'dl-materials' })}
     ${textInput(`${pfx}.armorPieces.leggings`, '脚', { mono: true, datalist: 'dl-materials' })}
     ${textInput(`${pfx}.armorPieces.boots`, '足', { mono: true, datalist: 'dl-materials' })}
-  </div></div>` : t === 'ARMOR' && hasArmorTiers ? '<p class="muted-note" style="margin-top:8px">※防具の中身と価格は「パーク・スキル・防具 → 防具Tier」で定義したものが参照されます。</p>' : ''}
+  </div></div>` : t === 'ARMOR' && hasArmorTiers && !isUpgrade ? '<p class="muted-note" style="margin-top:8px">※防具の中身と価格は「パーク・スキル・防具 → 防具Tier」で定義したものが参照されます。</p>' : ''}
   ${locationEditor(`${pfx}.location`, '設置座標', s.location)}
   ${hologramFields(`${pfx}.hologram`)}`;
 }
@@ -1708,25 +1722,40 @@ function renderProgressionView() {
       sharedList: state.shared.perks, sharedLabel: '共有パーク定義',
       renderForm: (p, i) => {
         const pfx = `content.perks.${i}`;
-        const effRows = (p.effects || []).map((e, ei) => `<div class="subcard">
-          <div class="subcard-head"><strong>効果 #${ei + 1}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${pfx}.effects" data-index="${ei}">×</button></div>
+        const renderEffectRows = (listPath, list) => (list || []).map((e, ei) => `<div class="subcard">
+          <div class="subcard-head"><strong>効果 #${ei + 1}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${listPath}" data-index="${ei}">×</button></div>
           <div class="field-grid four">
-            ${selectInput(`${pfx}.effects.${ei}.type`, '効果種別', ENUMS.perkEffectType)}
-            ${numberInput(`${pfx}.effects.${ei}.amount`, '効果量', { step: 0.1, tip: '効果の強さです（効果タイプによって意味が変わります）。\n・MAX_HEALTH: 増えるHP量（2=ハート1個分）\n・QUICK_FIRE: 射撃間隔の倍率（0.75なら25%短縮）\n・FAST_REVIVE: 蘇生時間の倍率（0.5なら半分の時間）\n・SPEED 等: レベルや倍率' })}
-            ${numberInput(`${pfx}.effects.${ei}.amplifier`, 'ポーションLv (0=Lv1)', { min: 0 })}
-            ${numberInput(`${pfx}.effects.${ei}.durationTicks`, '付与持続tick', { min: 1 })}
+            ${selectInput(`${listPath}.${ei}.type`, '効果種別', ENUMS.perkEffectType)}
+            ${numberInput(`${listPath}.${ei}.amount`, '効果量', { step: 0.05, tip: '効果の強さです（効果タイプによって意味が変わります）。\n・MAX_HEALTH: 増えるHP量（2=ハート1個分）\n・QUICK_FIRE: 射撃間隔倍率（0.75なら25%短縮）\n・FAST_REVIVE: 蘇生時間倍率（0.5なら半分の時間）\n・ACCURACY: 中心軸ブレ軽減割合（0.25なら25%軽減）\n・SPEED 等: 付与レベルや倍率' })}
+            ${numberInput(`${listPath}.${ei}.amplifier`, 'ポーションLv (0=Lv1)', { min: 0 })}
+            ${numberInput(`${listPath}.${ei}.durationTicks`, '付与持続tick', { min: 1 })}
           </div>
         </div>`).join('');
+        const levels = p.levels || [];
+        const hasLevels = levels.length > 0;
+        const levelRows = levels.map((lv, li) => `<div class="subcard">
+          <div class="subcard-head"><strong>レベル ${lv.level || (li + 1)}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${pfx}.levels" data-index="${li}">×</button></div>
+          <div class="field-grid two">
+            ${numberInput(`${pfx}.levels.${li}.level`, 'レベル番号 (1〜)', { min: 1, tip: '何段階目の効果か指定します（1, 2, 3...）。' })}
+            ${numberInput(`${pfx}.levels.${li}.price`, 'このレベルへの購入価格 (Gold)', { min: 0, tip: 'このレベルを購入するときの価格です。0 にするとパーク側のデフォルト価格が使われます。' })}
+          </div>
+          <div class="section-title" style="margin-top:8px"><div><h2>Lv${lv.level || (li + 1)} の効果 (${(lv.effects || []).length})</h2></div>${btn('add-nested-arr', '＋ 効果追加', 'secondary small', `data-path="${pfx}.levels.${li}.effects" data-kind="perkEffect"`)}</div>
+          ${renderEffectRows(`${pfx}.levels.${li}.effects`, lv.effects) || '<div class="muted-row">効果がありません。</div>'}
+        </div>`).join('');
+        const effRows = renderEffectRows(`${pfx}.effects`, p.effects);
         return `<div class="field-grid three">
           ${textInput(`${pfx}.perkId`, 'パークID', { mono: true })}
           ${textInput(`${pfx}.displayName`, '表示名')}
           ${textInput(`${pfx}.icon`, 'アイコン素材', { mono: true, datalist: 'dl-materials' })}
-          ${numberInput(`${pfx}.price`, 'デフォルト価格 (Gold)', { min: 0 })}
-          ${numberInput(`${pfx}.maxLevel`, '最大レベル', { min: 1 })}
+          ${numberInput(`${pfx}.price`, 'デフォルト価格 (Gold)', { min: 0, tip: 'レベル別設定で価格が0（またはレベル別設定未使用）のときに使われる価格です。' })}
+          ${numberInput(`${pfx}.maxLevel`, '最大レベル', { min: 1, tip: '2以上にすると同じパークを繰り返し購入してレベルアップできるようになります。\nレベル別設定がある場合は、そちらの最大レベル番号と大きい方が上限になります。' })}
           ${checkInput(`${pfx}.enabled`, '有効', { text: '有効化' })}
           ${checkInput(`${pfx}.requiresPower`, '電源条件', { text: '電源ONが必要' })}
         </div>
-        <div class="section-title"><div><h2>パーク効果 (${(p.effects || []).length})</h2></div>${btn('add-nested-arr', '＋ 効果追加', 'secondary small', `data-path="${pfx}.effects" data-kind="perkEffect"`)}</div>
+        <div class="section-title"><div><h2>レベル別設定 (${levels.length}) ${helpTip('防具Tierのように、Lv1・Lv2・Lv3ごとの価格と効果を個別に明示したい場合に追加します。\nここに指定した値がそのレベル到達時の確定スペックになります。')}</h2></div>${btn('add-nested-arr', '＋ レベル追加', 'secondary small', `data-path="${pfx}.levels" data-kind="perkLevel"`)}</div>
+        ${levelRows || '<div class="muted-row">レベル別設定なし（下の基本効果をレベルごとに累積適用します）。</div>'}
+        ${hasLevels ? '<p class="muted-note" style="margin-top:8px">※レベル別設定が存在するため、実行時は上の各レベルに定義した効果と価格が優先されます。</p>' : ''}
+        <div class="section-title"><div><h2>基本パーク効果 (${(p.effects || []).length})</h2></div>${btn('add-nested-arr', '＋ 効果追加', 'secondary small', `data-path="${pfx}.effects" data-kind="perkEffect"`)}</div>
         ${effRows || '<div class="muted-row">効果がありません。</div>'}`;
       }
     });
@@ -2394,6 +2423,7 @@ function makeDefaultObject(kind) {
     chestWeapon: () => ({ weaponId: weapon0, weight: 1 }),
     scriptedAction: () => ({ type: 'MESSAGE', delayTicks: 0, message: '', amount: 0, minAmount: 0, maxAmount: 0, effect: 'SPEED', durationTicks: 100, amplifier: 0, destination: defaultLocation(world), sound: 'ENTITY_EXPERIENCE_ORB_PICKUP', title: '', subtitle: '' }),
     perkEffect: () => ({ type: 'MAX_HEALTH', amount: 4, amplifier: 0, durationTicks: 40 }),
+    perkLevel: () => ({ level: 1, price: 500, effects: [{ type: 'MAX_HEALTH', amount: 4, amplifier: 0, durationTicks: 40 }] }),
     bounds: () => ({ min: { world, x: 0, y: 64, z: 0, yaw: 0, pitch: 0 }, max: { world, x: 10, y: 70, z: 10, yaw: 0, pitch: 0 } }),
     doorRegion: () => ({ world, minX: 0, minY: 64, minZ: 0, maxX: 0, maxY: 66, maxZ: 2 }),
     aiNode: () => ({ id: nextId('node', (state.project.spatial.aiGraph?.nodes || []).map(n => n.id)), areaId: area0, location: defaultLocation(world), tags: ['NORMAL'] }),
@@ -2653,6 +2683,7 @@ document.addEventListener('click', e => {
     mutate(() => {
       const defaults = enable ? {
         shotgun: { pelletCount: 6, spreadDegrees: 15 },
+        centerSpread: { centerYawSpread: 4, centerPitchSpread: 4, sneakSpreadMultiplier: 0.4 },
         burst: { burstCount: 3, burstIntervalTicks: 2 },
         chain: { chainTargets: 3, chainRadius: 5, chainDamageMultiplier: 0.8 },
         explosion: { explosionRadius: 3, explosionDamage: 0 },
@@ -2663,6 +2694,7 @@ document.addEventListener('click', e => {
         recoilPush: { recoilPushForward: -0.6, recoilPushRight: 0, recoilPushUp: 0.25 }
       } : {
         shotgun: { pelletCount: 1, spreadDegrees: 0 },
+        centerSpread: { centerYawSpread: 0, centerPitchSpread: 0, sneakSpreadMultiplier: 1 },
         burst: { burstCount: 1 },
         chain: { chainTargets: 0, chainRadius: 0 },
         explosion: { explosionRadius: 0, explosionDamage: 0 },
