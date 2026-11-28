@@ -45,6 +45,11 @@ const ENUMS = {
     ['PROJECTILE', 'PROJECTILE (飛翔体)'],
     ['SPECIAL', 'SPECIAL (周囲攻撃のみ)']
   ],
+  fireMode: [
+    ['SINGLE', 'SINGLE (通常・即着ヒットスキャン)'],
+    ['PROJECTILE_EFFECT', 'PROJECTILE_EFFECT (飛翔体・実体弾)'],
+    ['SPECIAL', 'SPECIAL (周囲衝撃波)']
+  ],
   attributeOperation: [
     ['ADD_NUMBER', 'ADD_NUMBER (固定値加算)'],
     ['ADD_SCALAR', 'ADD_SCALAR (基礎値倍率加算)'],
@@ -1399,6 +1404,31 @@ function renderWeaponPotionEffects(pfx, effects, emptyMessage = '命中時ポー
   ${rows || `<div class="muted-row">${esc(emptyMessage)}</div>`}`;
 }
 
+function fireModeChoices(currentVal, allowInherit = false) {
+  const base = allowInherit ? [['', '元武器から継承 (空)'], ...ENUMS.fireMode] : [...ENUMS.fireMode];
+  const cur = currentVal ?? '';
+  if (cur && !base.some(([v]) => v === cur)) {
+    base.push([cur, `${cur} (カスタム / 既存値)`]);
+  }
+  return base;
+}
+
+const FIRE_MODE_TIP = [
+  '射撃の基本動作（排他）を選択します：',
+  '・SINGLE: 即着ヒットスキャン弾（散弾・バースト・連鎖・炎上等は下のモジュールで追加）',
+  '・PROJECTILE_EFFECT: 雪玉などの飛翔体を飛ばす（着弾爆発は爆発モジュールで追加）',
+  '・SPECIAL: 弾を飛ばさず周囲の敵へ衝撃波攻撃（範囲等は周囲攻撃モジュールで設定）',
+  '※ パークやスキルの「対象fireMode」絞り込みにも使われます。'
+].join('\n');
+
+const FIRE_MODE_ULTIMATE_TIP = [
+  '射撃の基本動作（排他）を選択します：',
+  '・空欄: 元武器の射撃モードをそのまま継承',
+  '・SINGLE: 即着ヒットスキャン弾（散弾・バースト・連鎖・炎上等は下のモジュールで追加）',
+  '・PROJECTILE_EFFECT: 雪玉などの飛翔体を飛ばす（着弾爆発は爆発モジュールで追加）',
+  '・SPECIAL: 弾を飛ばさず周囲の敵へ衝撃波攻撃（範囲等は周囲攻撃モジュールで設定）'
+].join('\n');
+
 function renderWeaponForm(w, i) {
   const pfx = `content.weapons.${i}`;
   const mode = (w.fireMode || 'SINGLE').toUpperCase();
@@ -1549,8 +1579,8 @@ function renderWeaponForm(w, i) {
     ${textInput(`${pfx}.weaponId`, '武器ID', { mono: true, tip: 'ショップや初期武器で参照するID。' })}
     ${textInput(`${pfx}.displayName`, '表示名', { tip: 'アイテム名やショップ表示名（&色コード可）。' })}
     ${textInput(`${pfx}.material`, '素材', { mono: true, datalist: 'dl-materials', tip: '銃アイコンとなるBukkit Material名。' })}
-    ${textInput(`${pfx}.fireMode`, '射撃モード名 (分類タグ)', { mono: true, datalist: 'dl-firemodes', tip: '武器の分類タグ名です（例: SINGLE, PROJECTILE_EFFECT, SPECIAL、または独自の RIFLE, PLASMA 等）。\nパークやスキルの「対象fireMode」での絞り込みに使われます。\n※ 散弾・バースト・連鎖・爆発・炎上などの追加効果は、下の「攻撃モジュール」から個別に組み合わせてください。' })}
-    ${selectInput(`${pfx}.deliveryMode`, '発射方式（排他）', ENUMS.deliveryMode, { tip: '排他的な弾の発射方式を選択します：\n・HITSCAN: 即着弾（通常の銃・散弾・バースト・連鎖等）\n・PROJECTILE: 飛翔体（雪玉などの実体弾を発射）\n・SPECIAL: 周囲攻撃（弾を飛ばさず周囲に衝撃波）\n空欄の場合は fireMode 名から自動推論されます。' })}
+    ${selectInput(`${pfx}.fireMode`, '射撃モード', fireModeChoices(w.fireMode, false), { tip: FIRE_MODE_TIP })}
+    ${selectInput(`${pfx}.deliveryMode`, '発射方式（排他）', ENUMS.deliveryMode, { tip: '排他的な弾の発射方式を選択します：\n・自動: 射撃モード名から自動推論\n・HITSCAN: 即着弾（通常の銃・散弾・バースト・連鎖等）\n・PROJECTILE: 飛翔体（雪玉などの実体弾を発射）\n・SPECIAL: 周囲攻撃（弾を飛ばさず周囲に衝撃波）' })}
     ${numberInput(`${pfx}.damage`, '基礎ダメージ', { min: 0.1, step: 0.5, tip: '1発（ショットガンは1ペレット）あたりのダメージ。' })}
     ${numberInput(`${pfx}.magazineSize`, 'マガジン装弾数', { min: 1, tip: '1リロードで撃てる弾数。' })}
     ${numberInput(`${pfx}.reserveAmmo`, '予備弾薬数', { min: 0, tip: '所持できる予備弾薬の最大数。' })}
@@ -2123,8 +2153,8 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
     ${!u.weaponId ? selectInput(`${pfx}.weaponId`, '元武器ID（未設定）', weaponChoices(true), { tip: 'この空データに元武器を割り当てるか、下の「このティアを削除」で削除できます。' }) : ''}
     ${numberInput(`${pfx}.level`, '強化レベル (1〜)', { min: 1, tip: '1から連番で段階を設定します。' })}
     ${textInput(`${pfx}.displayName`, '強化後表示名', { tip: 'アイテム名やショップ表示名（&色コード可）。例: &6Ultimate Pistol', ...fOpts('displayName') })}
-    ${textInput(`${pfx}.fireMode`, '射撃モード名 (空で継承)', { mono: true, datalist: 'dl-firemodes', placeholder: '空欄で元武器から継承', tip: '武器の分類タグ名です（パークやスキルの対象絞り込み用）。空欄時は元武器から継承します。\n※ 散弾・バースト・連鎖・爆発・炎上等は下の「攻撃モジュール」で設定してください。', ...fOpts('fireMode') })}
-    ${selectInput(`${pfx}.deliveryMode`, '発射方式（排他・空で継承）', ENUMS.deliveryMode, { tip: '排他的な弾の発射方式（HITSCAN / PROJECTILE / SPECIAL）を指定します。空欄時は元武器から継承します。', ...fOpts('deliveryMode') })}
+    ${selectInput(`${pfx}.fireMode`, '射撃モード (空で継承)', fireModeChoices(u.fireMode, true), { tip: FIRE_MODE_ULTIMATE_TIP, ...fOpts('fireMode') })}
+    ${selectInput(`${pfx}.deliveryMode`, '発射方式（排他・空で継承）', ENUMS.deliveryMode, { tip: '排他的な弾の発射方式を指定します：\n・自動: 射撃モード名から自動推論（空欄時は元武器継承）\n・HITSCAN: 即着弾\n・PROJECTILE: 飛翔体\n・SPECIAL: 周囲攻撃', ...fOpts('deliveryMode') })}
     ${numberInput(`${pfx}.damage`, '基礎ダメージ', { min: 0.1, step: 0.5, tip: '1発（ショットガンは1ペレット）あたりの基礎ダメージ。', ...fOpts('damage') })}
     ${numberInput(`${pfx}.magazineSize`, 'マガジン装弾数', { min: 1, tip: '1リロードで撃てる弾数。', ...fOpts('magazineSize') })}
     ${numberInput(`${pfx}.reserveAmmo`, '予備弾薬数', { min: 0, tip: '所持できる予備弾薬の最大数。', ...fOpts('reserveAmmo') })}
