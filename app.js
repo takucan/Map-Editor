@@ -210,7 +210,7 @@ function defaultMob(mobId = 'normal_zombie') {
     attackDamage: 3, size: -1, baby: false, silent: false, glowing: false, persistentFire: false,
     scale: 1, awardsHitGold: true, immuneWeaponEffectsFrom: [], immunePotionEffects: [],
     immuneToInstaKill: null, goldReward: 10, equipment: {}, armor: {}, equipmentItems: {}, armorItems: {},
-    disableGunKnockback: null, despawnTicks: 0, boss: false,
+    disableGunKnockback: null, ignoreArmorDefense: false, despawnTicks: 0, boss: false,
     bossBar: { enabled: false, title: '', color: 'RED', style: 'SOLID', visibleToTeam: true },
     abilities: [], abilityConfigs: [], explosion: null, beam: null, fire: null, deathSummon: null,
     roundModifiers: [], tags: [], targetRule: 'NEAREST_ALIVE', aiType: 'VANILLA'
@@ -856,6 +856,7 @@ function renderOverview() {
     ${renderWeaponPotionEffects('content.meleeWeapon', melee.onHitPotionEffects)}
     ${renderWeaponItemAttributes('content.meleeWeapon', melee.itemAttributes)}
     ${renderWeaponHeldPotionEffects('content.meleeWeapon', melee.heldPotionEffects)}
+    ${renderEffectCuesEditor('content.meleeWeapon', melee.effectCues, '追加演出キュー（近接）')}
   ` : '<div class="empty-state"><div><strong>近接武器は無効です</strong><p>右上のボタンから有効化できます。</p></div></div>';
 
   const roundSetChoices = [['', '-- マップ固有のroundsを使用 --'], ...(state.shared.roundSets || []).map(r => [r.roundSetId, `${r.roundSetId} (${r.rounds?.length || 0}ラウンド) [共有]`])];
@@ -1145,6 +1146,7 @@ function renderAbilityCard(ab, prefix, onDeleteAttr) {
       ${textInput(`${prefix}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: '任意のBukkit Particle名。' })}
       ${checkInput(`${prefix}.setFire`, '炎上付与', { text: '攻撃時に相手を燃やす', tip: 'アビリティ発動時にターゲットへ炎上を付与します。' })}
     </div>
+    ${renderEffectCuesEditor(prefix, ab.effectCues, '追加演出キュー')}
   </div>`;
 }
 
@@ -1209,6 +1211,7 @@ function renderMobForm(m, i) {
     ${checkInput(`${pfx}.boss`, 'ボス扱い', { text: 'ボスフラグ', tip: 'ボス専用処理・デフォルト即死無効等に連動します。' })}
     ${triBoolInput(`${pfx}.immuneToInstaKill`, 'Insta-Kill無効', { tip: 'Insta-Kill（一撃必殺）パワーアップの効果をこのモブに対して無効にするか設定します。「未指定(自動)」にすると、上の「ボス扱い」が ON のモブだけ自動で無効になります。' })}
     ${triBoolInput(`${pfx}.disableGunKnockback`, '銃ノックバック無効', { tip: '銃で撃ったときのノックバック（押し戻し）を無効にするか設定します。「未指定(自動)」にすると、上の「ボス扱い」が ON のモブだけ自動で無効になります。' })}
+    ${checkInput(`${pfx}.ignoreArmorDefense`, '防具防御力無視', { text: '防具の防御力を考慮しない', tip: 'ONにすると、見た目として装備している防具の防御力（ARMOR / ARMOR_TOUGHNESS）を0として扱い、防具によるダメージ軽減を無効化します。' })}
   </div>
   <div class="field-grid three" style="margin-top:10px">
     ${arrayInput(`${pfx}.immuneWeaponEffectsFrom`, '無効化する武器ID', { mono: true, tip: '火炎弾などの武器特殊効果を無効化する武器ID（カンマ区切り）。' })}
@@ -1228,65 +1231,88 @@ function renderMobForm(m, i) {
   ${renderMobItemEditor(`${pfx}.equipmentItems`, '手持ち装備 (右手・左手)', m.equipmentItems, ENUMS.equipSlots, '素材名のみの手軽な設定から、名前・CustomModelData・エンチャント付きまでここで一元設定できます。')}
   ${renderMobItemEditor(`${pfx}.armorItems`, '防具装備 (頭・胴・脚・足)', m.armorItems, ENUMS.armorSlots, '素材名のみの指定も、革防具カラー・エンチャント・頭テクスチャもここで一元設定できます。')}
 
-  <div class="section-title"><div><h2>高レベル特殊能力 (爆発 / ビーム / 火炎 / 死亡召喚)</h2></div></div>
-  <div class="field-grid">
-    <div class="subcard">
-      <div class="subcard-head"><strong>爆発 (explosion) ${helpTip('死亡時または一定間隔で爆発ダメージを与えます。')}</strong>
-        <button class="button small ${m.explosion ? 'danger' : 'secondary'}" data-action="toggle-mob-sub" data-mob="${i}" data-field="explosion">${m.explosion ? '無効化' : '＋ 有効化'}</button>
-      </div>
-      ${m.explosion ? `<div class="field-grid">
-        ${selectInput(`${pfx}.explosion.trigger`, 'トリガー', ['DEATH', 'TICK'], { tip: '爆発が発動するタイミングです。DEATH にするとモブが倒された瞬間に爆発し、TICK にすると生きている間クールダウンごとに繰り返し爆発します。' })}
-        ${numberInput(`${pfx}.explosion.radius`, '半径', { min: 0, step: 0.5 })}
-        ${numberInput(`${pfx}.explosion.damage`, 'ダメージ', { min: 0, step: 0.5 })}
-        ${numberInput(`${pfx}.explosion.cooldownTicks`, '間隔 (TICK)', { min: 0, hint: ticks(m.explosion.cooldownTicks) })}
-        ${textInput(`${pfx}.explosion.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds' })}
-        ${textInput(`${pfx}.explosion.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles' })}
-      </div>` : '<span class="muted-row">無効</span>'}
-    </div>
-
-    <div class="subcard">
-      <div class="subcard-head"><strong>ビーム (beam) ${helpTip('ガーディアン系などの周期ビーム攻撃。')}</strong>
-        <button class="button small ${m.beam ? 'danger' : 'secondary'}" data-action="toggle-mob-sub" data-mob="${i}" data-field="beam">${m.beam ? '無効化' : '＋ 有効化'}</button>
-      </div>
-      ${m.beam ? `<div class="field-grid">
-        ${numberInput(`${pfx}.beam.cooldownTicks`, '間隔', { min: 1, hint: ticks(m.beam.cooldownTicks) })}
-        ${numberInput(`${pfx}.beam.distance`, '射程距離', { min: 1, step: 1 })}
-        ${numberInput(`${pfx}.beam.damage`, 'ダメージ', { min: 0, step: 0.5 })}
-        ${selectInput(`${pfx}.beam.targetMode`, '対象', ['NEAREST', 'ALL'])}
-        ${checkInput(`${pfx}.beam.requireLineOfSight`, '視線判定', { text: '視線が必要' })}
-        ${textInput(`${pfx}.beam.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds' })}
-      </div>` : '<span class="muted-row">無効</span>'}
-    </div>
-
-    <div class="subcard">
-      <div class="subcard-head"><strong>火炎 (fire) ${helpTip('攻撃時の着火または足元の炎トレイル。')}</strong>
-        <button class="button small ${m.fire ? 'danger' : 'secondary'}" data-action="toggle-mob-sub" data-mob="${i}" data-field="fire">${m.fire ? '無効化' : '＋ 有効化'}</button>
-      </div>
-      ${m.fire ? `<div class="field-grid">
-        ${selectInput(`${pfx}.fire.trigger`, 'トリガー', ['ATTACK', 'TICK'])}
-        ${numberInput(`${pfx}.fire.durationTicks`, '炎上時間', { min: 0, hint: ticks(m.fire.durationTicks) })}
-        ${numberInput(`${pfx}.fire.cooldownTicks`, '間隔', { min: 0, hint: ticks(m.fire.cooldownTicks) })}
-        ${numberInput(`${pfx}.fire.damage`, 'ダメージ', { min: 0, step: 0.5 })}
-      </div>` : '<span class="muted-row">無効</span>'}
-    </div>
-
-    <div class="subcard">
-      <div class="subcard-head"><strong>死亡時召喚 (deathSummon) ${helpTip('撃破された時に子モブを召喚します（Endermite等）。')}</strong>
-        <button class="button small ${m.deathSummon ? 'danger' : 'secondary'}" data-action="toggle-mob-sub" data-mob="${i}" data-field="deathSummon">${m.deathSummon ? '無効化' : '＋ 有効化'}</button>
-      </div>
-      ${m.deathSummon ? `<div class="field-grid">
-        ${selectInput(`${pfx}.deathSummon.mobId`, '召喚モブID', mobChoices(true))}
-        ${numberInput(`${pfx}.deathSummon.count`, '召喚数', { min: 1 })}
-        ${selectInput(`${pfx}.deathSummon.locationMode`, '召喚位置', ['SELF', 'TARGET'])}
-        ${textInput(`${pfx}.deathSummon.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds' })}
-      </div>` : '<span class="muted-row">無効</span>'}
-    </div>
-  </div>
+  ${(() => {
+    const mobModuleCards = [];
+    if (m.explosion) {
+      mobModuleCards.push(`<div class="subcard">
+        <div class="subcard-head"><strong>爆発 (explosion) ${helpTip('死亡時または一定間隔で爆発ダメージを与えます。')}</strong>
+          <button class="tiny-button danger" data-action="toggle-mob-sub" data-mob="${i}" data-field="explosion">×</button>
+        </div>
+        <div class="field-grid three">
+          ${selectInput(`${pfx}.explosion.trigger`, 'トリガー', ['DEATH', 'TICK'], { tip: '爆発が発動するタイミングです。DEATH にするとモブが倒された瞬間に爆発し、TICK にすると生きている間クールダウンごとに繰り返し爆発します。' })}
+          ${numberInput(`${pfx}.explosion.radius`, '半径', { min: 0, step: 0.5 })}
+          ${numberInput(`${pfx}.explosion.damage`, 'ダメージ', { min: 0, step: 0.5 })}
+          ${numberInput(`${pfx}.explosion.cooldownTicks`, '間隔 (TICK)', { min: 0, hint: ticks(m.explosion.cooldownTicks) })}
+          ${textInput(`${pfx}.explosion.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds' })}
+          ${textInput(`${pfx}.explosion.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles' })}
+        </div>
+        ${renderEffectCuesEditor(`${pfx}.explosion`, m.explosion.effectCues, '爆発演出キュー')}
+      </div>`);
+    }
+    if (m.beam) {
+      mobModuleCards.push(`<div class="subcard">
+        <div class="subcard-head"><strong>ビーム (beam) ${helpTip('ガーディアン系などの周期ビーム攻撃。')}</strong>
+          <button class="tiny-button danger" data-action="toggle-mob-sub" data-mob="${i}" data-field="beam">×</button>
+        </div>
+        <div class="field-grid three">
+          ${numberInput(`${pfx}.beam.cooldownTicks`, '間隔', { min: 1, hint: ticks(m.beam.cooldownTicks) })}
+          ${numberInput(`${pfx}.beam.distance`, '射程距離', { min: 1, step: 1 })}
+          ${numberInput(`${pfx}.beam.damage`, 'ダメージ', { min: 0, step: 0.5 })}
+          ${selectInput(`${pfx}.beam.targetMode`, '対象', ['NEAREST', 'ALL'])}
+          ${checkInput(`${pfx}.beam.requireLineOfSight`, '視線判定', { text: '視線が必要' })}
+          ${textInput(`${pfx}.beam.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds' })}
+        </div>
+        ${renderEffectCuesEditor(`${pfx}.beam`, m.beam.effectCues, 'ビーム演出キュー')}
+      </div>`);
+    }
+    if (m.fire) {
+      mobModuleCards.push(`<div class="subcard">
+        <div class="subcard-head"><strong>火炎 (fire) ${helpTip('攻撃時の着火または足元の炎トレイル。')}</strong>
+          <button class="tiny-button danger" data-action="toggle-mob-sub" data-mob="${i}" data-field="fire">×</button>
+        </div>
+        <div class="field-grid four">
+          ${selectInput(`${pfx}.fire.trigger`, 'トリガー', ['ATTACK', 'TICK'])}
+          ${numberInput(`${pfx}.fire.durationTicks`, '炎上時間', { min: 0, hint: ticks(m.fire.durationTicks) })}
+          ${numberInput(`${pfx}.fire.cooldownTicks`, '間隔', { min: 0, hint: ticks(m.fire.cooldownTicks) })}
+          ${numberInput(`${pfx}.fire.damage`, 'ダメージ', { min: 0, step: 0.5 })}
+        </div>
+        ${renderEffectCuesEditor(`${pfx}.fire`, m.fire.effectCues, '火炎演出キュー')}
+      </div>`);
+    }
+    if (m.deathSummon) {
+      mobModuleCards.push(`<div class="subcard">
+        <div class="subcard-head"><strong>死亡時召喚 (deathSummon) ${helpTip('撃破された時に子モブを召喚します（Endermite等）。')}</strong>
+          <button class="tiny-button danger" data-action="toggle-mob-sub" data-mob="${i}" data-field="deathSummon">×</button>
+        </div>
+        <div class="field-grid four">
+          ${selectInput(`${pfx}.deathSummon.mobId`, '召喚モブID', mobChoices(true))}
+          ${numberInput(`${pfx}.deathSummon.count`, '召喚数', { min: 1 })}
+          ${selectInput(`${pfx}.deathSummon.locationMode`, '召喚位置', ['SELF', 'TARGET'])}
+          ${textInput(`${pfx}.deathSummon.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds' })}
+        </div>
+        ${renderEffectCuesEditor(`${pfx}.deathSummon`, m.deathSummon.effectCues, '召喚演出キュー')}
+      </div>`);
+    }
+    const addMobModuleButtons = [
+      ['explosion', '爆発', '死亡時または一定間隔で爆発ダメージを与えます'],
+      ['beam', 'ビーム', '周期的にビーム攻撃を行います'],
+      ['fire', '火炎', '攻撃時の着火または足元の炎トレイルを発生させます'],
+      ['deathSummon', '死亡時召喚', '撃破された時に子モブを召喚します']
+    ].filter(([k]) => !m[k])
+     .map(([k, label, tipText]) => btn('toggle-mob-sub', `＋ ${label}`, 'secondary small', `data-mob="${i}" data-field="${k}" title="${esc(tipText)}"`))
+     .join('') + btn('add-mob-ability', '＋ 詳細アビリティ', 'secondary small', `data-mob="${i}" title="汎用アビリティ（ポーション付与・テレポート・弾連射・範囲ダメージ等）を追加します"`);
+    const abilityCards = (m.abilityConfigs || []).map((ab, ai) =>
+      renderAbilityCard(ab, `${pfx}.abilityConfigs.${ai}`, `data-action="del-mob-ability" data-mob="${i}" data-ab="${ai}"`)
+    );
+    const allCards = [...mobModuleCards, ...abilityCards];
+    return `
+      <div class="section-title"><div><h2>能力モジュール</h2><p>必要な能力だけ追加して組み込めます</p></div></div>
+      ${allCards.length ? allCards.join('') : '<div class="muted-row">能力モジュールはありません（下のボタンから追加できます）。</div>'}
+      <div class="header-actions" style="margin-top:8px">${addMobModuleButtons}</div>
+    `;
+  })()}
 
   ${legacyWarnHtml}
-
-  <div class="section-title"><div><h2>詳細アビリティ配列 (${(m.abilityConfigs || []).length})</h2></div>${btn('add-mob-ability', '＋ アビリティ追加', 'secondary small', `data-mob="${i}"`)}</div>
-  ${(m.abilityConfigs || []).map((ab, ai) => renderAbilityCard(ab, `${pfx}.abilityConfigs.${ai}`, `data-action="del-mob-ability" data-mob="${i}" data-ab="${ai}"`)).join('') || '<div class="muted-row">詳細アビリティなし。</div>'}
 
   <div class="section-title"><div><h2>ラウンド・ウェーブ補正 (${(m.roundModifiers || []).length})</h2></div>${btn('add-mob-modifier', '＋ ラウンド補正追加', 'secondary small', `data-mob="${i}"`)}</div>
   ${modRows || '<div class="muted-row">ラウンド補正なし。</div>'}
@@ -1380,6 +1406,39 @@ function renderWeaponHeldPotionEffects(pfx, effects, prevInfo = null) {
   }).join('');
   return `<div class="section-title"><div><h2>所持時ポーション効果 (${list.length})</h2><p>この武器を手に持っている間だけプレイヤーに付与される効果</p></div><div class="inline-actions">${nestedArrayRestoreBtn(`${pfx}.heldPotionEffects`, list, prevInfo)}${btn('add-nested-arr', '＋ 所持効果追加', 'secondary small', `data-path="${pfx}.heldPotionEffects" data-kind="heldPotion"`)}</div></div>
   ${rows || '<div class="muted-row">所持時ポーション効果はありません。</div>'}`;
+}
+
+function renderEffectCuesEditor(pfx, cues, title = '追加演出キュー（複数同時・継続/ランダム）', prevInfo = null) {
+  const list = cues || [];
+  const prevList = prevInfo?.list || [];
+  const rows = list.map((c, ci) => {
+    const prevItem = prevList[ci] || null;
+    const f = k => nestedPrevFieldOpts(prevItem, c, k, prevInfo?.label);
+    const labelParts = [c.particle, c.sound].filter(Boolean).join(' + ') || '未設定';
+    return `<div class="subcard">
+      <div class="subcard-head"><strong>演出 #${ci + 1}: ${esc(labelParts)}</strong><div class="inline-actions">${nestedItemRestoreBtn(`${pfx}.effectCues.${ci}`, c, prevItem, prevInfo?.label)}<button class="tiny-button danger" data-action="del-nested-arr" data-path="${pfx}.effectCues" data-index="${ci}">×</button></div></div>
+      <div class="field-grid four">
+        ${numberInput(`${pfx}.effectCues.${ci}.delayTicks`, '開始遅延 (経過時間)', { min: 0, hint: ticks(c.delayTicks), tip: '発動から鳴り始める（発生し始める）までの待機tick（20tick=1秒）。', ...f('delayTicks') })}
+        ${numberInput(`${pfx}.effectCues.${ci}.durationTicks`, '継続時間 (0=1回)', { min: 0, hint: ticks(c.durationTicks), tip: '0で1回のみ発生。1以上にするとこのtick数の間、設定間隔で繰り返し発生します。', ...f('durationTicks') })}
+        ${numberInput(`${pfx}.effectCues.${ci}.intervalTicks`, '発生間隔', { min: 1, hint: ticks(c.intervalTicks), tip: '継続時間中に何tickごとに発生させるか。', ...f('intervalTicks') })}
+        ${numberInput(`${pfx}.effectCues.${ci}.intervalRandomTicks`, '間隔ランダム (±tick)', { min: 0, tip: '毎回の発生間隔に ±指定tick のランダムなゆらぎを加えます。', ...f('intervalRandomTicks') })}
+        ${numberInput(`${pfx}.effectCues.${ci}.chance`, '発生確率 (0.0-1.0)', { min: 0, max: 1, step: 0.05, tip: '各タイミングで実際に発生する確率（1.0=毎回、0.5=50%）。', ...f('chance') })}
+        ${textInput(`${pfx}.effectCues.${ci}.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds', tip: '再生する Bukkit Sound 名（空欄で音なし）。', ...f('sound') })}
+        ${numberInput(`${pfx}.effectCues.${ci}.soundVolume`, '音量', { min: 0, step: 0.05, ...f('soundVolume') })}
+        ${numberInput(`${pfx}.effectCues.${ci}.soundVolumeRandom`, '音量ランダム (±)', { min: 0, step: 0.05, tip: '音量に ± のランダム幅を加えます。', ...f('soundVolumeRandom') })}
+        ${numberInput(`${pfx}.effectCues.${ci}.soundPitch`, 'ピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05, ...f('soundPitch') })}
+        ${numberInput(`${pfx}.effectCues.${ci}.soundPitchRandom`, 'ピッチランダム (±)', { min: 0, step: 0.05, tip: '音程に ± のランダム幅を加えます。', ...f('soundPitchRandom') })}
+        ${textInput(`${pfx}.effectCues.${ci}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: '発生させる Bukkit Particle 名（空欄でパーティクルなし）。', ...f('particle') })}
+        ${numberInput(`${pfx}.effectCues.${ci}.particleCount`, '粒子数', { min: 1, ...f('particleCount') })}
+        ${numberInput(`${pfx}.effectCues.${ci}.particleOffsetX`, '拡散 X', { min: 0, step: 0.1, ...f('particleOffsetX') })}
+        ${numberInput(`${pfx}.effectCues.${ci}.particleOffsetY`, '拡散 Y', { min: 0, step: 0.1, ...f('particleOffsetY') })}
+        ${numberInput(`${pfx}.effectCues.${ci}.particleOffsetZ`, '拡散 Z', { min: 0, step: 0.1, ...f('particleOffsetZ') })}
+        ${numberInput(`${pfx}.effectCues.${ci}.particleSpeed`, '粒子速度', { min: 0, step: 0.02, ...f('particleSpeed') })}
+      </div>
+    </div>`;
+  }).join('');
+  return `<div class="section-title"><div><h2>${esc(title)} (${list.length})</h2><p>複数の音・パーティクルを同時に、開始遅延・継続時間・間隔・ランダムさ付きで再生できます</p></div><div class="inline-actions">${nestedArrayRestoreBtn(`${pfx}.effectCues`, list, prevInfo)}${btn('add-nested-arr', '＋ 演出追加', 'secondary small', `data-path="${pfx}.effectCues" data-kind="effectCue"`)}</div></div>
+  ${rows || '<div class="muted-row">追加演出キューはありません。</div>'}`;
 }
 
 function renderWeaponPotionEffects(pfx, effects, emptyMessage = '命中時ポーション効果はありません。', prevInfo = null) {
@@ -1629,7 +1688,8 @@ function renderWeaponForm(w, i) {
     ${textInput(`${pfx}.emptySound`, '空撃ちサウンド', { mono: true, datalist: 'dl-sounds' })}
     ${numberInput(`${pfx}.emptySoundVolume`, '空撃ち音量', { min: 0, step: 0.05 })}
     ${numberInput(`${pfx}.emptySoundPitch`, '空撃ちピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05 })}
-  </div>`;
+  </div>
+  ${renderEffectCuesEditor(pfx, w.effectCues, '追加演出キュー（射撃時）')}`;
 }
 
 function resolveUltimateStats(baseWeapon, u) {
@@ -2190,7 +2250,8 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
     ${textInput(`${pfx}.sound`, '射撃サウンド', { mono: true, datalist: 'dl-sounds', tip: '射撃時に再生する Bukkit Sound 名。', ...fOpts('sound') })}
     ${numberInput(`${pfx}.soundVolume`, '射撃音量 (-1で継承)', { min: -1, step: 0.05, tip: '射撃サウンドの音量（-1で元武器から継承）。', ...fOpts('soundVolume') })}
     ${numberInput(`${pfx}.soundPitch`, '射撃ピッチ (-1で継承)', { min: -1, max: 2, step: 0.05, tip: '射撃サウンドの音程 0.5〜2.0（-1で元武器から継承）。', ...fOpts('soundPitch') })}
-  </div>`;
+  </div>
+  ${renderEffectCuesEditor(pfx, u.effectCues, '追加演出キュー（射撃時・空で元武器継承）', prevArrInfo('effectCues'))}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -2334,6 +2395,7 @@ function renderTeamMachineForm(tm, i) {
     </div>
     ${textareaLinesInput(`${pfx}.options.${oi}.lore`, '説明文 (1行ずつ)', { rows: 2 })}
     ${renderSkillEffectList(`${pfx}.options.${oi}.effects`, o.effects, 'powerUpEffect')}
+    ${renderEffectCuesEditor(`${pfx}.options.${oi}`, o.effectCues, '追加演出キュー')}
   </div>`).join('');
 
   return `<div class="field-grid three">
@@ -2573,7 +2635,8 @@ function renderProgressionView() {
           ${checkInput(`${pfx}.enabled`, '有効', { text: '有効化' })}
           ${checkInput(`${pfx}.requiresPower`, '電源条件', { text: '電源ONが必要' })}
         </div>
-        ${renderSkillEffectList(`${pfx}.effects`, sk.effects, 'skillEffect')}`;
+        ${renderSkillEffectList(`${pfx}.effects`, sk.effects, 'skillEffect')}
+        ${renderEffectCuesEditor(pfx, sk.effectCues, '追加演出キュー')}`;
       }
     });
   }
@@ -2646,6 +2709,7 @@ function renderProgressionView() {
       ${textInput(`content.powerUps.${i}.activationMessage`, '発動チャット通知')}
       ${textInput(`content.powerUps.${i}.expirationMessage`, '終了チャット通知')}
     </div>
+    ${renderEffectCuesEditor(`content.powerUps.${i}`, pu.effectCues, '追加演出キュー')}
     ${renderSkillEffectList(`content.powerUps.${i}.effects`, pu.effects, 'powerUpEffect')}`
   });
 }
@@ -3218,7 +3282,7 @@ function makeDefaultObject(kind) {
     alwaysActivePotionEffects: () => ({ type: 'SPEED', amplifier: 0 }),
     mobs: () => defaultMob(nextId('mob', contentArr('mobs').map(x => x.mobId))),
     weapons: () => defaultWeapon(nextId('weapon', contentArr('weapons').map(x => x.weaponId))),
-    ultimates: () => ({ weaponId: weapon0, level: 1, displayName: 'Ultimate Weapon', lore: [], fireMode: '', deliveryMode: '', magazineSize: 15, reserveAmmo: 120, infiniteAmmo: null, damage: 10, fireCooldownTicks: 8, reloadTicks: 25, range: 50, pierceCount: -2, knockback: -1, goldPerHit: 10, headshotGold: -2, headshotDamageMultiplier: -1, headshotKnockbackMultiplier: -1, autoReloadOnEmpty: null, headshotArmorPierce: null, particle: 'CRIT', sound: 'ENTITY_FIREWORK_ROCKET_BLAST', soundVolume: -1, soundPitch: -1, pelletCount: -1, spreadDegrees: -1, centerYawSpread: -1, centerPitchSpread: -1, sneakSpreadMultiplier: -1, burstCount: -1, burstIntervalTicks: -1, chainTargets: -1, chainRadius: -1, chainDamageMultiplier: -1, chainDamage: -2, chainKnockback: -2, chainGold: null, fireTicks: -1, targetMobIds: [], targetMultiplier: -1, explosionRadius: -1, explosionDamage: -1, specialRadius: -1, specialMaxTargets: -1, specialCooldownTicks: -1, specialKnockback: -1, recoilYaw: null, recoilPitch: null, recoilYawSpread: -1, recoilPitchSpread: -1, recoilPushForward: null, recoilPushRight: null, recoilPushUp: null, projectileVisualMaterial: '', projectileSpeed: -1, onHitPotionEffects: [], itemAttributes: [], heldPotionEffects: [] }),
+    ultimates: () => ({ weaponId: weapon0, level: 1, displayName: 'Ultimate Weapon', lore: [], fireMode: '', deliveryMode: '', magazineSize: 15, reserveAmmo: 120, infiniteAmmo: null, damage: 10, fireCooldownTicks: 8, reloadTicks: 25, range: 50, pierceCount: -2, knockback: -1, goldPerHit: 10, headshotGold: -2, headshotDamageMultiplier: -1, headshotKnockbackMultiplier: -1, autoReloadOnEmpty: null, headshotArmorPierce: null, particle: 'CRIT', sound: 'ENTITY_FIREWORK_ROCKET_BLAST', soundVolume: -1, soundPitch: -1, pelletCount: -1, spreadDegrees: -1, centerYawSpread: -1, centerPitchSpread: -1, sneakSpreadMultiplier: -1, burstCount: -1, burstIntervalTicks: -1, chainTargets: -1, chainRadius: -1, chainDamageMultiplier: -1, chainDamage: -2, chainKnockback: -2, chainGold: null, fireTicks: -1, targetMobIds: [], targetMultiplier: -1, explosionRadius: -1, explosionDamage: -1, specialRadius: -1, specialMaxTargets: -1, specialCooldownTicks: -1, specialKnockback: -1, recoilYaw: null, recoilPitch: null, recoilYawSpread: -1, recoilPitchSpread: -1, recoilPushForward: null, recoilPushRight: null, recoilPushUp: null, projectileVisualMaterial: '', projectileSpeed: -1, onHitPotionEffects: [], itemAttributes: [], heldPotionEffects: [], effectCues: [] }),
     armorTiers: () => ({ tier: (contentArr('armorTiers').reduce((m, t) => Math.max(m, t.tier || 0), 0) + 1), price: 1000, armorPieces: { helmet: 'IRON_HELMET', chestplate: 'IRON_CHESTPLATE', leggings: 'IRON_LEGGINGS', boots: 'IRON_BOOTS' } }),
     perks: () => ({ perkId: nextId('perk', contentArr('perks').map(x => x.perkId)), displayName: '新しいパーク', icon: 'NETHER_STAR', effects: [], presetIds: [], price: 1000, enabled: true, requiresPower: false, maxLevel: 1, maxUses: 0, consumeOnTrigger: false }),
     skills: () => ({ skillId: nextId('skill', contentArr('skills').map(x => x.skillId)), displayName: '新しいスキル', icon: 'BLAZE_POWDER', type: 'HEAL', price: 1000, cooldownTicks: 400, range: 5, healAmount: 16, allyHealAmount: 8, damage: 0, enabled: true, requiresPower: false, effects: [], presetIds: [], maxUses: 0, consumeOnUse: false, sound: '', soundVolume: 1, soundPitch: 1 }),
@@ -3238,6 +3302,7 @@ function makeDefaultObject(kind) {
     leaderboardHolograms: () => ({ hologramId: nextId('lb', spatialArr('leaderboardHolograms').map(x => x.hologramId)), location: defaultLocation(world), metric: 'wins', difficultyId: '', period: 'lifetime', clickAction: 'period', enabled: true, hologram: defaultHologram(3.25) }),
     scriptedInteractions: () => ({ interactionId: nextId('script', spatialArr('scriptedInteractions').map(x => x.interactionId)), areaId: area0, location: defaultLocation(world), interactionRange: 2.0, enabled: true, oneTimeScope: 'ARENA', randomGroup: '', actions: [], wrongActions: [] }),
     weaponPotion: () => ({ type: 'SLOWNESS', durationTicks: 100, amplifier: 0, criticalOnly: false }),
+    effectCue: () => ({ particle: 'CRIT', particleCount: 5, particleOffsetX: 0.2, particleOffsetY: 0.2, particleOffsetZ: 0.2, particleSpeed: 0.02, sound: '', soundVolume: 1.0, soundPitch: 1.0, soundVolumeRandom: 0.0, soundPitchRandom: 0.0, delayTicks: 0, durationTicks: 0, intervalTicks: 2, intervalRandomTicks: 0, chance: 1.0 }),
     itemAttribute: () => ({ attribute: 'MOVEMENT_SPEED', amount: 0.0, operation: 'ADD_NUMBER', slot: 'MAINHAND' }),
     heldPotion: () => ({ type: 'SPEED', amplifier: 0, ambient: true, particles: false, icon: true }),
     skillEffect: () => ({ type: 'POTION_EFFECT', target: 'SELF', range: -1, amount: 1.0, allyAmount: -1, durationTicks: 100, amplifier: 0, potionType: 'SPEED', knockback: 0, fireTicks: 0, targetWeaponIds: [], targetFireModes: [], targetMobIds: [] }),
@@ -3645,6 +3710,7 @@ document.addEventListener('click', e => {
           obj.onHitPotionEffects = clone(baseWeapon.onHitPotionEffects || []);
           obj.itemAttributes = clone(baseWeapon.itemAttributes || []);
           obj.heldPotionEffects = clone(baseWeapon.heldPotionEffects || []);
+          obj.effectCues = clone(baseWeapon.effectCues || []);
           obj.displayName = `&6Ultimate ${(baseWeapon.displayName || weaponId).replace(/^(&[0-9a-fk-or])+/i, '')}`;
         }
       }
