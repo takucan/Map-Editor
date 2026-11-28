@@ -15,7 +15,8 @@ const state = {
   filename: '',
   shared: {
     weapons: [], ultimates: [], perks: [], skills: [], armorTiers: [],
-    luckyChests: [], powerUps: [], powerUpRoundPatternDefinitions: [], mobs: [], roundSets: []
+    luckyChests: [], powerUps: [], powerUpRoundPatternDefinitions: [], mobs: [], roundSets: [],
+    effectPresets: []
   },
   view: 'overview',
   subtabs: {
@@ -38,11 +39,18 @@ const state = {
 // Catalogs & Constants (aligned with ConfigModels.kt & ConfigValidator.kt)
 // ---------------------------------------------------------------------------
 const ENUMS = {
-  fireMode: [
-    ['SINGLE', 'ヒットスキャン（即時命中）'],
-    ['PROJECTILE_EFFECT', '飛翔体（雪玉など）'],
-    ['SPECIAL', '周囲攻撃のみ（弾なし）']
+  deliveryMode: [
+    ['', '自動 (fireModeから推論)'],
+    ['HITSCAN', 'HITSCAN (即時命中)'],
+    ['PROJECTILE', 'PROJECTILE (飛翔体)'],
+    ['SPECIAL', 'SPECIAL (周囲攻撃のみ)']
   ],
+  attributeOperation: [
+    ['ADD_NUMBER', 'ADD_NUMBER (固定値加算)'],
+    ['ADD_SCALAR', 'ADD_SCALAR (基礎値倍率加算)'],
+    ['MULTIPLY_SCALAR_1', 'MULTIPLY_SCALAR_1 (乗算)']
+  ],
+  attributeSlot: ['MAINHAND', 'OFFHAND', 'HAND', 'ANY', 'HEAD', 'CHEST', 'LEGS', 'FEET', 'ARMOR'],
   projectileType: ['DEFAULT', 'NONE', 'SHOTGUN_SMOKE', 'DOUBLE_BARREL_LAVA', 'RAINBOW_DUST', 'ZAPPER_MAGIC'],
   mobTargetRule: ['NEAREST_ALIVE', 'RANDOM_ALIVE', 'LOWEST_HEALTH', 'NONE'],
   mobAiType: ['VANILLA', 'NO_AI', 'CUSTOM_CHASE', 'BOSS'],
@@ -55,14 +63,46 @@ const ENUMS = {
   abilityType: ['EXPLOSION', 'DAMAGE_AREA', 'SPAWN_MOBS', 'SPAWN_AT_TARGET', 'IGNITE_TARGET', 'POTION_EFFECT', 'BEAM', 'PROJECTILE_BURST', 'TELEPORT_TO_TARGET', 'FIRE_TRAIL', 'ACCELERATE'],
   abilityTrigger: ['DEATH', 'TICK', 'ATTACK', 'DAMAGE', 'PROJECTILE_HIT'],
   legacyMobHooks: ['FIRE_IMMUNE', 'EXPLODE_ON_DEATH', 'IGNITE_TARGET'],
-  shopType: ['WEAPON', 'AMMO', 'ARMOR', 'PERK', 'SKILL'],
+  shopType: ['WEAPON', 'AMMO', 'ARMOR', 'PERK', 'SKILL', 'REPAIR'],
+  repairTarget: [['HELD_ITEM', 'HELD_ITEM (手に持っているアイテム)'], ['ALL_ITEMS', 'ALL_ITEMS (所持中の修理可能な全アイテム)']],
   purchaseMode: [['AUTO', 'AUTO (自動判定)'], ['SINGLE', 'SINGLE (1回購入)'], ['UPGRADE', 'UPGRADE (段階強化)']],
   ammoTarget: ['HELD_WEAPON', 'ALL_WEAPONS'],
-  perkEffectType: ['MAX_HEALTH', 'SPEED', 'FIRE_BULLETS', 'FROZEN_BULLETS', 'QUICK_FIRE', 'FAST_REVIVE', 'EXTRA_WEAPON', 'ACCURACY'],
-  skillType: ['HEAL', 'LIGHTNING'],
-  teamOptionType: ['AMMO_SUPPLY', 'FULL_REVIVE', 'DRAGON_WRATH'],
+  perkEffectType: [
+    'MAX_HEALTH', 'SPEED', 'POTION_EFFECT', 'FIRE_BULLETS', 'FROZEN_BULLETS', 'QUICK_FIRE', 'FAST_REVIVE',
+    'EXTRA_WEAPON', 'ACCURACY', 'DAMAGE_MULTIPLIER', 'DAMAGE_BONUS', 'RELOAD_SPEED', 'BURST_COUNT',
+    'BURST_INTERVAL', 'PELLET_COUNT', 'PIERCE_COUNT', 'RANGE_MULTIPLIER', 'KNOCKBACK_MULTIPLIER',
+    'HEADSHOT_DAMAGE_MULTIPLIER', 'GOLD_MULTIPLIER', 'NO_AMMO_CONSUME', 'SELF_REVIVE'
+  ],
+  skillType: ['HEAL', 'LIGHTNING', 'CUSTOM'],
+  skillEffectType: [
+    'HEAL', 'LIGHTNING', 'AOE_DAMAGE', 'EXPLOSION', 'POTION_EFFECT', 'DASH', 'REFILL_AMMO', 'REVIVE_NEARBY',
+    'DAMAGE_MULTIPLIER', 'DAMAGE_BONUS', 'QUICK_FIRE', 'RELOAD_SPEED', 'ACCURACY', 'BURST_COUNT',
+    'BURST_INTERVAL', 'PELLET_COUNT', 'PIERCE_COUNT', 'RANGE_MULTIPLIER', 'KNOCKBACK_MULTIPLIER',
+    'HEADSHOT_DAMAGE_MULTIPLIER', 'GOLD_MULTIPLIER', 'FIRE_BULLETS', 'FROZEN_BULLETS', 'NO_AMMO_CONSUME', 'SELF_REVIVE'
+  ],
+  skillEffectTarget: [
+    ['SELF', 'SELF (自分のみ)'],
+    ['ALLIES', 'ALLIES (味方のみ)'],
+    ['PLAYERS', 'PLAYERS (自分＋味方)'],
+    ['MOBS', 'MOBS (敵モブ)'],
+    ['ALL', 'ALL (全体)']
+  ],
+  teamOptionType: ['AMMO_SUPPLY', 'FULL_REVIVE', 'DRAGON_WRATH', 'CUSTOM'],
   slotFullPolicy: ['REPLACE_HELD', 'REPLACE_FIRST', 'REJECT'],
-  powerUpType: ['MAX_AMMO', 'INSTA_KILL', 'DOUBLE_GOLD', 'CARPENTER', 'BONUS_GOLD'],
+  powerUpType: ['MAX_AMMO', 'INSTA_KILL', 'DOUBLE_GOLD', 'CARPENTER', 'BONUS_GOLD', 'CUSTOM'],
+  powerUpEffectType: [
+    'MAX_AMMO', 'INSTA_KILL', 'DOUBLE_GOLD', 'CARPENTER', 'BONUS_GOLD', 'HEAL', 'AOE_DAMAGE', 'NUKE',
+    'REVIVE_ALL', 'POTION_EFFECT', 'DAMAGE_MULTIPLIER', 'DAMAGE_BONUS', 'QUICK_FIRE', 'RELOAD_SPEED',
+    'ACCURACY', 'BURST_COUNT', 'BURST_INTERVAL', 'PELLET_COUNT', 'PIERCE_COUNT', 'RANGE_MULTIPLIER',
+    'KNOCKBACK_MULTIPLIER', 'HEADSHOT_DAMAGE_MULTIPLIER', 'GOLD_MULTIPLIER', 'FIRE_BULLETS',
+    'FROZEN_BULLETS', 'NO_AMMO_CONSUME', 'SELF_REVIVE'
+  ],
+  powerUpEffectTarget: [
+    ['TEAM', 'TEAM (チーム全体)'],
+    ['COLLECTOR', 'COLLECTOR (取得/発動者のみ)'],
+    ['MOBS', 'MOBS (敵モブ)'],
+    ['ALL', 'ALL (全体)']
+  ],
   oneTimeScope: ['NONE', 'ARENA', 'PLAYER'],
   scriptedActionType: ['MESSAGE', 'GOLD', 'RANDOM_GOLD', 'POTION', 'TELEPORT', 'SOUND', 'TITLE'],
   boundaryBehavior: ['CANCEL', 'TELEPORT_TO_SPAWN', 'ELIMINATE'],
@@ -78,10 +118,12 @@ const ENUMS = {
 };
 
 const SUGGESTIONS = {
-  materials: ['WOODEN_HOE', 'STONE_HOE', 'IRON_HOE', 'GOLDEN_HOE', 'DIAMOND_HOE', 'NETHERITE_HOE', 'IRON_SWORD', 'DIAMOND_SWORD', 'WOODEN_AXE', 'STONE_AXE', 'IRON_AXE', 'FLINT_AND_STEEL', 'BLAZE_ROD', 'STICK', 'BONE', 'SUGAR', 'REDSTONE', 'GOLDEN_APPLE', 'BLAZE_POWDER', 'SNOWBALL', 'CLOCK', 'CHEST', 'NETHER_STAR', 'GOLD_INGOT', 'GOLD_BLOCK', 'ARROW', 'OAK_SLAB', 'OAK_PLANKS', 'TNT', 'LEATHER_HELMET', 'LEATHER_CHESTPLATE', 'LEATHER_LEGGINGS', 'LEATHER_BOOTS', 'GOLDEN_HELMET', 'GOLDEN_CHESTPLATE', 'GOLDEN_LEGGINGS', 'GOLDEN_BOOTS', 'IRON_HELMET', 'IRON_CHESTPLATE', 'IRON_LEGGINGS', 'IRON_BOOTS', 'DIAMOND_HELMET', 'DIAMOND_CHESTPLATE', 'DIAMOND_LEGGINGS', 'DIAMOND_BOOTS'],
-  sounds: ['ENTITY_FIREWORK_ROCKET_BLAST', 'ENTITY_FIREWORK_ROCKET_LARGE_BLAST', 'ENTITY_IRON_GOLEM_HURT', 'ENTITY_GENERIC_EXPLODE', 'ENTITY_WITHER_SPAWN', 'ENTITY_ENDER_DRAGON_DEATH', 'ENTITY_LIGHTNING_BOLT_THUNDER', 'BLOCK_NOTE_BLOCK_HAT', 'ENTITY_EXPERIENCE_ORB_PICKUP', 'UI_TOAST_CHALLENGE_COMPLETE'],
+  materials: ['WOODEN_HOE', 'STONE_HOE', 'IRON_HOE', 'GOLDEN_HOE', 'DIAMOND_HOE', 'NETHERITE_HOE', 'IRON_SWORD', 'DIAMOND_SWORD', 'WOODEN_AXE', 'STONE_AXE', 'IRON_AXE', 'FLINT_AND_STEEL', 'BLAZE_ROD', 'STICK', 'BONE', 'SUGAR', 'REDSTONE', 'GOLDEN_APPLE', 'BLAZE_POWDER', 'SNOWBALL', 'CLOCK', 'CHEST', 'NETHER_STAR', 'GOLD_INGOT', 'GOLD_BLOCK', 'ARROW', 'OAK_SLAB', 'OAK_PLANKS', 'TNT', 'TOTEM_OF_UNDYING', 'AMETHYST_SHARD', 'LEATHER_HELMET', 'LEATHER_CHESTPLATE', 'LEATHER_LEGGINGS', 'LEATHER_BOOTS', 'COPPER_HELMET', 'COPPER_CHESTPLATE', 'COPPER_LEGGINGS', 'COPPER_BOOTS', 'GOLDEN_HELMET', 'GOLDEN_CHESTPLATE', 'GOLDEN_LEGGINGS', 'GOLDEN_BOOTS', 'CHAINMAIL_HELMET', 'CHAINMAIL_CHESTPLATE', 'CHAINMAIL_LEGGINGS', 'CHAINMAIL_BOOTS', 'IRON_HELMET', 'IRON_CHESTPLATE', 'IRON_LEGGINGS', 'IRON_BOOTS', 'DIAMOND_HELMET', 'DIAMOND_CHESTPLATE', 'DIAMOND_LEGGINGS', 'DIAMOND_BOOTS', 'NETHERITE_HELMET', 'NETHERITE_CHESTPLATE', 'NETHERITE_LEGGINGS', 'NETHERITE_BOOTS'],
+  sounds: ['ENTITY_FIREWORK_ROCKET_BLAST', 'ENTITY_FIREWORK_ROCKET_LARGE_BLAST', 'ENTITY_IRON_GOLEM_HURT', 'ENTITY_GENERIC_EXPLODE', 'ENTITY_WITHER_SPAWN', 'ENTITY_ENDER_DRAGON_DEATH', 'ENTITY_LIGHTNING_BOLT_THUNDER', 'BLOCK_NOTE_BLOCK_HAT', 'ENTITY_EXPERIENCE_ORB_PICKUP', 'UI_TOAST_CHALLENGE_COMPLETE', 'ITEM_TOTEM_USE', 'ENTITY_PLAYER_LEVELUP'],
   particles: ['CRIT', 'ELECTRIC_SPARK', 'FLAME', 'SMOKE', 'LARGE_SMOKE', 'EXPLOSION', 'EXPLOSION_EMITTER', 'ENCHANT', 'DUST', 'HEART', 'SOUL_FIRE_FLAME', 'WITCH'],
-  potions: ['SPEED', 'SLOWNESS', 'HASTE', 'MINING_FATIGUE', 'STRENGTH', 'INSTANT_HEALTH', 'INSTANT_DAMAGE', 'JUMP_BOOST', 'NAUSEA', 'REGENERATION', 'RESISTANCE', 'FIRE_RESISTANCE', 'WATER_BREATHING', 'INVISIBILITY', 'BLINDNESS', 'NIGHT_VISION', 'HUNGER', 'WEAKNESS', 'POISON', 'WITHER', 'HEALTH_BOOST', 'ABSORPTION', 'SATURATION', 'GLOWING', 'LEVITATION', 'SLOW_FALLING']
+  potions: ['SPEED', 'SLOWNESS', 'HASTE', 'MINING_FATIGUE', 'STRENGTH', 'INSTANT_HEALTH', 'INSTANT_DAMAGE', 'JUMP_BOOST', 'NAUSEA', 'REGENERATION', 'RESISTANCE', 'FIRE_RESISTANCE', 'WATER_BREATHING', 'INVISIBILITY', 'BLINDNESS', 'NIGHT_VISION', 'HUNGER', 'WEAKNESS', 'POISON', 'WITHER', 'HEALTH_BOOST', 'ABSORPTION', 'SATURATION', 'GLOWING', 'LEVITATION', 'SLOW_FALLING'],
+  attributes: ['MOVEMENT_SPEED', 'ATTACK_SPEED', 'ATTACK_DAMAGE', 'MAX_HEALTH', 'ARMOR', 'ARMOR_TOUGHNESS', 'KNOCKBACK_RESISTANCE', 'SCALE', 'GRAVITY', 'JUMP_STRENGTH', 'STEP_HEIGHT'],
+  fireModes: ['SINGLE', 'PIERCING_SINGLE', 'SHOTGUN', 'BURST', 'CHAIN', 'FIRE', 'TYPE_EFFECTIVE', 'PROJECTILE_EXPLOSIVE', 'PROJECTILE_EFFECT', 'SPECIAL']
 };
 
 function populateDatalists() {
@@ -90,7 +132,9 @@ function populateDatalists() {
     'dl-entities': ENUMS.entityTypes,
     'dl-sounds': SUGGESTIONS.sounds,
     'dl-particles': SUGGESTIONS.particles,
-    'dl-potions': SUGGESTIONS.potions
+    'dl-potions': SUGGESTIONS.potions,
+    'dl-attributes': SUGGESTIONS.attributes,
+    'dl-firemodes': SUGGESTIONS.fireModes
   };
   Object.entries(map).forEach(([id, items]) => {
     const el = document.getElementById(id);
@@ -140,7 +184,7 @@ function defaultHologram(yOffset = 1.25) {
 function defaultWeapon(weaponId = 'pistol') {
   return {
     weaponId, displayName: weaponId === 'pistol' ? 'Pistol' : '新しい武器', material: 'WOODEN_HOE',
-    fireMode: 'SINGLE', magazineSize: 10, reserveAmmo: 70, infiniteAmmo: false, damage: 6,
+    fireMode: 'SINGLE', deliveryMode: '', magazineSize: 10, reserveAmmo: 70, infiniteAmmo: false, damage: 6,
     fireCooldownTicks: 10, reloadTicks: 30, range: 50, pierceCount: 0, knockback: 0.5,
     goldPerHit: 10, headshotGold: -1, headshotDamageMultiplier: 1, headshotKnockbackMultiplier: 1,
     particle: 'CRIT', sound: 'ENTITY_FIREWORK_ROCKET_BLAST', soundVolume: 0.5, soundPitch: 1.4,
@@ -150,7 +194,7 @@ function defaultWeapon(weaponId = 'pistol') {
     fireTicks: 0, targetMobIds: [], targetMultiplier: 1, explosionRadius: 0, explosionDamage: 0,
     specialRadius: 0, specialMaxTargets: 0, specialCooldownTicks: 100, specialKnockback: 2,
     recoilYaw: 0, recoilPitch: 0, recoilYawSpread: 0, recoilPitchSpread: 0, recoilPushForward: 0, recoilPushRight: 0, recoilPushUp: 0,
-    projectileVisualMaterial: '', projectileSpeed: 1.5, onHitPotionEffects: [], projectile: { type: 'DEFAULT' }
+    projectileVisualMaterial: '', projectileSpeed: 1.5, onHitPotionEffects: [], itemAttributes: [], heldPotionEffects: [], projectile: { type: 'DEFAULT' }
   };
 }
 
@@ -182,8 +226,10 @@ function createEmptyProject(mapId = 'new_map', displayName = '新しいマップ
       repairGold: 10, barricadeMaterial: 'OAK_SLAB', mobSpawnRange: 50, requiredPlayers: 1, maxPlayers: 4, lobbyCountdownSeconds: 90,
       defaultDifficulty: 'normal', difficultyProfiles: [], mobAttackDamageMode: 'CONFIGURED_ONLY',
       initialAreas: ['spawn'], initialGunSlots: [2, 3], initialWeaponId: 'pistol',
-      initialWeaponIds: [], initialArmorTier: 0, initialArmorPieces: null, initialPerkIds: [], initialSkillId: '',
-      resetInventory: true, trackStats: false, roundSetId: '', alwaysActivePotionEffects: [],
+      initialWeaponIds: [], initialArmorTier: 0, initialArmorPieces: null,
+      armorMaterialPriority: ['LEATHER', 'COPPER', 'GOLDEN', 'CHAINMAIL', 'IRON', 'DIAMOND', 'NETHERITE'],
+      initialPerkIds: [], initialSkillId: '',
+      resetInventory: true, trackStats: false, roundSetId: '', alwaysActivePotionEffects: [], effectPresets: [],
       meleeWeapon: { meleeId: 'knife', displayName: '&fKnife', material: 'IRON_SWORD', slot: 0, damage: 6, cooldownTicks: 10, goldPerHit: 10, knockback: 0.4 },
       rounds: [{ roundNumber: 1, waves: [{ spawnAtTick: 40, entries: [{ mobId: 'normal_zombie', count: 5, fixedSpawn: null }] }] }],
       weapons: [defaultWeapon('pistol')],
@@ -239,9 +285,12 @@ function normalizeProjectInput(raw) {
   base.content.victoryCondition = { type: 'final_round', ...(base.content.victoryCondition || {}) };
   base.content.defeatCondition = { type: 'all_players_down_or_dead', ...(base.content.defeatCondition || {}) };
   base.content.mapRules = base.content.mapRules || {};
-  ['rounds', 'weapons', 'mobs', 'difficultyProfiles', 'initialAreas', 'initialGunSlots', 'initialWeaponIds', 'initialPerkIds', 'alwaysActivePotionEffects', 'armorTiers', 'perks', 'skills', 'ultimates', 'powerUps', 'powerUpRoundPatterns'].forEach(k => {
+  ['rounds', 'weapons', 'mobs', 'difficultyProfiles', 'initialAreas', 'initialGunSlots', 'initialWeaponIds', 'initialPerkIds', 'alwaysActivePotionEffects', 'armorTiers', 'perks', 'skills', 'ultimates', 'powerUps', 'powerUpRoundPatterns', 'effectPresets'].forEach(k => {
     base.content[k] ??= [];
   });
+  if (!Array.isArray(base.content.armorMaterialPriority) || base.content.armorMaterialPriority.length === 0) {
+    base.content.armorMaterialPriority = ['LEATHER', 'COPPER', 'GOLDEN', 'CHAINMAIL', 'IRON', 'DIAMOND', 'NETHERITE'];
+  }
   base.content.initialArmorTier ??= 0;
   base.content.initialSkillId ??= '';
   ['playerSpawns', 'areas', 'doors', 'windows', 'mobSpawns', 'shops', 'powerSwitches', 'teamMachines', 'ultimateMachines', 'luckyChests', 'leaderboardHolograms', 'scriptedInteractions'].forEach(k => {
@@ -264,13 +313,8 @@ function normalizeProjectInput(raw) {
 
 function normalizeLegacyFireMode(w, allowEmpty = false) {
   if (!w || typeof w !== 'object') return;
-  const raw = String(w.fireMode || '').toUpperCase();
-  if (!raw && allowEmpty) return;
-  if (raw === 'PROJECTILE_EXPLOSIVE' || raw === 'PROJECTILE_EFFECT') {
-    w.fireMode = 'PROJECTILE_EFFECT';
-  } else if (raw === 'SPECIAL') {
-    w.fireMode = 'SPECIAL';
-  } else {
+  const raw = String(w.fireMode || '').trim();
+  if (!raw && !allowEmpty) {
     w.fireMode = 'SINGLE';
   }
 }
@@ -327,7 +371,7 @@ function promoteLegacyMobFields(m) {
 }
 
 function mergeSharedCatalog(shared) {
-  const keys = ['weapons', 'ultimates', 'perks', 'skills', 'armorTiers', 'luckyChests', 'powerUps', 'powerUpRoundPatternDefinitions', 'mobs', 'roundSets'];
+  const keys = ['weapons', 'ultimates', 'perks', 'skills', 'armorTiers', 'luckyChests', 'powerUps', 'powerUpRoundPatternDefinitions', 'mobs', 'roundSets', 'effectPresets'];
   keys.forEach(k => {
     if (Array.isArray(shared[k])) {
       state.shared[k] = clone(shared[k]);
@@ -395,9 +439,20 @@ function fieldBox(path, title, controlHtml, opts = {}) {
   const key = opts.key || path.split('.').pop();
   const labelHtml = state.detailMode ? `${esc(title)} <code>${esc(key)}</code>` : esc(title);
   const hintHtml = opts.hint ? `<span class="hint">${esc(opts.hint)}</span>` : '';
-  return `<div class="field ${opts.span ? `span-${opts.span}` : ''}">
+  const dangerClass = opts.danger ? 'field-danger' : '';
+  const dangerNote = opts.dangerText ? `<div class="field-error-note">${esc(opts.dangerText)}</div>` : '';
+  let prevBar = '';
+  if (opts.hasPrev) {
+    const restoreBtn = opts.canRestore
+      ? `<button type="button" class="tiny-button restore-btn" data-action="restore-field" data-path="${path}" data-value="${esc(JSON.stringify(opts.prevRaw ?? null))}" title="${esc(opts.prevLabel || '前段階')}の値 (${esc(opts.prevDisplay)}) に復元">↺ 復元</button>`
+      : '';
+    prevBar = `<div class="field-prev-bar"><span class="prev-ref" title="${esc(opts.prevLabel || '前段階')}: ${esc(opts.prevDisplay)}">${esc(opts.prevLabel || '前')}: ${esc(opts.prevDisplay)}</span>${restoreBtn}</div>`;
+  }
+  return `<div class="field ${opts.span ? `span-${opts.span}` : ''} ${dangerClass}">
     <div class="field-label"><span class="field-title">${labelHtml}${helpTip(opts.tip)}</span>${hintHtml}</div>
     ${controlHtml}
+    ${prevBar}
+    ${dangerNote}
   </div>`;
 }
 
@@ -735,11 +790,67 @@ function renderOverview() {
       ${textInput('content.meleeWeapon.displayName', '表示名', { tip: '&記号の色コードが使えます（例: &fKnife）。' })}
       ${textInput('content.meleeWeapon.material', 'アイテム素材', { mono: true, datalist: 'dl-materials', tip: 'Material名（例: IRON_SWORD）。' })}
       ${numberInput('content.meleeWeapon.slot', 'ホットバースロット (0-8)', { min: 0, max: 8, tip: '通常0番（左端）に設定します。gunSlotsと重複不可。' })}
-      ${numberInput('content.meleeWeapon.damage', 'ダメージ', { min: 0.1, step: 0.5, tip: '近接攻撃1回の基礎ダメージ。' })}
+      ${numberInput('content.meleeWeapon.damage', '基礎ダメージ', { min: 0.1, step: 0.5, tip: '近接攻撃1回の基礎ダメージ。' })}
       ${numberInput('content.meleeWeapon.cooldownTicks', 'クールダウン', { min: 0, hint: ticks(melee.cooldownTicks), tip: '再攻撃できるまでのtick（20tick=1秒）。' })}
       ${numberInput('content.meleeWeapon.goldPerHit', '命中Gold', { min: 0, tip: 'モブに命中した時に獲得するGold。' })}
+      ${numberInput('content.meleeWeapon.headshotGold', 'ヘッドショットGold (-1で通常と同じ)', { min: -1 })}
+      ${numberInput('content.meleeWeapon.headshotDamageMultiplier', 'HSダメージ倍率', { min: 0.1, step: 0.1, tip: '敵の頭部を狙って斬った時のダメージ倍率。' })}
+      ${numberInput('content.meleeWeapon.headshotKnockbackMultiplier', 'HSノックバック倍率', { min: 0, step: 0.1 })}
+      ${numberInput('content.meleeWeapon.jumpCriticalMultiplier', 'ジャンプクリティカル倍率', { min: 0.1, step: 0.1, tip: '落下中に攻撃した時のクリティカル倍率（既定 1.5）。' })}
       ${numberInput('content.meleeWeapon.knockback', 'ノックバック', { min: 0, step: 0.1, tip: '吹き飛ばし強さ。' })}
+      ${numberInput('content.meleeWeapon.sweepRadius', '薙ぎ払い半径 (0で無効)', { min: 0, step: 0.5, tip: '0より大きいと命中対象の周囲の敵にも範囲ダメージを与えます。' })}
+      ${numberInput('content.meleeWeapon.sweepMaxTargets', '薙ぎ払い最大対象数 (0=無制限)', { min: 0 })}
+      ${numberInput('content.meleeWeapon.sweepDamageMultiplier', '薙ぎ払いダメージ倍率', { min: 0, step: 0.05 })}
+      ${numberInput('content.meleeWeapon.fireTicks', '炎上時間 (tick)', { min: 0 })}
+      ${arrayInput('content.meleeWeapon.targetMobIds', '特効対象モブID', { mono: true })}
+      ${numberInput('content.meleeWeapon.targetMultiplier', '特効ダメージ倍率', { min: 0, step: 0.1 })}
+      ${textInput('content.meleeWeapon.particle', '命中パーティクル', { mono: true, datalist: 'dl-particles' })}
+      ${textInput('content.meleeWeapon.sound', '命中サウンド', { mono: true, datalist: 'dl-sounds' })}
+      ${numberInput('content.meleeWeapon.soundVolume', '音量', { min: 0, step: 0.05 })}
+      ${numberInput('content.meleeWeapon.soundPitch', 'ピッチ', { min: 0.5, max: 2, step: 0.05 })}
+      ${checkInput('content.meleeWeapon.headshotArmorPierce', 'HS防具貫通', { text: 'HS時に防具無視' })}
+      ${checkInput('content.meleeWeapon.blockEnabled', 'ガード有効 (BLOCK時)', { text: '右クリガードを使用可能にする' })}
+      ${numberInput('content.meleeWeapon.blockDamageFactor', 'ガード時被ダメ倍率', { min: 0, max: 1, step: 0.05 })}
+      ${numberInput('content.meleeWeapon.maxDurability', '最大耐久値 (0=無制限)', { min: 0, tip: '0より大きくするとプラグイン管理の耐久値が有効になります（Loreに表示）。' })}
+      ${numberInput('content.meleeWeapon.durabilityCostPerHit', '命中毎の耐久消費', { min: 0 })}
+      ${numberInput('content.meleeWeapon.durabilityCostPerRightClick', '右クリ毎の耐久消費', { min: 0 })}
+      ${checkInput('content.meleeWeapon.breakOnZeroDurability', '耐久0で消滅', { text: '0になると壊れて消える（OFFなら修理まで使用不可）' })}
+      ${checkInput('content.meleeWeapon.repairable', '修理可能', { text: '修理ショップで修理できる' })}
+      ${arrayInput('content.meleeWeapon.repairShopIds', '修理可能ショップID (空で全修理所)', { mono: true, tip: '特定の修理ショップ（shopId）でしか修理できないように制限したい場合に指定します。' })}
     </div>
+    <div class="section-title" style="margin-top:12px"><div><h2>反動・リコイル</h2></div></div>
+    <div class="field-grid four">
+      ${numberInput('content.meleeWeapon.recoilYaw', '視点Yaw反動', { step: 0.5 })}
+      ${numberInput('content.meleeWeapon.recoilPitch', '視点Pitch反動', { step: 0.5 })}
+      ${numberInput('content.meleeWeapon.recoilYawSpread', 'Yawブレ', { min: 0, step: 0.5 })}
+      ${numberInput('content.meleeWeapon.recoilPitchSpread', 'Pitchブレ', { min: 0, step: 0.5 })}
+      ${numberInput('content.meleeWeapon.recoilPushForward', '前後ノックバック反動', { step: 0.1, tip: '正で踏み込み、負で跳ね返り。' })}
+      ${numberInput('content.meleeWeapon.recoilPushRight', '左右反動', { step: 0.1 })}
+      ${numberInput('content.meleeWeapon.recoilPushUp', '上下反動', { step: 0.1 })}
+    </div>
+    <div class="section-title" style="margin-top:12px"><div><h2>右クリック時アクション</h2></div></div>
+    <div class="field-grid three">
+      ${selectInput('content.meleeWeapon.rightClickAction', '右クリック動作', [['BLOCK', 'BLOCK (ガード)'], ['NONE', 'NONE (なし)'], ['DASH', 'DASH (前方ダッシュ＋斬撃)'], ['SWEEP', 'SWEEP (周囲薙ぎ払い)'], ['WEAPON_FIRE', 'WEAPON_FIRE (銃/弾発射)'], ['SKILL_EFFECTS', 'SKILL_EFFECTS (カスタム効果リスト)']], { tip: '近接武器を右クリックした時の動作を選びます。BLOCK以外にするとガードの代わりに独自アクションが発動します。' })}
+      ${numberInput('content.meleeWeapon.rightClickCooldownTicks', '右クリCD', { min: 0, hint: ticks(melee.rightClickCooldownTicks) })}
+      ${numberInput('content.meleeWeapon.rightClickDamage', '右クリダメージ', { min: 0, step: 0.5 })}
+      ${numberInput('content.meleeWeapon.rightClickRadius', '右クリ範囲半径', { min: 0, step: 0.5 })}
+      ${numberInput('content.meleeWeapon.rightClickMaxTargets', '右クリ最大対象数 (0=無制限)', { min: 0 })}
+      ${numberInput('content.meleeWeapon.rightClickKnockback', '右クリノックバック', { min: 0, step: 0.1 })}
+      ${numberInput('content.meleeWeapon.rightClickFireTicks', '右クリ炎上tick', { min: 0 })}
+      ${numberInput('content.meleeWeapon.rightClickPushForward', 'ダッシュ前進速度 (DASH)', { step: 0.1 })}
+      ${numberInput('content.meleeWeapon.rightClickPushUp', 'ダッシュ上昇速度 (DASH)', { step: 0.1 })}
+      ${numberInput('content.meleeWeapon.rightClickRecoilYaw', '右クリYaw反動', { step: 0.5 })}
+      ${numberInput('content.meleeWeapon.rightClickRecoilPitch', '右クリPitch反動', { step: 0.5 })}
+      ${selectInput('content.meleeWeapon.rightClickWeaponId', '発射武器ID (WEAPON_FIRE)', [['', '-- 選択 --'], ...weaponChoices(true)])}
+      ${textInput('content.meleeWeapon.rightClickParticle', '右クリパーティクル', { mono: true, datalist: 'dl-particles' })}
+      ${textInput('content.meleeWeapon.rightClickSound', '右クリサウンド', { mono: true, datalist: 'dl-sounds' })}
+      ${numberInput('content.meleeWeapon.rightClickSoundVolume', '音量', { min: 0, step: 0.05 })}
+      ${numberInput('content.meleeWeapon.rightClickSoundPitch', 'ピッチ', { min: 0.5, max: 2, step: 0.05 })}
+    </div>
+    ${(melee.rightClickAction || '').toUpperCase() === 'SKILL_EFFECTS' ? renderSkillEffectList('content.meleeWeapon.rightClickEffects', melee.rightClickEffects, 'skillEffect') : ''}
+    ${renderWeaponPotionEffects('content.meleeWeapon', melee.onHitPotionEffects)}
+    ${renderWeaponItemAttributes('content.meleeWeapon', melee.itemAttributes)}
+    ${renderWeaponHeldPotionEffects('content.meleeWeapon', melee.heldPotionEffects)}
   ` : '<div class="empty-state"><div><strong>近接武器は無効です</strong><p>右上のボタンから有効化できます。</p></div></div>';
 
   const roundSetChoices = [['', '-- マップ固有のroundsを使用 --'], ...(state.shared.roundSets || []).map(r => [r.roundSetId, `${r.roundSetId} (${r.rounds?.length || 0}ラウンド) [共有]`])];
@@ -1188,15 +1299,7 @@ function renderWeaponsView() {
   </div>`;
 
   if (tab === 'ultimates') {
-    return renderEntityCollection({
-      root: 'content', key: 'ultimates', idKey: 'weaponId', nameKey: 'displayName', icon: '★',
-      title: '武器・アルティメット', desc: 'アルティメットマシンで強化した時の各レベル性能を設定します。',
-      prefixHtml: tabsHtml,
-      sharedList: state.shared.ultimates, sharedLabel: '共有アルティメット (weapons.json)',
-      labelFn: u => `${u.displayName || u.weaponId} Lv.${u.level}`,
-      subLabelFn: u => `${u.weaponId} · Lv.${u.level}`,
-      renderForm: (u, i) => renderUltimateForm(u, i)
-    });
+    return renderUltimatesView(tabsHtml);
   }
   return renderEntityCollection({
     root: 'content', key: 'weapons', idKey: 'weaponId', nameKey: 'displayName', icon: '⌁',
@@ -1205,6 +1308,36 @@ function renderWeaponsView() {
     sharedList: state.shared.weapons, sharedLabel: '共有武器 (weapons.json)',
     renderForm: (w, i) => renderWeaponForm(w, i)
   });
+}
+
+function renderWeaponItemAttributes(pfx, attrs) {
+  const list = attrs || [];
+  const rows = list.map((a, ai) => `<div class="subcard">
+    <div class="subcard-head"><strong>Attribute #${ai + 1}: ${esc(a.attribute || '未設定')}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${pfx}.itemAttributes" data-index="${ai}">×</button></div>
+    <div class="field-grid four">
+      ${textInput(`${pfx}.itemAttributes.${ai}.attribute`, 'Attribute名', { mono: true, datalist: 'dl-attributes', tip: 'Bukkit Attribute名（例: MOVEMENT_SPEED, ATTACK_SPEED, MAX_HEALTH, ARMOR）。' })}
+      ${numberInput(`${pfx}.itemAttributes.${ai}.amount`, '数値', { step: 0.01, tip: '加減算・乗算する数値（例: MOVEMENT_SPEED に -0.02 で重装武器、0.03 で軽量武器）。' })}
+      ${selectInput(`${pfx}.itemAttributes.${ai}.operation`, '演算方式', ENUMS.attributeOperation)}
+      ${selectInput(`${pfx}.itemAttributes.${ai}.slot`, '適用スロット', ENUMS.attributeSlot)}
+    </div>
+  </div>`).join('');
+  return `<div class="section-title"><div><h2>アイテム Attribute (${list.length})</h2><p>武器アイテム自体に付与する属性補正（移動速度・攻撃速度など）</p></div>${btn('add-nested-arr', '＋ Attribute追加', 'secondary small', `data-path="${pfx}.itemAttributes" data-kind="itemAttribute"`)}</div>
+  ${rows || '<div class="muted-row">アイテム Attribute はありません。</div>'}`;
+}
+
+function renderWeaponHeldPotionEffects(pfx, effects) {
+  const list = effects || [];
+  const rows = list.map((ef, ei) => `<div class="subcard">
+    <div class="subcard-head"><strong>所持時ポーション #${ei + 1}: ${esc(ef.type || '未設定')}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${pfx}.heldPotionEffects" data-index="${ei}">×</button></div>
+    <div class="field-grid four">
+      ${textInput(`${pfx}.heldPotionEffects.${ei}.type`, 'ポーション種別', { mono: true, datalist: 'dl-potions', tip: 'メインハンドに持っている間だけ付与されるポーション効果（例: SPEED, NIGHT_VISION, JUMP_BOOST）。' })}
+      ${numberInput(`${pfx}.heldPotionEffects.${ei}.amplifier`, 'レベル (0=Lv1)', { min: 0 })}
+      ${checkInput(`${pfx}.heldPotionEffects.${ei}.particles`, 'パーティクル', { text: '粒子を表示' })}
+      ${checkInput(`${pfx}.heldPotionEffects.${ei}.icon`, 'アイコン', { text: 'HUDに表示' })}
+    </div>
+  </div>`).join('');
+  return `<div class="section-title"><div><h2>所持時ポーション効果 (${list.length})</h2><p>この武器を手に持っている間だけプレイヤーに付与される効果</p></div>${btn('add-nested-arr', '＋ 所持効果追加', 'secondary small', `data-path="${pfx}.heldPotionEffects" data-kind="heldPotion"`)}</div>
+  ${rows || '<div class="muted-row">所持時ポーション効果はありません。</div>'}`;
 }
 
 function renderWeaponPotionEffects(pfx, effects, emptyMessage = '命中時ポーション効果はありません。') {
@@ -1373,7 +1506,8 @@ function renderWeaponForm(w, i) {
     ${textInput(`${pfx}.weaponId`, '武器ID', { mono: true, tip: 'ショップや初期武器で参照するID。' })}
     ${textInput(`${pfx}.displayName`, '表示名', { tip: 'アイテム名やショップ表示名（&色コード可）。' })}
     ${textInput(`${pfx}.material`, '素材', { mono: true, datalist: 'dl-materials', tip: '銃アイコンとなるBukkit Material名。' })}
-    ${selectInput(`${pfx}.fireMode`, 'ベース発射形態', ENUMS.fireMode, { tip: '射撃時の基本方式です。\n・SINGLE: ヒットスキャン（即時命中）\n・PROJECTILE_EFFECT: 飛翔体（雪玉等のエンティティ発射）\n・SPECIAL: 周囲攻撃のみ（弾なし）\n下の攻撃モジュールはどの方式でも複数組み合わせられます。' })}
+    ${textInput(`${pfx}.fireMode`, '射撃モード名', { mono: true, datalist: 'dl-firemodes', tip: '任意の射撃モード名を指定できます（例: SINGLE, SHOTGUN, BURST, PROJECTILE_EFFECT, または独自の PLASMA_BURST など）。\nパークやスキルの「対象fireMode」での絞り込みにも使われます。' })}
+    ${selectInput(`${pfx}.deliveryMode`, '発射方式 (空で自動推論)', ENUMS.deliveryMode, { tip: '弾の発射方式を明示します。空欄の場合は fireMode 名から自動判定されます。' })}
     ${numberInput(`${pfx}.damage`, '基礎ダメージ', { min: 0.1, step: 0.5, tip: '1発（ショットガンは1ペレット）あたりのダメージ。' })}
     ${numberInput(`${pfx}.magazineSize`, 'マガジン装弾数', { min: 1, tip: '1リロードで撃てる弾数。' })}
     ${numberInput(`${pfx}.reserveAmmo`, '予備弾薬数', { min: 0, tip: '所持できる予備弾薬の最大数。' })}
@@ -1392,12 +1526,25 @@ function renderWeaponForm(w, i) {
     ${checkInput(`${pfx}.autoReloadOnEmpty`, '自動リロード', { text: '弾切れ時に自動リロード', tip: 'マガジン0になった瞬間に自動でリロード開始します。' })}
     ${checkInput(`${pfx}.headshotArmorPierce`, 'HS防具貫通', { text: 'HS時に防具無視', tip: 'ヘッドショット時に敵の防御を貫通します。' })}
   </div>
+  <div class="field-grid" style="margin-top:10px">
+    ${textareaLinesInput(`${pfx}.lore`, '武器Lore（任意・1行ごと）', { span: 2, rows: 2, placeholder: '空欄可（&色コード可）。下の自動ステータス行の上に表示されます。' })}
+  </div>
 
   <div class="section-title"><div><h2>攻撃モジュール（複数同時組み合わせ可能）</h2><p>必要なモジュールだけ追加して自由に組み合わせられます</p></div></div>
   ${moduleCards.length ? moduleCards.join('') : '<div class="muted-row">追加モジュールはありません（下のボタンから追加できます）。</div>'}
   ${addModuleButtons ? `<div class="header-actions" style="margin-top:8px">${addModuleButtons}</div>` : ''}
 
   ${renderWeaponPotionEffects(pfx, w.onHitPotionEffects)}
+  ${renderWeaponItemAttributes(pfx, w.itemAttributes)}
+  ${renderWeaponHeldPotionEffects(pfx, w.heldPotionEffects)}
+  <div class="section-title"><div><h2>耐久値・修理制限</h2><p>0 にすると耐久値なし（無限）になります</p></div></div>
+  <div class="field-grid three">
+    ${numberInput(`${pfx}.maxDurability`, '最大耐久値 (0=無制限)', { min: 0, tip: '0より大きくするとプラグイン管理の耐久値が有効になります（銃のリロードバーとは別でLoreに表示）。' })}
+    ${numberInput(`${pfx}.durabilityCostPerShot`, '1発あたりの耐久消費', { min: 0 })}
+    ${checkInput(`${pfx}.breakOnZeroDurability`, '耐久0で消滅', { text: '0になると壊れて消える（OFFなら修理まで撃てない）' })}
+    ${checkInput(`${pfx}.repairable`, '修理可能', { text: '修理ショップで修理できる' })}
+    ${arrayInput(`${pfx}.repairShopIds`, '修理可能ショップID (空で全修理所)', { mono: true, tip: 'ここで指定した shopId の REPAIR ショップでのみ修理できるようになります。空欄なら全ての修理所で修理可能です。' })}
+  </div>
 
   <div class="section-title"><div><h2>演出・サウンド</h2></div></div>
   <div class="field-grid three">
@@ -1412,47 +1559,428 @@ function renderWeaponForm(w, i) {
   </div>`;
 }
 
-function renderUltimateForm(u, i) {
-  const pfx = `content.ultimates.${i}`;
-  return `<div class="callout"><strong>継承ルール:</strong> <code>-1</code>（貫通数・連鎖ダメージ等は <code>-2</code>）または空欄を指定した項目は、元の武器定義から自動継承されます。</div>
-  <div class="field-grid three" style="margin-top:12px">
-    ${selectInput(`${pfx}.weaponId`, '元武器ID', weaponChoices(true), { tip: '強化対象となる元の武器ID。' })}
-    ${numberInput(`${pfx}.level`, '強化レベル (1〜)', { min: 1, tip: '1から連番で段階を設定します。' })}
-    ${textInput(`${pfx}.displayName`, '強化後表示名', { tip: '例: &6Ultimate Pistol' })}
-    ${selectInput(`${pfx}.fireMode`, 'ベース発射形態 (空で継承)', [['', '-- 元武器から継承 --'], ...ENUMS.fireMode])}
-    ${numberInput(`${pfx}.magazineSize`, 'マガジン装弾数', { min: 1 })}
-    ${numberInput(`${pfx}.reserveAmmo`, '予備弾薬数', { min: 0 })}
-    ${numberInput(`${pfx}.damage`, 'ダメージ', { min: 0.1, step: 0.5 })}
-    ${numberInput(`${pfx}.fireCooldownTicks`, '射撃間隔', { min: 0, hint: ticks(u.fireCooldownTicks) })}
-    ${numberInput(`${pfx}.reloadTicks`, 'リロード時間', { min: 1, hint: ticks(u.reloadTicks) })}
-    ${numberInput(`${pfx}.range`, '射程距離', { min: 1, step: 1 })}
-    ${numberInput(`${pfx}.pierceCount`, '貫通数 (-2で継承/-1無制限)', { min: -2 })}
-    ${numberInput(`${pfx}.knockback`, 'ノックバック (-1で継承)', { min: -1, step: 0.1 })}
-    ${numberInput(`${pfx}.goldPerHit`, '命中Gold', { min: 0 })}
-    ${numberInput(`${pfx}.headshotGold`, 'HS Gold (-2で継承)', { min: -2 })}
-    ${numberInput(`${pfx}.pelletCount`, 'ペレット数 (-1で継承)', { min: -1 })}
-    ${numberInput(`${pfx}.spreadDegrees`, '拡散角度 (-1で継承)', { min: -1, step: 0.5 })}
-    ${numberInput(`${pfx}.burstCount`, 'バースト数 (-1で継承)', { min: -1 })}
-    ${numberInput(`${pfx}.burstIntervalTicks`, 'バースト間隔 (-1で継承)', { min: -1 })}
-    ${numberInput(`${pfx}.chainTargets`, '連鎖数 (-1で継承)', { min: -1 })}
-    ${numberInput(`${pfx}.chainRadius`, '連鎖半径 (-1で継承)', { min: -1, step: 0.5 })}
-    ${numberInput(`${pfx}.chainDamageMultiplier`, '連鎖ダメージ倍率 (-1で継承)', { min: -1, step: 0.1 })}
-    ${numberInput(`${pfx}.chainDamage`, '連鎖固定ダメージ (-2で継承/-1倍率)', { min: -2, step: 0.5 })}
-    ${numberInput(`${pfx}.chainKnockback`, '連鎖ノックバック (-2で継承/-1通常)', { min: -2, step: 0.1 })}
-    ${triBoolInput(`${pfx}.chainGold`, '連鎖Gold (nullで継承)')}
-    ${numberInput(`${pfx}.fireTicks`, '炎上時間 (-1で継承)', { min: -1 })}
-    ${arrayInput(`${pfx}.targetMobIds`, '特効対象モブID (空で継承)', { mono: true })}
-    ${numberInput(`${pfx}.targetMultiplier`, '特効ダメージ倍率 (-1で継承)', { min: -1, step: 0.1 })}
-    ${numberInput(`${pfx}.explosionRadius`, '爆発半径 (-1で継承)', { min: -1, step: 0.5 })}
-    ${numberInput(`${pfx}.explosionDamage`, '爆発ダメージ (-1で継承)', { min: -1, step: 0.5 })}
-    ${textInput(`${pfx}.projectileVisualMaterial`, '飛翔体見た目素材 (空で継承)', { mono: true, datalist: 'dl-materials' })}
-    ${numberInput(`${pfx}.projectileSpeed`, '弾速 (-1で継承)', { min: -1, step: 0.1 })}
-    ${textInput(`${pfx}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles' })}
-    ${textInput(`${pfx}.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds' })}
-    ${numberInput(`${pfx}.soundVolume`, '音量 (-1で継承)', { min: -1, step: 0.05 })}
-    ${numberInput(`${pfx}.soundPitch`, 'ピッチ (-1で継承)', { min: -1, max: 2, step: 0.05 })}
+function resolveUltimateStats(baseWeapon, u) {
+  const b = baseWeapon || {};
+  const numInherit = (val, fallback, minValid = 0) => (val != null && val >= minValid ? val : (fallback ?? val));
+  const posInherit = (val, fallback) => (val != null && val > 0 ? val : (fallback ?? val));
+  return {
+    fireMode: (u.fireMode || b.fireMode || 'SINGLE').toUpperCase(),
+    damage: u.damage ?? b.damage ?? 1,
+    magazineSize: u.magazineSize ?? b.magazineSize ?? 1,
+    reserveAmmo: u.reserveAmmo ?? b.reserveAmmo ?? 0,
+    fireCooldownTicks: u.fireCooldownTicks ?? b.fireCooldownTicks ?? 10,
+    reloadTicks: u.reloadTicks ?? b.reloadTicks ?? 40,
+    range: u.range ?? b.range ?? 40,
+    pierceCount: numInherit(u.pierceCount, b.pierceCount ?? 0, -1),
+    knockback: numInherit(u.knockback, b.knockback ?? 0.5, 0),
+    goldPerHit: u.goldPerHit ?? b.goldPerHit ?? 10,
+    headshotGold: numInherit(u.headshotGold, b.headshotGold ?? -1, -1),
+    pelletCount: posInherit(u.pelletCount, b.pelletCount ?? 1),
+    spreadDegrees: numInherit(u.spreadDegrees, b.spreadDegrees ?? 0, 0),
+    centerYawSpread: numInherit(u.centerYawSpread, b.centerYawSpread ?? 0, 0),
+    centerPitchSpread: numInherit(u.centerPitchSpread, b.centerPitchSpread ?? 0, 0),
+    sneakSpreadMultiplier: numInherit(u.sneakSpreadMultiplier, b.sneakSpreadMultiplier ?? 1, 0),
+    burstCount: posInherit(u.burstCount, b.burstCount ?? 1),
+    burstIntervalTicks: posInherit(u.burstIntervalTicks, b.burstIntervalTicks ?? 2),
+    chainTargets: numInherit(u.chainTargets, b.chainTargets ?? 0, 0),
+    chainRadius: numInherit(u.chainRadius, b.chainRadius ?? 0, 0),
+    chainDamageMultiplier: numInherit(u.chainDamageMultiplier, b.chainDamageMultiplier ?? 1, 0),
+    chainDamage: numInherit(u.chainDamage, b.chainDamage ?? -1, -1),
+    chainKnockback: numInherit(u.chainKnockback, b.chainKnockback ?? -1, -1),
+    fireTicks: numInherit(u.fireTicks, b.fireTicks ?? 0, 0),
+    targetMultiplier: numInherit(u.targetMultiplier, b.targetMultiplier ?? 1, 0),
+    explosionRadius: numInherit(u.explosionRadius, b.explosionRadius ?? 0, 0),
+    explosionDamage: numInherit(u.explosionDamage, b.explosionDamage ?? 0, 0),
+    projectileSpeed: posInherit(u.projectileSpeed, b.projectileSpeed ?? 1.5)
+  };
+}
+
+function computeUltimateDowngrades(baseWeapon, tiersSorted, tierIdxInSorted) {
+  const u = tiersSorted[tierIdxInSorted];
+  if (!u) return { prevLabel: '', downgrades: {} };
+  const cur = resolveUltimateStats(baseWeapon, u);
+  let prev = null;
+  let prevLabel = '';
+  if (tierIdxInSorted > 0) {
+    const prevTier = tiersSorted[tierIdxInSorted - 1];
+    prev = resolveUltimateStats(baseWeapon, prevTier);
+    prevLabel = `Lv.${prevTier.level}`;
+  } else if (baseWeapon) {
+    prev = resolveUltimateStats(baseWeapon, baseWeapon);
+    prevLabel = '元武器';
+  }
+  if (!prev) return { prevLabel: '', downgrades: {} };
+
+  const downgrades = {};
+  const higherBetter = [
+    ['damage', 'ダメージ'],
+    ['magazineSize', 'マガジン装弾数'],
+    ['reserveAmmo', '予備弾薬数'],
+    ['range', '射程距離'],
+    ['knockback', 'ノックバック'],
+    ['goldPerHit', '命中Gold'],
+    ['pelletCount', 'ペレット数'],
+    ['burstCount', 'バースト数'],
+    ['chainTargets', '連鎖数'],
+    ['chainRadius', '連鎖半径'],
+    ['chainDamageMultiplier', '連鎖ダメージ倍率'],
+    ['fireTicks', '炎上時間'],
+    ['targetMultiplier', '特効ダメージ倍率'],
+    ['explosionRadius', '爆発半径'],
+    ['explosionDamage', '爆発ダメージ'],
+    ['projectileSpeed', '弾速']
+  ];
+  higherBetter.forEach(([key, label]) => {
+    if (cur[key] != null && prev[key] != null && cur[key] < prev[key]) {
+      downgrades[key] = { label, text: `下位(${prevLabel}: ${prev[key]})より低下` };
+    }
+  });
+
+  // 貫通数: -1 は無制限なので最大扱い
+  const curPierce = cur.pierceCount === -1 ? Infinity : cur.pierceCount;
+  const prevPierce = prev.pierceCount === -1 ? Infinity : prev.pierceCount;
+  if (curPierce < prevPierce) {
+    const prevText = prev.pierceCount === -1 ? '無制限' : prev.pierceCount;
+    downgrades.pierceCount = { label: '貫通数', text: `下位(${prevLabel}: ${prevText})より低下` };
+  }
+
+  // ヘッドショットGold: -1 は goldPerHit と同額
+  const curHsGold = cur.headshotGold === -1 ? cur.goldPerHit : cur.headshotGold;
+  const prevHsGold = prev.headshotGold === -1 ? prev.goldPerHit : prev.headshotGold;
+  if (curHsGold < prevHsGold) {
+    downgrades.headshotGold = { label: 'ヘッドショットGold', text: `下位(${prevLabel}: ${prevHsGold})より低下` };
+  }
+
+  // 連鎖固定ダメージ・連鎖ノックバック: 両方 >= 0 のときのみ比較
+  if (cur.chainDamage >= 0 && prev.chainDamage >= 0 && cur.chainDamage < prev.chainDamage) {
+    downgrades.chainDamage = { label: '連鎖固定ダメージ', text: `下位(${prevLabel}: ${prev.chainDamage})より低下` };
+  }
+  if (cur.chainKnockback >= 0 && prev.chainKnockback >= 0 && cur.chainKnockback < prev.chainKnockback) {
+    downgrades.chainKnockback = { label: '連鎖ノックバック', text: `下位(${prevLabel}: ${prev.chainKnockback})より低下` };
+  }
+
+  // 小さいほど高性能な項目
+  const lowerBetter = [
+    ['fireCooldownTicks', '射撃間隔'],
+    ['reloadTicks', 'リロード時間'],
+    ['burstIntervalTicks', 'バースト間隔'],
+    ['spreadDegrees', '拡散角度'],
+    ['centerYawSpread', '横ブレ幅'],
+    ['centerPitchSpread', '縦ブレ幅'],
+    ['sneakSpreadMultiplier', 'シフト時ブレ倍率']
+  ];
+  lowerBetter.forEach(([key, label]) => {
+    if (cur[key] != null && prev[key] != null && cur[key] > prev[key]) {
+      downgrades[key] = { label, text: `下位(${prevLabel}: ${prev[key]})より悪化` };
+    }
+  });
+
+  return { prevLabel, downgrades };
+}
+
+function renderUltimatesView(tabsHtml) {
+  const ultimates = contentArr('ultimates');
+  const mapWeapons = contentArr('weapons');
+  const sharedWeapons = state.shared.weapons || [];
+
+  // 元武器リストを構築（マップ武器＋アルティメットでのみ参照されている武器）
+  const weaponMap = new Map();
+  mapWeapons.forEach(w => { if (w.weaponId) weaponMap.set(w.weaponId, w); });
+  ultimates.forEach(u => {
+    if (u.weaponId && !weaponMap.has(u.weaponId)) {
+      const sh = sharedWeapons.find(w => w.weaponId === u.weaponId);
+      weaponMap.set(u.weaponId, sh || { weaponId: u.weaponId, displayName: u.weaponId });
+    }
+  });
+  let baseList = [...weaponMap.values()];
+  if (state.query) {
+    const q = state.query.toLowerCase();
+    baseList = baseList.filter(w => {
+      const tiers = ultimates.filter(u => u.weaponId === w.weaponId);
+      return JSON.stringify(w).toLowerCase().includes(q) || JSON.stringify(tiers).toLowerCase().includes(q);
+    });
+  }
+  if (state.sort === 'name') {
+    baseList.sort((a, b) => String(a.displayName || a.weaponId).localeCompare(String(b.displayName || b.weaponId)));
+  }
+
+  let curWeaponId = state.selected['content.ultimates.weapon'];
+  if (!curWeaponId || !baseList.some(w => w.weaponId === curWeaponId)) {
+    curWeaponId = baseList[0]?.weaponId || '';
+    state.selected['content.ultimates.weapon'] = curWeaponId;
+  }
+
+  const getTiersFor = wid => ultimates
+    .map((u, idx) => ({ u, idx }))
+    .filter(({ u }) => u.weaponId === wid)
+    .sort((a, b) => (a.u.level || 1) - (b.u.level || 1));
+
+  const listRows = baseList.map(w => {
+    const wid = w.weaponId;
+    const tiers = getTiersFor(wid);
+    const hasDowngrade = tiers.some((_, ti) => Object.keys(computeUltimateDowngrades(w, tiers.map(t => t.u), ti).downgrades).length > 0);
+    const badge = hasDowngrade ? '<span class="chip red">低下あり</span>' : `<span class="chip">${tiers.length}段階</span>`;
+    return `<button class="item-row ${wid === curWeaponId ? 'active' : ''}" data-action="select-ultimate-weapon" data-weapon-id="${esc(wid)}">
+      <span class="item-avatar">★</span>
+      <span class="item-main"><strong>${esc(w.displayName || wid)}</strong><span>${esc(wid)}</span></span>
+      <span class="item-meta">${badge}</span>
+    </button>`;
+  }).join('') || `<div class="empty-state"><div><div class="empty-icon">★</div><strong>元武器がありません</strong><p>先に「武器」タブで武器を追加してください。</p></div></div>`;
+
+  const selectedBase = weaponMap.get(curWeaponId) || null;
+  const tiers = curWeaponId ? getTiersFor(curWeaponId) : [];
+  let selectedTierLevel = Number(state.selected['content.ultimates.tier'] || 0);
+  let tierSortedIdx = tiers.findIndex(({ u }) => Number(u.level) === selectedTierLevel);
+  if (tierSortedIdx < 0 && tiers.length) tierSortedIdx = 0;
+
+  let formHtml = '';
+  if (!selectedBase) {
+    formHtml = '<div class="card"><div class="empty-state"><div><strong>左から元武器を選択してください</strong></div></div></div>';
+  } else if (!tiers.length) {
+    formHtml = card(
+      `${esc(selectedBase.displayName || selectedBase.weaponId)} のアルティメット`,
+      `元武器ID: ${esc(selectedBase.weaponId)}`,
+      `<div class="empty-state"><div><div class="empty-icon">★</div><strong>アルティメット段階がまだありません</strong><p>下のボタンから Lv.1 を作成すると、通常の武器エディタと同じ操作感で強化設定を行えます。</p><div style="margin-top:12px">${btn('add-ultimate-tier', '＋ Lv.1 アルティメットを作成', 'primary', `data-weapon-id="${esc(selectedBase.weaponId)}"`)}</div></div></div>`
+    );
+  } else {
+    const currentEntry = tiers[tierSortedIdx];
+    const u = currentEntry.u;
+    const arrayIdx = currentEntry.idx;
+    state.selected['content.ultimates.tier'] = String(u.level);
+
+    const prevSource = tierSortedIdx > 0 ? tiers[tierSortedIdx - 1].u : selectedBase;
+    const { prevLabel, downgrades } = computeUltimateDowngrades(selectedBase, tiers.map(t => t.u), tierSortedIdx);
+    const tierOptions = tiers.map(({ u: t }, ti) => {
+      const dgCount = Object.keys(computeUltimateDowngrades(selectedBase, tiers.map(x => x.u), ti).downgrades).length;
+      const warnMark = dgCount > 0 ? ` ⚠(${dgCount}件低下)` : '';
+      return `<option value="${esc(t.level)}" ${ti === tierSortedIdx ? 'selected' : ''}>Lv.${esc(t.level)} — ${esc(t.displayName || selectedBase.weaponId)}${warnMark}</option>`;
+    }).join('');
+
+    const tierControls = `<div class="tier-toolbar">
+      <select class="control" data-role="ultimate-tier-select" aria-label="編集するティアを選択">${tierOptions}</select>
+      ${btn('add-ultimate-tier', '＋ ティア追加', 'primary small', `data-weapon-id="${esc(selectedBase.weaponId)}"`)}
+      ${btn('dup-ultimate-tier', '複製', 'secondary small', `data-index="${arrayIdx}"`)}
+    </div>`;
+
+    formHtml = card(
+      `${esc(selectedBase.displayName || selectedBase.weaponId)} · Lv.${esc(u.level)}`,
+      `元武器ID: ${esc(selectedBase.weaponId)}`,
+      renderUltimateForm(u, arrayIdx, selectedBase, prevSource, prevLabel, downgrades) +
+        `<div class="form-footer"><span class="muted-note">変更は自動で下書き保存されます</span>${btn('del-ultimate-tier', 'このティアを削除', 'danger small', `data-index="${arrayIdx}"`)}</div>`,
+      tierControls
+    );
+  }
+
+  const sharedUltimates = state.shared.ultimates || [];
+  let sharedHtml = '';
+  if (sharedUltimates.length) {
+    const chips = sharedUltimates.slice(0, 40).map((sh, si) => `<button class="button secondary small" data-action="import-shared" data-key="ultimates" data-idkey="weaponId" data-index="${si}">＋ ${esc(sh.displayName || sh.weaponId)} Lv.${esc(sh.level)} (${esc(sh.weaponId)}) を取り込む</button>`).join('');
+    sharedHtml = card(`共有アルティメット (weapons.json) (${sharedUltimates.length}件)`, 'マップに取り込んで独自にカスタマイズできます', `<div class="header-actions">${chips}</div>`);
+  }
+
+  return pageHeader('EDITOR', '武器・アルティメット', '元武器ごとに強化ティア（Lv.1〜）を通常の武器作成と同じモジュール操作で設定します。',
+    btn('toggle-detail', state.detailMode ? '通常表示' : '詳細キー表示', 'secondary small') +
+    (selectedBase ? btn('add-ultimate-tier', '＋ ティア追加', 'primary', `data-weapon-id="${esc(selectedBase.weaponId)}"`) : '')
+  ) + tabsHtml + `
+  <div class="toolbar">
+    <div class="toolbar-left">
+      <div class="search-box"><span>⌕</span><input class="control" data-role="search" value="${esc(state.query)}" placeholder="元武器ID・表示名で検索"></div>
+      <select class="control filter-select" data-role="sort">
+        <option value="default" ${state.sort === 'default' ? 'selected' : ''}>JSON配列順</option>
+        <option value="name" ${state.sort === 'name' ? 'selected' : ''}>名前順</option>
+      </select>
+    </div>
+    <div class="toolbar-right"><span class="chip">${baseList.length} 武器 / ${ultimates.length} ティア</span></div>
   </div>
-  ${renderWeaponPotionEffects(pfx, u.onHitPotionEffects, '空の場合は元武器の効果を継承します。')}`;
+  <div class="list-layout">
+    <div class="card"><div class="item-list">${listRows}</div></div>
+    <div class="form-card">${formHtml}</div>
+  </div>
+  ${sharedHtml}`;
+}
+
+function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades = {}) {
+  const pfx = `content.ultimates.${i}`;
+  const dg = key => downgrades[key] ? { danger: true, dangerText: downgrades[key].text } : {};
+  const formatPrevVal = val => {
+    if (val === null || val === undefined) return '継承 (null)';
+    if (Array.isArray(val)) return val.length ? val.join(', ') : '(空)';
+    if (typeof val === 'boolean') return val ? 'true' : 'false';
+    if (val === '') return '(空)';
+    return String(val);
+  };
+  const prevOpt = key => {
+    if (!prevSource || !(key in prevSource)) return {};
+    const prevRaw = prevSource[key];
+    const curRaw = u[key];
+    const isSame = Array.isArray(prevRaw) || Array.isArray(curRaw)
+      ? JSON.stringify(prevRaw ?? []) === JSON.stringify(curRaw ?? [])
+      : (prevRaw ?? null) === (curRaw ?? null);
+    return {
+      hasPrev: true,
+      prevLabel: prevLabel || '前段階',
+      prevRaw: prevRaw === undefined ? null : prevRaw,
+      prevDisplay: formatPrevVal(prevRaw),
+      canRestore: !isSame
+    };
+  };
+  const fOpts = key => ({ ...dg(key), ...prevOpt(key) });
+  const resolvedMode = (u.fireMode || baseWeapon?.fireMode || 'SINGLE').toUpperCase();
+  const isProj = resolvedMode === 'PROJECTILE_EXPLOSIVE' || resolvedMode === 'PROJECTILE_EFFECT' || !!u.projectileVisualMaterial || (u.projectileSpeed != null && u.projectileSpeed > 0);
+
+  const activeModules = {
+    shotgun: (u.pelletCount != null && u.pelletCount > 1) || (u.spreadDegrees != null && u.spreadDegrees > 0) || resolvedMode === 'SHOTGUN',
+    centerSpread: (u.centerYawSpread != null && u.centerYawSpread >= 0) || (u.centerPitchSpread != null && u.centerPitchSpread >= 0) || (u.sneakSpreadMultiplier != null && u.sneakSpreadMultiplier >= 0),
+    burst: (u.burstCount != null && u.burstCount > 1) || (u.burstIntervalTicks != null && u.burstIntervalTicks > 0) || resolvedMode === 'BURST',
+    chain: (u.chainTargets != null && u.chainTargets >= 0) || (u.chainRadius != null && u.chainRadius >= 0) || resolvedMode === 'CHAIN',
+    explosion: (u.explosionRadius != null && u.explosionRadius >= 0) || (u.explosionDamage != null && u.explosionDamage >= 0) || resolvedMode === 'PROJECTILE_EXPLOSIVE',
+    fire: (u.fireTicks != null && u.fireTicks >= 0) || resolvedMode === 'FIRE',
+    typeEffective: (u.targetMobIds || []).length > 0 || (u.targetMultiplier != null && u.targetMultiplier >= 0) || resolvedMode === 'TYPE_EFFECTIVE'
+  };
+
+  const moduleCards = [];
+  if (isProj) {
+    moduleCards.push(`<div class="subcard">
+      <div class="subcard-head"><strong>飛翔体パラメータ ${helpTip('空欄または -1 で元武器から継承します。')}</strong></div>
+      <div class="field-grid two">
+        ${textInput(`${pfx}.projectileVisualMaterial`, '飛翔体見た目素材 (空で継承)', { mono: true, datalist: 'dl-materials', ...fOpts('projectileVisualMaterial') })}
+        ${numberInput(`${pfx}.projectileSpeed`, '弾速 (-1で継承)', { min: -1, step: 0.1, ...fOpts('projectileSpeed') })}
+      </div>
+    </div>`);
+  }
+  if (activeModules.shotgun) {
+    moduleCards.push(`<div class="subcard">
+      <div class="subcard-head"><strong>散弾（マルチペレット） ${helpTip('×で元武器からの継承（-1）に戻します。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="shotgun" data-enable="false" data-ultimate="true">×</button></div>
+      <div class="field-grid two">
+        ${numberInput(`${pfx}.pelletCount`, 'ペレット数 (-1で継承)', { min: -1, ...fOpts('pelletCount') })}
+        ${numberInput(`${pfx}.spreadDegrees`, '拡散角度 (-1で継承)', { min: -1, step: 0.5, ...fOpts('spreadDegrees') })}
+      </div>
+    </div>`);
+  }
+  if (activeModules.centerSpread) {
+    moduleCards.push(`<div class="subcard">
+      <div class="subcard-head"><strong>射撃精度 ${helpTip('×で元武器からの継承（-1）に戻します。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="centerSpread" data-enable="false" data-ultimate="true">×</button></div>
+      <div class="field-grid three">
+        ${numberInput(`${pfx}.centerYawSpread`, '横ブレ幅 (-1で継承)', { min: -1, step: 0.5, ...fOpts('centerYawSpread') })}
+        ${numberInput(`${pfx}.centerPitchSpread`, '縦ブレ幅 (-1で継承)', { min: -1, step: 0.5, ...fOpts('centerPitchSpread') })}
+        ${numberInput(`${pfx}.sneakSpreadMultiplier`, 'シフト時ブレ倍率 (-1で継承)', { min: -1, step: 0.05, ...fOpts('sneakSpreadMultiplier') })}
+      </div>
+    </div>`);
+  }
+  if (activeModules.burst) {
+    moduleCards.push(`<div class="subcard">
+      <div class="subcard-head"><strong>バースト連射 ${helpTip('×で元武器からの継承（-1）に戻します。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="burst" data-enable="false" data-ultimate="true">×</button></div>
+      <div class="field-grid two">
+        ${numberInput(`${pfx}.burstCount`, 'バースト数 (-1で継承)', { min: -1, ...fOpts('burstCount') })}
+        ${numberInput(`${pfx}.burstIntervalTicks`, 'バースト間隔 (-1で継承)', { min: -1, hint: u.burstIntervalTicks > 0 ? ticks(u.burstIntervalTicks) : '', ...fOpts('burstIntervalTicks') })}
+      </div>
+    </div>`);
+  }
+  if (activeModules.chain) {
+    moduleCards.push(`<div class="subcard">
+      <div class="subcard-head"><strong>連鎖電撃 ${helpTip('×で元武器からの継承（-1 / -2 / null）に戻します。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="chain" data-enable="false" data-ultimate="true">×</button></div>
+      <div class="field-grid three">
+        ${numberInput(`${pfx}.chainTargets`, '連鎖数 (-1で継承)', { min: -1, ...fOpts('chainTargets') })}
+        ${numberInput(`${pfx}.chainRadius`, '連鎖半径 (-1で継承)', { min: -1, step: 0.5, ...fOpts('chainRadius') })}
+        ${numberInput(`${pfx}.chainDamageMultiplier`, '連鎖ダメージ倍率 (-1で継承)', { min: -1, step: 0.1, ...fOpts('chainDamageMultiplier') })}
+        ${numberInput(`${pfx}.chainDamage`, '連鎖固定ダメージ (-2継承/-1倍率)', { min: -2, step: 0.5, ...fOpts('chainDamage') })}
+        ${numberInput(`${pfx}.chainKnockback`, '連鎖ノックバック (-2継承/-1通常)', { min: -2, step: 0.1, ...fOpts('chainKnockback') })}
+        ${triBoolInput(`${pfx}.chainGold`, '連鎖Gold (nullで継承)', fOpts('chainGold'))}
+      </div>
+    </div>`);
+  }
+  if (activeModules.explosion) {
+    moduleCards.push(`<div class="subcard">
+      <div class="subcard-head"><strong>着弾爆発 ${helpTip('×で元武器からの継承（-1）に戻します。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="explosion" data-enable="false" data-ultimate="true">×</button></div>
+      <div class="field-grid two">
+        ${numberInput(`${pfx}.explosionRadius`, '爆発半径 (-1で継承)', { min: -1, step: 0.5, ...fOpts('explosionRadius') })}
+        ${numberInput(`${pfx}.explosionDamage`, '爆発ダメージ (-1で継承/0基礎)', { min: -1, step: 0.5, ...fOpts('explosionDamage') })}
+      </div>
+    </div>`);
+  }
+  if (activeModules.fire) {
+    moduleCards.push(`<div class="subcard">
+      <div class="subcard-head"><strong>炎上付与 ${helpTip('×で元武器からの継承（-1）に戻します。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="fire" data-enable="false" data-ultimate="true">×</button></div>
+      <div class="field-grid two">
+        ${numberInput(`${pfx}.fireTicks`, '炎上時間 (-1で継承)', { min: -1, hint: u.fireTicks > 0 ? ticks(u.fireTicks) : '', ...fOpts('fireTicks') })}
+      </div>
+    </div>`);
+  }
+  if (activeModules.typeEffective) {
+    moduleCards.push(`<div class="subcard">
+      <div class="subcard-head"><strong>特効倍率 ${helpTip('×で元武器からの継承（空/-1）に戻します。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="typeEffective" data-enable="false" data-ultimate="true">×</button></div>
+      <div class="field-grid two">
+        ${arrayInput(`${pfx}.targetMobIds`, '特効対象モブID (空で継承)', { mono: true, ...fOpts('targetMobIds') })}
+        ${numberInput(`${pfx}.targetMultiplier`, '特効ダメージ倍率 (-1で継承)', { min: -1, step: 0.1, ...fOpts('targetMultiplier') })}
+      </div>
+    </div>`);
+  }
+
+  const addModuleButtons = [
+    ['shotgun', '散弾', '散弾パラメータを上書き設定します'],
+    ['centerSpread', '射撃精度', '射撃ブレとシフト時軽減率を上書き設定します'],
+    ['burst', 'バースト', 'バースト連射を上書き設定します'],
+    ['chain', '連鎖', '連鎖電撃を上書き設定します'],
+    ['explosion', '爆発', '着弾爆発を上書き設定します'],
+    ['fire', '炎上', '炎上時間を上書き設定します'],
+    ['typeEffective', '特効', '特効対象モブと倍率を上書き設定します']
+  ].filter(([k]) => !activeModules[k])
+   .map(([k, label, titleText]) => btn('toggle-weapon-module', `＋ ${label}`, 'secondary small', `data-path="${pfx}" data-module="${k}" data-enable="true" data-ultimate="true" title="${esc(titleText)}"`))
+   .join('');
+
+  const dgList = Object.values(downgrades);
+  const downgradeBanner = dgList.length
+    ? `<div class="callout error" style="margin-bottom:12px"><strong>⚠ 下位段階（${esc(prevLabel)}）より低性能な項目が ${dgList.length} 件あります:</strong> ${dgList.map(d => esc(d.label)).join(' / ')}</div>`
+    : '';
+
+  const nestedRestoreBtn = (key, label) => {
+    if (!prevSource || !Array.isArray(prevSource[key])) return '';
+    const prevArr = prevSource[key];
+    const curArr = u[key] || [];
+    if (JSON.stringify(prevArr) === JSON.stringify(curArr)) return '';
+    return `<div style="margin-top:6px"><button type="button" class="button secondary small" data-action="restore-field" data-path="${pfx}.${key}" data-value="${esc(JSON.stringify(prevArr))}">↺ ${esc(label)}を${esc(prevLabel)} (${prevArr.length}件) に復元</button></div>`;
+  };
+
+  return `${downgradeBanner}
+  <div class="callout"><strong>継承ルール:</strong> <code>-1</code>（貫通数・HS Gold・連鎖ダメ等は <code>-2</code>）または空欄の項目は、元武器の定義を自動継承します。各欄の下に <strong>${esc(prevLabel || '前段階')}</strong> の値を表示しており、変更時は「↺ 復元」で戻せます。</div>
+  <div class="section-title"><div><h2>基本性能</h2></div></div>
+  <div class="field-grid three">
+    ${numberInput(`${pfx}.level`, '強化レベル (1〜)', { min: 1, tip: '1から連番で段階を設定します。' })}
+    ${textInput(`${pfx}.displayName`, '強化後表示名', { tip: '例: &6Ultimate Pistol', ...fOpts('displayName') })}
+    ${textInput(`${pfx}.fireMode`, '射撃モード名 (空で継承)', { mono: true, datalist: 'dl-firemodes', placeholder: '空欄で元武器から継承', ...fOpts('fireMode') })}
+    ${selectInput(`${pfx}.deliveryMode`, '発射方式 (空で継承)', ENUMS.deliveryMode, fOpts('deliveryMode'))}
+    ${numberInput(`${pfx}.damage`, '基礎ダメージ', { min: 0.1, step: 0.5, ...fOpts('damage') })}
+    ${numberInput(`${pfx}.magazineSize`, 'マガジン装弾数', { min: 1, ...fOpts('magazineSize') })}
+    ${numberInput(`${pfx}.reserveAmmo`, '予備弾薬数', { min: 0, ...fOpts('reserveAmmo') })}
+    ${numberInput(`${pfx}.fireCooldownTicks`, '射撃間隔', { min: 0, hint: ticks(u.fireCooldownTicks), ...fOpts('fireCooldownTicks') })}
+    ${numberInput(`${pfx}.reloadTicks`, 'リロード時間', { min: 1, hint: ticks(u.reloadTicks), ...fOpts('reloadTicks') })}
+    ${numberInput(`${pfx}.range`, '射程距離', { min: 1, step: 1, ...fOpts('range') })}
+    ${numberInput(`${pfx}.pierceCount`, '貫通数 (-2で継承/-1無制限)', { min: -2, ...fOpts('pierceCount') })}
+    ${numberInput(`${pfx}.knockback`, 'ノックバック (-1で継承)', { min: -1, step: 0.1, ...fOpts('knockback') })}
+    ${numberInput(`${pfx}.goldPerHit`, '命中Gold', { min: 0, ...fOpts('goldPerHit') })}
+    ${numberInput(`${pfx}.headshotGold`, 'HS Gold (-2継承/-1通常)', { min: -2, ...fOpts('headshotGold') })}
+  </div>
+  <div class="field-grid" style="margin-top:10px">
+    ${textareaLinesInput(`${pfx}.lore`, '強化後Lore（空で元武器から継承）', { span: 2, rows: 2, placeholder: '空欄で元武器のLoreを継承します。', ...fOpts('lore') })}
+  </div>
+
+  <div class="section-title"><div><h2>攻撃モジュール（複数同時組み合わせ可能）</h2><p>変更したいモジュールだけ追加して上書きできます（×で元武器継承に戻ります）</p></div></div>
+  ${moduleCards.length ? moduleCards.join('') : '<div class="muted-row">上書きモジュールはありません（元武器のモジュール設定を継承中）。</div>'}
+  ${addModuleButtons ? `<div class="header-actions" style="margin-top:8px">${addModuleButtons}</div>` : ''}
+
+  ${renderWeaponPotionEffects(pfx, u.onHitPotionEffects, '空の場合は元武器の効果を継承します。')}
+  ${nestedRestoreBtn('onHitPotionEffects', '命中時ポーション効果')}
+  ${renderWeaponItemAttributes(pfx, u.itemAttributes)}
+  ${nestedRestoreBtn('itemAttributes', 'アイテム Attribute')}
+  ${renderWeaponHeldPotionEffects(pfx, u.heldPotionEffects)}
+  ${nestedRestoreBtn('heldPotionEffects', '所持時ポーション効果')}
+  <div class="section-title"><div><h2>演出・サウンド</h2></div></div>
+  <div class="field-grid three">
+    ${textInput(`${pfx}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', ...fOpts('particle') })}
+    ${textInput(`${pfx}.sound`, '射撃サウンド', { mono: true, datalist: 'dl-sounds', ...fOpts('sound') })}
+    ${numberInput(`${pfx}.soundVolume`, '射撃音量 (-1で継承)', { min: -1, step: 0.05, ...fOpts('soundVolume') })}
+    ${numberInput(`${pfx}.soundPitch`, '射撃ピッチ (-1で継承)', { min: -1, max: 2, step: 0.05, ...fOpts('soundPitch') })}
+  </div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -1516,6 +2044,9 @@ function renderShopForm(s, i) {
     ${t === 'ARMOR' && !isUpgrade && (s.armorTierId || state.detailMode) ? textInput(`${pfx}.armorTierId`, '防具TierID (旧互換・通常空欄)', { mono: true, placeholder: 'tier_1 / next', tip: '旧バージョン互換用のID指定（例: tier_1, next）。通常は空欄のままにして、上の「販売する防具Tier番号」を使用してください。番号が1以上指定されている場合は番号が優先されます。' }) : ''}
     ${t === 'PERK' ? selectInput(`${pfx}.perkId`, 'パークID', perkChoices(), { tip: '販売するパーク。' }) : ''}
     ${t === 'SKILL' ? selectInput(`${pfx}.skillId`, 'スキルID', skillChoices(), { tip: '販売するアクティブスキル。' }) : ''}
+    ${t === 'REPAIR' ? selectInput(`${pfx}.target`, '修理対象', ENUMS.repairTarget, { tip: '手に持っているアイテムのみ修理するか、所持中の修理可能な全アイテムを一括修理するかを選びます。' }) : ''}
+    ${t === 'REPAIR' ? numberInput(`${pfx}.repairAmount`, '回復耐久値 (0=全回復)', { min: 0, tip: '1回の修理で回復する耐久値。0 にすると最大値まで全回復します。' }) : ''}
+    ${t === 'REPAIR' ? selectInput(`${pfx}.weaponId`, '対象武器ID限定 (空で全種)', [['', '-- すべての武器/近接を対象 --'], ...weaponChoices(true)], { tip: '特定の銃だけ修理できる専用作業台にしたい場合に指定します。' }) : ''}
   </div>
   ${t === 'ARMOR' && isUpgrade ? '<p class="muted-note" style="margin-top:8px">※購入モードが UPGRADE のため、防具Tier番号の指定は無視され、「パーク・スキル・防具 → 防具Tier」の順番通りに次の段階が販売されます。</p>' : ''}
   ${t === 'ARMOR' && (!hasArmorTiers || (!isUpgrade && hasDirectArmorPieces)) ? `<div class="subcard" style="margin-top:10px"><div class="subcard-head"><strong>直指定防具パーツ (armorTiers未使用時のみ有効)</strong></div>${hasArmorTiers ? '<p class="muted-note" style="margin-bottom:8px">※現在「防具Tier」定義が存在するため、この直指定パーツは実行時に無視されます（防具Tier側を使用してください）。</p>' : ''}<div class="field-grid four">
@@ -1542,6 +2073,32 @@ function renderPowerSwitchForm(sw, i) {
   ${hologramFields(`${pfx}.hologram`)}`;
 }
 
+function renderSkillEffectList(listPath, list, kind = 'skillEffect') {
+  const isPowerUp = kind === 'powerUpEffect';
+  const types = isPowerUp ? ENUMS.powerUpEffectType : ENUMS.skillEffectType;
+  const targets = isPowerUp ? ENUMS.powerUpEffectTarget : ENUMS.skillEffectTarget;
+  const rows = (list || []).map((e, ei) => `<div class="subcard">
+    <div class="subcard-head"><strong>効果 #${ei + 1}: ${esc(e.type || '未設定')}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${listPath}" data-index="${ei}">×</button></div>
+    <div class="field-grid four">
+      ${selectInput(`${listPath}.${ei}.type`, '効果種別', types, { tip: '即時効果（HEAL, LIGHTNING, AOE_DAMAGE, EXPLOSION, NUKE, POTION_EFFECT, DASH, REFILL_AMMO, REVIVE_NEARBY/REVIVE_ALL）や時限バフ（DAMAGE_MULTIPLIER, BURST_COUNT, ACCURACY, NO_AMMO_CONSUME, SELF_REVIVE 等）を選択します。' })}
+      ${selectInput(`${listPath}.${ei}.target`, '対象範囲', targets)}
+      ${numberInput(`${listPath}.${ei}.range`, '効果半径 (-1で全体/親値)', { min: -1, step: 0.5 })}
+      ${numberInput(`${listPath}.${ei}.amount`, '効果量 / 倍率', { step: 0.05 })}
+      ${!isPowerUp ? numberInput(`${listPath}.${ei}.allyAmount`, '味方回復量 (-1でamountと同値)', { min: -1, step: 0.5 }) : ''}
+      ${numberInput(`${listPath}.${ei}.durationTicks`, '持続時間 (tick)', { min: 1, hint: ticks(e.durationTicks) })}
+      ${numberInput(`${listPath}.${ei}.amplifier`, 'ポーションLv (0=Lv1)', { min: 0 })}
+      ${textInput(`${listPath}.${ei}.potionType`, 'ポーション種別', { mono: true, datalist: 'dl-potions', placeholder: 'SPEED / REGENERATION' })}
+      ${numberInput(`${listPath}.${ei}.knockback`, 'ノックバック', { min: 0, step: 0.1 })}
+      ${numberInput(`${listPath}.${ei}.fireTicks`, '炎上時間 (tick)', { min: 0 })}
+      ${arrayInput(`${listPath}.${ei}.targetWeaponIds`, '対象武器ID (空で全武器)', { mono: true })}
+      ${arrayInput(`${listPath}.${ei}.targetFireModes`, '対象fireMode (空で全種)', { mono: true })}
+      ${arrayInput(`${listPath}.${ei}.targetMobIds`, '対象モブID (空で全モブ)', { mono: true })}
+    </div>
+  </div>`).join('');
+  return `<div class="section-title" style="margin-top:10px"><div><h2>効果リスト (${(list || []).length})</h2></div>${btn('add-nested-arr', '＋ 効果追加', 'secondary small', `data-path="${listPath}" data-kind="${kind}"`)}</div>
+  ${rows || '<div class="muted-row">追加効果はありません（上の「効果追加」から自由に組み合わせられます）。</div>'}`;
+}
+
 function renderTeamMachineForm(tm, i) {
   const pfx = `spatial.teamMachines.${i}`;
   const optRows = (tm.options || []).map((o, oi) => `<div class="subcard">
@@ -1551,17 +2108,22 @@ function renderTeamMachineForm(tm, i) {
     <div class="field-grid three">
       ${textInput(`${pfx}.options.${oi}.optionId`, 'オプションID', { mono: true })}
       ${textInput(`${pfx}.options.${oi}.displayName`, '表示名')}
-      ${selectInput(`${pfx}.options.${oi}.type`, '効果タイプ', ENUMS.teamOptionType, { tip: 'チーム全体に発動する効果の種類です。\n・AMMO_SUPPLY: 全員の弾薬を補充\n・FULL_REVIVE: 全員を蘇生\n・DRAGON_WRATH: 周囲広範囲に雷撃攻撃' })}
+      ${selectInput(`${pfx}.options.${oi}.type`, '効果タイプ', ENUMS.teamOptionType, { tip: '基本タイプ、または CUSTOM にして下の効果リスト・プリセットで自由に構成できます。' })}
       ${textInput(`${pfx}.options.${oi}.material`, 'GUIアイコン素材', { mono: true, datalist: 'dl-materials' })}
       ${numberInput(`${pfx}.options.${oi}.slot`, 'GUIスロット', { min: 0, max: 53, tip: 'インベントリGUI内の配置番号（0始まり）。重複不可。' })}
       ${numberInput(`${pfx}.options.${oi}.price`, '基本価格 (Gold)', { min: 0 })}
       ${numberInput(`${pfx}.options.${oi}.priceIncreasePerUse`, '使用毎の値上げ', { min: 0 })}
       ${numberInput(`${pfx}.options.${oi}.delayTicks`, '発動遅延', { min: 0, hint: ticks(o.delayTicks) })}
       ${numberInput(`${pfx}.options.${oi}.cooldownTicks`, 'クールダウン', { min: 0, hint: ticks(o.cooldownTicks) })}
-      ${numberInput(`${pfx}.options.${oi}.range`, '効果範囲 (DRAGON_WRATH)', { min: 0, step: 0.5 })}
-      ${numberInput(`${pfx}.options.${oi}.damage`, 'ダメージ (DRAGON_WRATH)', { min: 0, step: 1 })}
+      ${numberInput(`${pfx}.options.${oi}.range`, '効果範囲 (0=全体)', { min: 0, step: 0.5 })}
+      ${numberInput(`${pfx}.options.${oi}.damage`, 'ダメージ', { min: 0, step: 1 })}
+      ${arrayInput(`${pfx}.options.${oi}.presetIds`, '効果プリセットID', { mono: true, tip: 'effectPresets で定義したプリセットIDをカンマ区切りで指定します。' })}
+      ${textInput(`${pfx}.options.${oi}.sound`, '発動サウンド (空で既定)', { mono: true, datalist: 'dl-sounds' })}
+      ${numberInput(`${pfx}.options.${oi}.soundVolume`, '音量', { min: 0, step: 0.1 })}
+      ${numberInput(`${pfx}.options.${oi}.soundPitch`, 'ピッチ', { min: 0.5, max: 2, step: 0.1 })}
     </div>
     ${textareaLinesInput(`${pfx}.options.${oi}.lore`, '説明文 (1行ずつ)', { rows: 2 })}
+    ${renderSkillEffectList(`${pfx}.options.${oi}.effects`, o.effects, 'powerUpEffect')}
   </div>`).join('');
 
   return `<div class="field-grid three">
@@ -1689,17 +2251,23 @@ function renderProgressionView() {
     ['armorTiers', '防具Tier', contentArr('armorTiers').length],
     ['perks', 'パーク', contentArr('perks').length],
     ['skills', 'スキル', contentArr('skills').length],
-    ['powerUps', 'パワーアップ', contentArr('powerUps').length]
+    ['powerUps', 'パワーアップ', contentArr('powerUps').length],
+    ['effectPresets', '効果プリセット', contentArr('effectPresets').length]
   ];
   const tabsHtml = `<div class="subtabs">${tabs.map(([k, l, c]) =>
     `<button class="subtab ${tab === k ? 'active' : ''}" data-action="subtab" data-group="progression" data-tab="${k}">${l} <span class="chip">${c}</span></button>`
   ).join('')}</div>`;
 
   if (tab === 'armorTiers') {
+    const priorityCard = card(
+      '防具素材の強さ優先度 (マップ別設定)',
+      'ショップで購入・アップグレードする際、「今の装備より強いか」を判定する素材順序（左が最弱、右が最強）',
+      `<div class="field-grid">${arrayInput('content.armorMaterialPriority', '素材優先度 (弱い順・カンマ区切り)', { mono: true, tip: '左から弱い順に素材プレフィックス（または完全なMaterial名）を並べます。\n例: LEATHER, COPPER, GOLDEN, CHAINMAIL, IRON, DIAMOND, NETHERITE' })}</div>`
+    );
     return renderEntityCollection({
       root: 'content', key: 'armorTiers', idKey: 'tier', nameKey: 'tier', icon: '🛡',
       title: 'パーク・スキル・防具・パワーアップ', desc: '防具の段階的Tier構成を定義します。',
-      prefixHtml: tabsHtml,
+      prefixHtml: tabsHtml + priorityCard,
       sharedList: state.shared.armorTiers, sharedLabel: '共有防具Tier',
       labelFn: t => `Tier ${t.tier}`, subLabelFn: t => `${t.price} Gold`,
       renderForm: (t, i) => `<div class="field-grid">
@@ -1723,12 +2291,16 @@ function renderProgressionView() {
       renderForm: (p, i) => {
         const pfx = `content.perks.${i}`;
         const renderEffectRows = (listPath, list) => (list || []).map((e, ei) => `<div class="subcard">
-          <div class="subcard-head"><strong>効果 #${ei + 1}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${listPath}" data-index="${ei}">×</button></div>
+          <div class="subcard-head"><strong>効果 #${ei + 1}: ${esc(e.type || '未設定')}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${listPath}" data-index="${ei}">×</button></div>
           <div class="field-grid four">
-            ${selectInput(`${listPath}.${ei}.type`, '効果種別', ENUMS.perkEffectType)}
-            ${numberInput(`${listPath}.${ei}.amount`, '効果量', { step: 0.05, tip: '効果の強さです（効果タイプによって意味が変わります）。\n・MAX_HEALTH: 増えるHP量（2=ハート1個分）\n・QUICK_FIRE: 射撃間隔倍率（0.75なら25%短縮）\n・FAST_REVIVE: 蘇生時間倍率（0.5なら半分の時間）\n・ACCURACY: 中心軸ブレ軽減割合（0.25なら25%軽減）\n・SPEED 等: 付与レベルや倍率' })}
+            ${selectInput(`${listPath}.${ei}.type`, '効果種別', ENUMS.perkEffectType, { tip: '・POTION_EFFECT: 任意ポーション（下のポーション種別で指定）\n・SELF_REVIVE: 致死時に1回復活して消費\n・DAMAGE_MULTIPLIER / BURST_COUNT / ACCURACY / RELOAD_SPEED / NO_AMMO_CONSUME 等で武器性能も強化できます。' })}
+            ${numberInput(`${listPath}.${ei}.amount`, '効果量 / 倍率', { step: 0.05, tip: '効果の強さです。\n・MAX_HEALTH: 増えるHP量（2=ハート1個分）\n・QUICK_FIRE / RELOAD_SPEED: 間隔倍率（0.75なら25%短縮）\n・ACCURACY: ブレ軽減割合（0.25なら25%軽減）\n・SELF_REVIVE: 復活時HP（既定10）\n・DAMAGE_MULTIPLIER / BURST_COUNT 等: 倍率や加算数' })}
             ${numberInput(`${listPath}.${ei}.amplifier`, 'ポーションLv (0=Lv1)', { min: 0 })}
-            ${numberInput(`${listPath}.${ei}.durationTicks`, '付与持続tick', { min: 1 })}
+            ${numberInput(`${listPath}.${ei}.durationTicks`, '持続 / 無敵tick', { min: 1 })}
+            ${textInput(`${listPath}.${ei}.potionType`, 'ポーション種別 (POTION_EFFECT)', { mono: true, datalist: 'dl-potions', placeholder: 'REGENERATION' })}
+            ${arrayInput(`${listPath}.${ei}.targetWeaponIds`, '対象武器ID (空で全武器)', { mono: true })}
+            ${arrayInput(`${listPath}.${ei}.targetFireModes`, '対象fireMode (空で全種)', { mono: true })}
+            ${checkInput(`${listPath}.${ei}.consumeOnTrigger`, '発動時消費', { text: '発動したらパークを失う' })}
           </div>
         </div>`).join('');
         const levels = p.levels || [];
@@ -1749,6 +2321,9 @@ function renderProgressionView() {
           ${textInput(`${pfx}.icon`, 'アイコン素材', { mono: true, datalist: 'dl-materials' })}
           ${numberInput(`${pfx}.price`, 'デフォルト価格 (Gold)', { min: 0, tip: 'レベル別設定で価格が0（またはレベル別設定未使用）のときに使われる価格です。' })}
           ${numberInput(`${pfx}.maxLevel`, '最大レベル', { min: 1, tip: '2以上にすると同じパークを繰り返し購入してレベルアップできるようになります。\nレベル別設定がある場合は、そちらの最大レベル番号と大きい方が上限になります。' })}
+          ${numberInput(`${pfx}.maxUses`, '使用回数上限 (0=無制限 / -1=明示無制限)', { min: -1, tip: '発動時に消費される回数です。1以上でその回数発動後にパークを失います（SELF_REVIVE は 0 でも既定1回）。' })}
+          ${arrayInput(`${pfx}.presetIds`, '効果プリセットID', { mono: true })}
+          ${checkInput(`${pfx}.consumeOnTrigger`, '発動時消費', { text: '1回発動で消滅' })}
           ${checkInput(`${pfx}.enabled`, '有効', { text: '有効化' })}
           ${checkInput(`${pfx}.requiresPower`, '電源条件', { text: '電源ONが必要' })}
         </div>
@@ -1763,23 +2338,49 @@ function renderProgressionView() {
   if (tab === 'skills') {
     return renderEntityCollection({
       root: 'content', key: 'skills', idKey: 'skillId', nameKey: 'displayName', icon: '✧',
-      title: 'パーク・スキル・防具・パワーアップ', desc: 'アクティブスキル（Healing / Lightning Rod等）を編集します。',
+      title: 'パーク・スキル・防具・パワーアップ', desc: 'アクティブスキル（Healing / Lightning / CUSTOM等）を編集します。購入時は既存スキルと置換できます。',
       prefixHtml: tabsHtml,
       sharedList: state.shared.skills, sharedLabel: '共有スキル定義',
-      renderForm: (sk, i) => `<div class="field-grid three">
-        ${textInput(`content.skills.${i}.skillId`, 'スキルID', { mono: true })}
-        ${textInput(`content.skills.${i}.displayName`, '表示名')}
-        ${selectInput(`content.skills.${i}.type`, '種類', ENUMS.skillType)}
-        ${textInput(`content.skills.${i}.icon`, 'アイコン素材', { mono: true, datalist: 'dl-materials' })}
-        ${numberInput(`content.skills.${i}.price`, '価格 (Gold)', { min: 0 })}
-        ${numberInput(`content.skills.${i}.cooldownTicks`, 'クールダウン', { min: 0, hint: ticks(sk.cooldownTicks) })}
-        ${numberInput(`content.skills.${i}.range`, '効果範囲', { min: 0.5, step: 0.5 })}
-        ${numberInput(`content.skills.${i}.healAmount`, '自己回復量 (HEAL)', { min: 0, step: 0.5 })}
-        ${numberInput(`content.skills.${i}.allyHealAmount`, '味方回復量 (HEAL)', { min: 0, step: 0.5 })}
-        ${numberInput(`content.skills.${i}.damage`, 'ダメージ (LIGHTNING)', { min: 0, step: 1 })}
-        ${checkInput(`content.skills.${i}.enabled`, '有効', { text: '有効化' })}
-        ${checkInput(`content.skills.${i}.requiresPower`, '電源条件', { text: '電源ONが必要' })}
-      </div>`
+      renderForm: (sk, i) => {
+        const pfx = `content.skills.${i}`;
+        return `<div class="field-grid three">
+          ${textInput(`${pfx}.skillId`, 'スキルID', { mono: true })}
+          ${textInput(`${pfx}.displayName`, '表示名')}
+          ${selectInput(`${pfx}.type`, '種類 (effects使用時はCUSTOM)', ENUMS.skillType)}
+          ${textInput(`${pfx}.icon`, 'アイコン素材', { mono: true, datalist: 'dl-materials' })}
+          ${numberInput(`${pfx}.price`, '価格 (Gold)', { min: 0 })}
+          ${numberInput(`${pfx}.cooldownTicks`, 'クールダウン', { min: 0, hint: ticks(sk.cooldownTicks) })}
+          ${numberInput(`${pfx}.range`, '効果範囲', { min: 0.5, step: 0.5 })}
+          ${numberInput(`${pfx}.healAmount`, '自己回復量 (HEAL)', { min: 0, step: 0.5 })}
+          ${numberInput(`${pfx}.allyHealAmount`, '味方回復量 (HEAL)', { min: 0, step: 0.5 })}
+          ${numberInput(`${pfx}.damage`, 'ダメージ (LIGHTNING)', { min: 0, step: 1 })}
+          ${numberInput(`${pfx}.maxUses`, '使用回数上限 (0=無制限)', { min: 0, tip: '1以上にすると指定回数使った後にスキルが消滅します。' })}
+          ${arrayInput(`${pfx}.presetIds`, '効果プリセットID', { mono: true })}
+          ${textInput(`${pfx}.sound`, '発動サウンド', { mono: true, datalist: 'dl-sounds' })}
+          ${numberInput(`${pfx}.soundVolume`, '音量', { min: 0, step: 0.1 })}
+          ${numberInput(`${pfx}.soundPitch`, 'ピッチ', { min: 0.5, max: 2, step: 0.1 })}
+          ${checkInput(`${pfx}.consumeOnUse`, '1回使い切り', { text: '1回使用で消滅' })}
+          ${checkInput(`${pfx}.enabled`, '有効', { text: '有効化' })}
+          ${checkInput(`${pfx}.requiresPower`, '電源条件', { text: '電源ONが必要' })}
+        </div>
+        ${renderSkillEffectList(`${pfx}.effects`, sk.effects, 'skillEffect')}`;
+      }
+    });
+  }
+  if (tab === 'effectPresets') {
+    return renderEntityCollection({
+      root: 'content', key: 'effectPresets', idKey: 'presetId', nameKey: 'presetId', icon: '❖',
+      title: 'パーク・スキル・防具・パワーアップ', desc: 'パーク・スキル・パワーアップ・チームマシンで共通利用できる効果プリセットを定義します。',
+      prefixHtml: tabsHtml,
+      sharedList: state.shared.effectPresets, sharedLabel: '共有効果プリセット',
+      labelFn: pr => pr.presetId || '新規プリセット', subLabelFn: pr => `${(pr.effects || []).length} 効果`,
+      renderForm: (pr, i) => {
+        const pfx = `content.effectPresets.${i}`;
+        return `<div class="field-grid two">
+          ${textInput(`${pfx}.presetId`, 'プリセットID', { mono: true, tip: '他の設定の「効果プリセットID」欄から参照するID。' })}
+        </div>
+        ${renderSkillEffectList(`${pfx}.effects`, pr.effects, 'skillEffect')}`;
+      }
     });
   }
   // PowerUps + Round Patterns
@@ -1815,12 +2416,17 @@ function renderProgressionView() {
       ${textInput(`content.powerUps.${i}.powerUpId`, 'パワーアップID', { mono: true })}
       ${textInput(`content.powerUps.${i}.displayName`, '表示名')}
       ${textInput(`content.powerUps.${i}.color`, '装飾色コード', { mono: true, placeholder: '&a' })}
-      ${selectInput(`content.powerUps.${i}.type`, '効果種別', ENUMS.powerUpType)}
+      ${selectInput(`content.powerUps.${i}.type`, '効果種別 (effects使用時はCUSTOM)', ENUMS.powerUpType)}
       ${textInput(`content.powerUps.${i}.item`, 'ドロップアイテム素材', { mono: true, datalist: 'dl-materials' })}
       ${numberInput(`content.powerUps.${i}.durationTicks`, '効果持続時間 (0で即時)', { min: 0, hint: ticks(pu.durationTicks) })}
       ${numberInput(`content.powerUps.${i}.goldAmount`, 'Gold量 (BONUS_GOLD)', { min: 0 })}
       ${numberInput(`content.powerUps.${i}.despawnTicks`, 'ドロップ消滅時間', { min: 1, hint: ticks(pu.despawnTicks) })}
       ${numberInput(`content.powerUps.${i}.flashTicks`, '点滅開始時間', { min: 0, hint: ticks(pu.flashTicks) })}
+      ${selectInput(`content.powerUps.${i}.bossBarColor`, 'ボスバー色 (空で既定)', [['', '-- 既定 --'], ...ENUMS.bossBarColor.map(c => [c, c])])}
+      ${arrayInput(`content.powerUps.${i}.presetIds`, '効果プリセットID', { mono: true })}
+      ${textInput(`content.powerUps.${i}.sound`, '発動サウンド', { mono: true, datalist: 'dl-sounds' })}
+      ${numberInput(`content.powerUps.${i}.soundVolume`, '音量', { min: 0, step: 0.1 })}
+      ${numberInput(`content.powerUps.${i}.soundPitch`, 'ピッチ', { min: 0.5, max: 2, step: 0.1 })}
       ${checkInput(`content.powerUps.${i}.teamWide`, 'チーム共有', { text: 'チーム全員に適用' })}
       ${checkInput(`content.powerUps.${i}.enabled`, '有効', { text: '有効化' })}
     </div>
@@ -1829,7 +2435,8 @@ function renderProgressionView() {
       ${textInput(`content.powerUps.${i}.activationSubtitle`, '発動サブタイトル')}
       ${textInput(`content.powerUps.${i}.activationMessage`, '発動チャット通知')}
       ${textInput(`content.powerUps.${i}.expirationMessage`, '終了チャット通知')}
-    </div>`
+    </div>
+    ${renderSkillEffectList(`content.powerUps.${i}.effects`, pu.effects, 'powerUpEffect')}`
   });
 }
 
@@ -2400,11 +3007,12 @@ function makeDefaultObject(kind) {
     alwaysActivePotionEffects: () => ({ type: 'SPEED', amplifier: 0 }),
     mobs: () => defaultMob(nextId('mob', contentArr('mobs').map(x => x.mobId))),
     weapons: () => defaultWeapon(nextId('weapon', contentArr('weapons').map(x => x.weaponId))),
-    ultimates: () => ({ weaponId: weapon0, level: 1, displayName: 'Ultimate Weapon', fireMode: '', magazineSize: 15, reserveAmmo: 120, damage: 10, fireCooldownTicks: 8, reloadTicks: 25, range: 50, pierceCount: -2, knockback: -1, goldPerHit: 10, headshotGold: -2, particle: 'CRIT', sound: 'ENTITY_FIREWORK_ROCKET_BLAST', soundVolume: -1, soundPitch: -1, pelletCount: -1, spreadDegrees: -1, burstCount: -1, burstIntervalTicks: -1, chainTargets: -1, chainRadius: -1, chainDamageMultiplier: -1, chainDamage: -2, chainKnockback: -2, chainGold: null, fireTicks: -1, targetMobIds: [], targetMultiplier: -1, explosionRadius: -1, explosionDamage: -1, projectileVisualMaterial: '', projectileSpeed: -1, onHitPotionEffects: [] }),
+    ultimates: () => ({ weaponId: weapon0, level: 1, displayName: 'Ultimate Weapon', lore: [], fireMode: '', deliveryMode: '', magazineSize: 15, reserveAmmo: 120, damage: 10, fireCooldownTicks: 8, reloadTicks: 25, range: 50, pierceCount: -2, knockback: -1, goldPerHit: 10, headshotGold: -2, particle: 'CRIT', sound: 'ENTITY_FIREWORK_ROCKET_BLAST', soundVolume: -1, soundPitch: -1, pelletCount: -1, spreadDegrees: -1, centerYawSpread: -1, centerPitchSpread: -1, sneakSpreadMultiplier: -1, burstCount: -1, burstIntervalTicks: -1, chainTargets: -1, chainRadius: -1, chainDamageMultiplier: -1, chainDamage: -2, chainKnockback: -2, chainGold: null, fireTicks: -1, targetMobIds: [], targetMultiplier: -1, explosionRadius: -1, explosionDamage: -1, projectileVisualMaterial: '', projectileSpeed: -1, onHitPotionEffects: [], itemAttributes: [], heldPotionEffects: [] }),
     armorTiers: () => ({ tier: (contentArr('armorTiers').reduce((m, t) => Math.max(m, t.tier || 0), 0) + 1), price: 1000, armorPieces: { helmet: 'IRON_HELMET', chestplate: 'IRON_CHESTPLATE', leggings: 'IRON_LEGGINGS', boots: 'IRON_BOOTS' } }),
-    perks: () => ({ perkId: nextId('perk', contentArr('perks').map(x => x.perkId)), displayName: '新しいパーク', icon: 'NETHER_STAR', effects: [], price: 1000, enabled: true, requiresPower: false, maxLevel: 1 }),
-    skills: () => ({ skillId: nextId('skill', contentArr('skills').map(x => x.skillId)), displayName: '新しいスキル', icon: 'BLAZE_POWDER', type: 'HEAL', price: 1000, cooldownTicks: 400, range: 5, healAmount: 16, allyHealAmount: 8, damage: 0, enabled: true, requiresPower: false }),
-    powerUps: () => ({ powerUpId: nextId('powerup', contentArr('powerUps').map(x => x.powerUpId)), displayName: '新しいパワーアップ', color: '&a', type: 'MAX_AMMO', item: 'NETHER_STAR', enabled: true, durationTicks: 0, goldAmount: 0, despawnTicks: 1200, flashTicks: 200, teamWide: true, activationTitle: '', activationSubtitle: '&a{displayName}', activationMessage: '', expirationMessage: '' }),
+    perks: () => ({ perkId: nextId('perk', contentArr('perks').map(x => x.perkId)), displayName: '新しいパーク', icon: 'NETHER_STAR', effects: [], presetIds: [], price: 1000, enabled: true, requiresPower: false, maxLevel: 1, maxUses: 0, consumeOnTrigger: false }),
+    skills: () => ({ skillId: nextId('skill', contentArr('skills').map(x => x.skillId)), displayName: '新しいスキル', icon: 'BLAZE_POWDER', type: 'HEAL', price: 1000, cooldownTicks: 400, range: 5, healAmount: 16, allyHealAmount: 8, damage: 0, enabled: true, requiresPower: false, effects: [], presetIds: [], maxUses: 0, consumeOnUse: false, sound: '', soundVolume: 1, soundPitch: 1 }),
+    powerUps: () => ({ powerUpId: nextId('powerup', contentArr('powerUps').map(x => x.powerUpId)), displayName: '新しいパワーアップ', color: '&a', type: 'MAX_AMMO', item: 'NETHER_STAR', enabled: true, durationTicks: 0, goldAmount: 0, despawnTicks: 1200, flashTicks: 200, teamWide: true, activationTitle: '', activationSubtitle: '&a{displayName}', activationMessage: '', expirationMessage: '', bossBarColor: '', sound: '', soundVolume: 1, soundPitch: 1, effects: [], presetIds: [] }),
+    effectPresets: () => ({ presetId: nextId('preset', contentArr('effectPresets').map(x => x.presetId)), effects: [] }),
     powerUpRoundPatterns: () => ({ powerUpId: allPowerUps()[0]?.powerUpId || '', patternIds: [], customPatterns: [[2, 5]] }),
     playerSpawns: () => defaultLocation(world),
     areas: () => ({ areaId: nextId('area', spatialArr('areas').map(x => x.areaId)), displayName: '新しいエリア', bounds: [] }),
@@ -2419,10 +3027,14 @@ function makeDefaultObject(kind) {
     leaderboardHolograms: () => ({ hologramId: nextId('lb', spatialArr('leaderboardHolograms').map(x => x.hologramId)), location: defaultLocation(world), metric: 'wins', difficultyId: '', period: 'lifetime', clickAction: 'period', enabled: true, hologram: defaultHologram(3.25) }),
     scriptedInteractions: () => ({ interactionId: nextId('script', spatialArr('scriptedInteractions').map(x => x.interactionId)), areaId: area0, location: defaultLocation(world), interactionRange: 2.0, enabled: true, oneTimeScope: 'ARENA', randomGroup: '', actions: [], wrongActions: [] }),
     weaponPotion: () => ({ type: 'SLOWNESS', durationTicks: 100, amplifier: 0, criticalOnly: false }),
-    teamOption: () => ({ optionId: 'opt', displayName: 'New Option', type: 'AMMO_SUPPLY', material: 'NETHER_STAR', slot: 13, price: 1000, priceIncreasePerUse: 0, delayTicks: 0, cooldownTicks: 0, range: 0, damage: 0, lore: [] }),
+    itemAttribute: () => ({ attribute: 'MOVEMENT_SPEED', amount: 0.0, operation: 'ADD_NUMBER', slot: 'MAINHAND' }),
+    heldPotion: () => ({ type: 'SPEED', amplifier: 0, ambient: true, particles: false, icon: true }),
+    skillEffect: () => ({ type: 'POTION_EFFECT', target: 'SELF', range: -1, amount: 1.0, allyAmount: -1, durationTicks: 100, amplifier: 0, potionType: 'SPEED', knockback: 0, fireTicks: 0, targetWeaponIds: [], targetFireModes: [], targetMobIds: [] }),
+    powerUpEffect: () => ({ type: 'POTION_EFFECT', target: 'TEAM', range: -1, amount: 1.0, durationTicks: 200, amplifier: 0, potionType: 'SPEED', knockback: 0, fireTicks: 0, targetWeaponIds: [], targetFireModes: [], targetMobIds: [] }),
+    teamOption: () => ({ optionId: 'opt', displayName: 'New Option', type: 'AMMO_SUPPLY', material: 'NETHER_STAR', slot: 13, price: 1000, priceIncreasePerUse: 0, delayTicks: 0, cooldownTicks: 0, range: 0, damage: 0, lore: [], effects: [], presetIds: [], sound: '', soundVolume: 1, soundPitch: 1.5 }),
     chestWeapon: () => ({ weaponId: weapon0, weight: 1 }),
     scriptedAction: () => ({ type: 'MESSAGE', delayTicks: 0, message: '', amount: 0, minAmount: 0, maxAmount: 0, effect: 'SPEED', durationTicks: 100, amplifier: 0, destination: defaultLocation(world), sound: 'ENTITY_EXPERIENCE_ORB_PICKUP', title: '', subtitle: '' }),
-    perkEffect: () => ({ type: 'MAX_HEALTH', amount: 4, amplifier: 0, durationTicks: 40 }),
+    perkEffect: () => ({ type: 'MAX_HEALTH', amount: 4, amplifier: 0, durationTicks: 40, potionType: '', targetWeaponIds: [], targetFireModes: [], consumeOnTrigger: false }),
     perkLevel: () => ({ level: 1, price: 500, effects: [{ type: 'MAX_HEALTH', amount: 4, amplifier: 0, durationTicks: 40 }] }),
     bounds: () => ({ min: { world, x: 0, y: 64, z: 0, yaw: 0, pitch: 0 }, max: { world, x: 10, y: 70, z: 10, yaw: 0, pitch: 0 } }),
     doorRegion: () => ({ world, minX: 0, minY: 64, minZ: 0, maxX: 0, maxY: 66, maxZ: 2 }),
@@ -2557,6 +3169,11 @@ function bindDynamic() {
   if (search) search.addEventListener('input', () => { state.query = search.value; render(); });
   const sort = document.querySelector('[data-role="sort"]');
   if (sort) sort.addEventListener('change', () => { state.sort = sort.value; render(); });
+  const tierSel = document.querySelector('[data-role="ultimate-tier-select"]');
+  if (tierSel) tierSel.addEventListener('change', () => {
+    state.selected['content.ultimates.tier'] = tierSel.value;
+    render();
+  });
 }
 
 document.addEventListener('dragenter', e => {
@@ -2680,6 +3297,7 @@ document.addEventListener('click', e => {
     if (!target) return;
     const mod = el.dataset.module;
     const enable = el.dataset.enable === 'true';
+    const isUltimate = el.dataset.ultimate === 'true';
     mutate(() => {
       const defaults = enable ? {
         shotgun: { pelletCount: 6, spreadDegrees: 15 },
@@ -2692,6 +3310,14 @@ document.addEventListener('click', e => {
         typeEffective: { targetMultiplier: 1.5 },
         recoil: { recoilYaw: 0, recoilPitch: 2.5, recoilYawSpread: 3, recoilPitchSpread: 1 },
         recoilPush: { recoilPushForward: -0.6, recoilPushRight: 0, recoilPushUp: 0.25 }
+      } : isUltimate ? {
+        shotgun: { pelletCount: -1, spreadDegrees: -1 },
+        centerSpread: { centerYawSpread: -1, centerPitchSpread: -1, sneakSpreadMultiplier: -1 },
+        burst: { burstCount: -1, burstIntervalTicks: -1 },
+        chain: { chainTargets: -1, chainRadius: -1, chainDamageMultiplier: -1, chainDamage: -2, chainKnockback: -2, chainGold: null },
+        explosion: { explosionRadius: -1, explosionDamage: -1 },
+        fire: { fireTicks: -1 },
+        typeEffective: { targetMobIds: [], targetMultiplier: -1 }
       } : {
         shotgun: { pelletCount: 1, spreadDegrees: 0 },
         centerSpread: { centerYawSpread: 0, centerPitchSpread: 0, sneakSpreadMultiplier: 1 },
@@ -2710,7 +3336,91 @@ document.addEventListener('click', e => {
           (mod === 'chain' && target.fireMode === 'CHAIN') ||
           (mod === 'fire' && target.fireMode === 'FIRE') ||
           (mod === 'typeEffective' && target.fireMode === 'TYPE_EFFECTIVE'))) {
-        target.fireMode = 'SINGLE';
+        target.fireMode = isUltimate ? '' : 'SINGLE';
+      }
+    });
+    return;
+  }
+  if (act === 'select-ultimate-weapon') {
+    state.selected['content.ultimates.weapon'] = el.dataset.weaponId;
+    delete state.selected['content.ultimates.tier'];
+    render();
+    return;
+  }
+  if (act === 'restore-field') {
+    const path = el.dataset.path;
+    const raw = el.dataset.value;
+    if (!path || raw === undefined) return;
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch { return; }
+    mutate(() => pathSet(state.project, path, deepClone(parsed)));
+    return;
+  }
+  if (act === 'add-ultimate-tier') {
+    const weaponId = el.dataset.weaponId || state.selected['content.ultimates.weapon'] || allWeapons()[0]?.weaponId || 'pistol';
+    const baseWeapon = allWeapons().find(w => w.weaponId === weaponId);
+    mutate(p => {
+      p.content.ultimates ??= [];
+      const existing = p.content.ultimates.filter(u => u.weaponId === weaponId).sort((a, b) => (a.level || 1) - (b.level || 1));
+      const nextLevel = existing.length ? Math.max(...existing.map(u => Number(u.level) || 1)) + 1 : 1;
+      let obj;
+      if (existing.length) {
+        obj = deepClone(existing[existing.length - 1]);
+        obj.weaponId = weaponId;
+        obj.level = nextLevel;
+      } else {
+        obj = makeDefaultObject('ultimates');
+        obj.weaponId = weaponId;
+        obj.level = 1;
+        if (baseWeapon) {
+          const copyKeys = [
+            'fireMode', 'deliveryMode', 'magazineSize', 'reserveAmmo', 'damage',
+            'fireCooldownTicks', 'reloadTicks', 'range', 'pierceCount', 'knockback',
+            'goldPerHit', 'headshotGold', 'particle', 'sound', 'soundVolume', 'soundPitch',
+            'pelletCount', 'spreadDegrees', 'centerYawSpread', 'centerPitchSpread',
+            'sneakSpreadMultiplier', 'burstCount', 'burstIntervalTicks', 'chainTargets',
+            'chainRadius', 'chainDamageMultiplier', 'chainDamage', 'chainKnockback',
+            'chainGold', 'fireTicks', 'targetMultiplier', 'explosionRadius',
+            'explosionDamage', 'projectileVisualMaterial', 'projectileSpeed'
+          ];
+          copyKeys.forEach(k => {
+            if (baseWeapon[k] !== undefined) obj[k] = baseWeapon[k];
+          });
+          obj.lore = deepClone(baseWeapon.lore || []);
+          obj.targetMobIds = deepClone(baseWeapon.targetMobIds || []);
+          obj.onHitPotionEffects = deepClone(baseWeapon.onHitPotionEffects || []);
+          obj.itemAttributes = deepClone(baseWeapon.itemAttributes || []);
+          obj.heldPotionEffects = deepClone(baseWeapon.heldPotionEffects || []);
+          obj.displayName = `&6Ultimate ${(baseWeapon.displayName || weaponId).replace(/^(&[0-9a-fk-or])+/i, '')}`;
+        }
+      }
+      p.content.ultimates.push(obj);
+      state.selected['content.ultimates.weapon'] = weaponId;
+      state.selected['content.ultimates.tier'] = String(nextLevel);
+    });
+    return;
+  }
+  if (act === 'dup-ultimate-tier') {
+    const idx = Number(el.dataset.index);
+    mutate(p => {
+      const src = p.content.ultimates[idx];
+      if (!src) return;
+      const copy = deepClone(src);
+      const maxLv = p.content.ultimates.filter(u => u.weaponId === src.weaponId).reduce((m, u) => Math.max(m, Number(u.level) || 1), 0);
+      copy.level = maxLv + 1;
+      p.content.ultimates.splice(idx + 1, 0, copy);
+      state.selected['content.ultimates.weapon'] = copy.weaponId;
+      state.selected['content.ultimates.tier'] = String(copy.level);
+    });
+    return;
+  }
+  if (act === 'del-ultimate-tier') {
+    const idx = Number(el.dataset.index);
+    mutate(p => {
+      const removed = p.content.ultimates.splice(idx, 1)[0];
+      if (removed) {
+        const remaining = p.content.ultimates.filter(u => u.weaponId === removed.weaponId).sort((a, b) => (a.level || 1) - (b.level || 1));
+        state.selected['content.ultimates.tier'] = remaining[0] ? String(remaining[0].level) : '';
       }
     });
     return;
