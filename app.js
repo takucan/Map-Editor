@@ -123,7 +123,7 @@ const SUGGESTIONS = {
   particles: ['CRIT', 'ELECTRIC_SPARK', 'FLAME', 'SMOKE', 'LARGE_SMOKE', 'EXPLOSION', 'EXPLOSION_EMITTER', 'ENCHANT', 'DUST', 'HEART', 'SOUL_FIRE_FLAME', 'WITCH'],
   potions: ['SPEED', 'SLOWNESS', 'HASTE', 'MINING_FATIGUE', 'STRENGTH', 'INSTANT_HEALTH', 'INSTANT_DAMAGE', 'JUMP_BOOST', 'NAUSEA', 'REGENERATION', 'RESISTANCE', 'FIRE_RESISTANCE', 'WATER_BREATHING', 'INVISIBILITY', 'BLINDNESS', 'NIGHT_VISION', 'HUNGER', 'WEAKNESS', 'POISON', 'WITHER', 'HEALTH_BOOST', 'ABSORPTION', 'SATURATION', 'GLOWING', 'LEVITATION', 'SLOW_FALLING'],
   attributes: ['MOVEMENT_SPEED', 'ATTACK_SPEED', 'ATTACK_DAMAGE', 'MAX_HEALTH', 'ARMOR', 'ARMOR_TOUGHNESS', 'KNOCKBACK_RESISTANCE', 'SCALE', 'GRAVITY', 'JUMP_STRENGTH', 'STEP_HEIGHT'],
-  fireModes: ['SINGLE', 'PIERCING_SINGLE', 'SHOTGUN', 'BURST', 'CHAIN', 'FIRE', 'TYPE_EFFECTIVE', 'PROJECTILE_EXPLOSIVE', 'PROJECTILE_EFFECT', 'SPECIAL']
+  fireModes: ['SINGLE', 'PROJECTILE_EFFECT', 'SPECIAL']
 };
 
 function populateDatalists() {
@@ -1402,17 +1402,18 @@ function renderWeaponPotionEffects(pfx, effects, emptyMessage = '命中時ポー
 function renderWeaponForm(w, i) {
   const pfx = `content.weapons.${i}`;
   const mode = (w.fireMode || 'SINGLE').toUpperCase();
+  const delivery = (w.deliveryMode || '').toUpperCase();
 
-  const isProj = mode === 'PROJECTILE_EXPLOSIVE' || mode === 'PROJECTILE_EFFECT';
+  const isProj = delivery === 'PROJECTILE' || (!delivery && (mode === 'PROJECTILE_EXPLOSIVE' || mode === 'PROJECTILE_EFFECT'));
   const activeModules = {
-    shotgun: (w.pelletCount || 1) > 1 || (w.spreadDegrees || 0) > 0 || mode === 'SHOTGUN',
+    shotgun: (w.pelletCount || 1) > 1 || (w.spreadDegrees || 0) > 0,
     centerSpread: (w.centerYawSpread || 0) > 0 || (w.centerPitchSpread || 0) > 0,
-    burst: (w.burstCount || 1) > 1 || mode === 'BURST',
-    chain: (w.chainTargets || 0) > 0 || (w.chainRadius || 0) > 0 || mode === 'CHAIN',
-    explosion: (w.explosionRadius || 0) > 0 || mode === 'PROJECTILE_EXPLOSIVE',
-    special: (w.specialRadius || 0) > 0 || mode === 'SPECIAL',
-    fire: (w.fireTicks || 0) > 0 || mode === 'FIRE',
-    typeEffective: (w.targetMobIds || []).length > 0 || (w.targetMultiplier != null && w.targetMultiplier !== 1) || mode === 'TYPE_EFFECTIVE',
+    burst: (w.burstCount || 1) > 1,
+    chain: (w.chainTargets || 0) > 0 || (w.chainRadius || 0) > 0,
+    explosion: (w.explosionRadius || 0) > 0,
+    special: (w.specialRadius || 0) > 0 || delivery === 'SPECIAL' || (!delivery && mode === 'SPECIAL'),
+    fire: (w.fireTicks || 0) > 0,
+    typeEffective: (w.targetMobIds || []).length > 0 || (w.targetMultiplier != null && w.targetMultiplier !== 1),
     recoil: (w.recoilYaw || 0) !== 0 || (w.recoilPitch || 0) !== 0 || (w.recoilYawSpread || 0) > 0 || (w.recoilPitchSpread || 0) > 0,
     recoilPush: (w.recoilPushForward || 0) !== 0 || (w.recoilPushRight || 0) !== 0 || (w.recoilPushUp || 0) !== 0
   };
@@ -1548,8 +1549,8 @@ function renderWeaponForm(w, i) {
     ${textInput(`${pfx}.weaponId`, '武器ID', { mono: true, tip: 'ショップや初期武器で参照するID。' })}
     ${textInput(`${pfx}.displayName`, '表示名', { tip: 'アイテム名やショップ表示名（&色コード可）。' })}
     ${textInput(`${pfx}.material`, '素材', { mono: true, datalist: 'dl-materials', tip: '銃アイコンとなるBukkit Material名。' })}
-    ${textInput(`${pfx}.fireMode`, '射撃モード名', { mono: true, datalist: 'dl-firemodes', tip: '任意の射撃モード名を指定できます（例: SINGLE, SHOTGUN, BURST, PROJECTILE_EFFECT, または独自の PLASMA_BURST など）。\nパークやスキルの「対象fireMode」での絞り込みにも使われます。' })}
-    ${selectInput(`${pfx}.deliveryMode`, '発射方式 (空で自動推論)', ENUMS.deliveryMode, { tip: '弾の発射方式を明示します。空欄の場合は fireMode 名から自動判定されます。' })}
+    ${textInput(`${pfx}.fireMode`, '射撃モード名 (分類タグ)', { mono: true, datalist: 'dl-firemodes', tip: '武器の分類タグ名です（例: SINGLE, PROJECTILE_EFFECT, SPECIAL、または独自の RIFLE, PLASMA 等）。\nパークやスキルの「対象fireMode」での絞り込みに使われます。\n※ 散弾・バースト・連鎖・爆発・炎上などの追加効果は、下の「攻撃モジュール」から個別に組み合わせてください。' })}
+    ${selectInput(`${pfx}.deliveryMode`, '発射方式（排他）', ENUMS.deliveryMode, { tip: '排他的な弾の発射方式を選択します：\n・HITSCAN: 即着弾（通常の銃・散弾・バースト・連鎖等）\n・PROJECTILE: 飛翔体（雪玉などの実体弾を発射）\n・SPECIAL: 周囲攻撃（弾を飛ばさず周囲に衝撃波）\n空欄の場合は fireMode 名から自動推論されます。' })}
     ${numberInput(`${pfx}.damage`, '基礎ダメージ', { min: 0.1, step: 0.5, tip: '1発（ショットガンは1ペレット）あたりのダメージ。' })}
     ${numberInput(`${pfx}.magazineSize`, 'マガジン装弾数', { min: 1, tip: '1リロードで撃てる弾数。' })}
     ${numberInput(`${pfx}.reserveAmmo`, '予備弾薬数', { min: 0, tip: '所持できる予備弾薬の最大数。' })}
@@ -1917,17 +1918,18 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
   };
   const fOpts = key => ({ ...dg(key), ...prevOpt(key) });
   const resolvedMode = (u.fireMode || baseWeapon?.fireMode || 'SINGLE').toUpperCase();
-  const isProj = resolvedMode === 'PROJECTILE_EXPLOSIVE' || resolvedMode === 'PROJECTILE_EFFECT' || !!u.projectileVisualMaterial || (u.projectileSpeed != null && u.projectileSpeed > 0);
+  const resolvedDelivery = (u.deliveryMode || baseWeapon?.deliveryMode || '').toUpperCase();
+  const isProj = resolvedDelivery === 'PROJECTILE' || (!resolvedDelivery && (resolvedMode === 'PROJECTILE_EXPLOSIVE' || resolvedMode === 'PROJECTILE_EFFECT')) || !!u.projectileVisualMaterial || (u.projectileSpeed != null && u.projectileSpeed > 0);
 
   const activeModules = {
-    shotgun: (u.pelletCount != null && u.pelletCount > 1) || (u.spreadDegrees != null && u.spreadDegrees > 0) || resolvedMode === 'SHOTGUN',
+    shotgun: (u.pelletCount != null && u.pelletCount > 1) || (u.spreadDegrees != null && u.spreadDegrees > 0),
     centerSpread: (u.centerYawSpread != null && u.centerYawSpread >= 0) || (u.centerPitchSpread != null && u.centerPitchSpread >= 0) || (u.sneakSpreadMultiplier != null && u.sneakSpreadMultiplier >= 0),
-    burst: (u.burstCount != null && u.burstCount > 1) || (u.burstIntervalTicks != null && u.burstIntervalTicks > 0) || resolvedMode === 'BURST',
-    chain: (u.chainTargets != null && u.chainTargets >= 0) || (u.chainRadius != null && u.chainRadius >= 0) || resolvedMode === 'CHAIN',
-    explosion: (u.explosionRadius != null && u.explosionRadius >= 0) || (u.explosionDamage != null && u.explosionDamage >= 0) || resolvedMode === 'PROJECTILE_EXPLOSIVE',
-    special: (u.specialRadius != null && u.specialRadius >= 0) || (u.specialMaxTargets != null && u.specialMaxTargets >= 0) || resolvedMode === 'SPECIAL',
-    fire: (u.fireTicks != null && u.fireTicks >= 0) || resolvedMode === 'FIRE',
-    typeEffective: (u.targetMobIds || []).length > 0 || (u.targetMultiplier != null && u.targetMultiplier >= 0) || resolvedMode === 'TYPE_EFFECTIVE',
+    burst: (u.burstCount != null && u.burstCount > 1) || (u.burstIntervalTicks != null && u.burstIntervalTicks > 0),
+    chain: (u.chainTargets != null && u.chainTargets >= 0) || (u.chainRadius != null && u.chainRadius >= 0),
+    explosion: (u.explosionRadius != null && u.explosionRadius >= 0) || (u.explosionDamage != null && u.explosionDamage >= 0),
+    special: (u.specialRadius != null && u.specialRadius >= 0) || (u.specialMaxTargets != null && u.specialMaxTargets >= 0) || resolvedDelivery === 'SPECIAL' || (!resolvedDelivery && resolvedMode === 'SPECIAL'),
+    fire: u.fireTicks != null && u.fireTicks >= 0,
+    typeEffective: (u.targetMobIds || []).length > 0 || (u.targetMultiplier != null && u.targetMultiplier >= 0),
     recoil: u.recoilYaw != null || u.recoilPitch != null || (u.recoilYawSpread != null && u.recoilYawSpread >= 0) || (u.recoilPitchSpread != null && u.recoilPitchSpread >= 0),
     recoilPush: u.recoilPushForward != null || u.recoilPushRight != null || u.recoilPushUp != null
   };
@@ -2120,26 +2122,26 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
   <div class="field-grid three">
     ${!u.weaponId ? selectInput(`${pfx}.weaponId`, '元武器ID（未設定）', weaponChoices(true), { tip: 'この空データに元武器を割り当てるか、下の「このティアを削除」で削除できます。' }) : ''}
     ${numberInput(`${pfx}.level`, '強化レベル (1〜)', { min: 1, tip: '1から連番で段階を設定します。' })}
-    ${textInput(`${pfx}.displayName`, '強化後表示名', { tip: '例: &6Ultimate Pistol', ...fOpts('displayName') })}
-    ${textInput(`${pfx}.fireMode`, '射撃モード名 (空で継承)', { mono: true, datalist: 'dl-firemodes', placeholder: '空欄で元武器から継承', ...fOpts('fireMode') })}
-    ${selectInput(`${pfx}.deliveryMode`, '発射方式 (空で継承)', ENUMS.deliveryMode, fOpts('deliveryMode'))}
-    ${numberInput(`${pfx}.damage`, '基礎ダメージ', { min: 0.1, step: 0.5, ...fOpts('damage') })}
-    ${numberInput(`${pfx}.magazineSize`, 'マガジン装弾数', { min: 1, ...fOpts('magazineSize') })}
-    ${numberInput(`${pfx}.reserveAmmo`, '予備弾薬数', { min: 0, ...fOpts('reserveAmmo') })}
-    ${numberInput(`${pfx}.fireCooldownTicks`, '射撃間隔', { min: 0, hint: ticks(u.fireCooldownTicks), ...fOpts('fireCooldownTicks') })}
-    ${numberInput(`${pfx}.reloadTicks`, 'リロード時間', { min: 1, hint: ticks(u.reloadTicks), ...fOpts('reloadTicks') })}
-    ${numberInput(`${pfx}.range`, '射程距離', { min: 1, step: 1, ...fOpts('range') })}
-    ${numberInput(`${pfx}.pierceCount`, '貫通数 (-2で継承/-1無制限)', { min: -2, ...fOpts('pierceCount') })}
-    ${numberInput(`${pfx}.knockback`, 'ノックバック (-1で継承)', { min: -1, step: 0.1, ...fOpts('knockback') })}
-    ${numberInput(`${pfx}.goldPerHit`, '命中Gold', { min: 0, ...fOpts('goldPerHit') })}
-    ${numberInput(`${pfx}.headshotGold`, 'HS Gold (-2継承/-1通常)', { min: -2, ...fOpts('headshotGold') })}
-    ${numberInput(`${pfx}.headshotDamageMultiplier`, 'HSダメージ倍率 (-1で継承)', { min: -1, step: 0.1, ...fOpts('headshotDamageMultiplier') })}
-    ${numberInput(`${pfx}.headshotKnockbackMultiplier`, 'HSノックバック倍率 (-1で継承)', { min: -1, step: 0.1, ...fOpts('headshotKnockbackMultiplier') })}
+    ${textInput(`${pfx}.displayName`, '強化後表示名', { tip: 'アイテム名やショップ表示名（&色コード可）。例: &6Ultimate Pistol', ...fOpts('displayName') })}
+    ${textInput(`${pfx}.fireMode`, '射撃モード名 (空で継承)', { mono: true, datalist: 'dl-firemodes', placeholder: '空欄で元武器から継承', tip: '武器の分類タグ名です（パークやスキルの対象絞り込み用）。空欄時は元武器から継承します。\n※ 散弾・バースト・連鎖・爆発・炎上等は下の「攻撃モジュール」で設定してください。', ...fOpts('fireMode') })}
+    ${selectInput(`${pfx}.deliveryMode`, '発射方式（排他・空で継承）', ENUMS.deliveryMode, { tip: '排他的な弾の発射方式（HITSCAN / PROJECTILE / SPECIAL）を指定します。空欄時は元武器から継承します。', ...fOpts('deliveryMode') })}
+    ${numberInput(`${pfx}.damage`, '基礎ダメージ', { min: 0.1, step: 0.5, tip: '1発（ショットガンは1ペレット）あたりの基礎ダメージ。', ...fOpts('damage') })}
+    ${numberInput(`${pfx}.magazineSize`, 'マガジン装弾数', { min: 1, tip: '1リロードで撃てる弾数。', ...fOpts('magazineSize') })}
+    ${numberInput(`${pfx}.reserveAmmo`, '予備弾薬数', { min: 0, tip: '所持できる予備弾薬の最大数。', ...fOpts('reserveAmmo') })}
+    ${numberInput(`${pfx}.fireCooldownTicks`, '射撃間隔', { min: 0, hint: ticks(u.fireCooldownTicks), tip: '発射ごとのクールダウンtick（20tick=1秒）。', ...fOpts('fireCooldownTicks') })}
+    ${numberInput(`${pfx}.reloadTicks`, 'リロード時間', { min: 1, hint: ticks(u.reloadTicks), tip: 'リロード完了までにかかるtick（20tick=1秒）。', ...fOpts('reloadTicks') })}
+    ${numberInput(`${pfx}.range`, '射程距離', { min: 1, step: 1, tip: '弾が届く最大距離（ブロック）。', ...fOpts('range') })}
+    ${numberInput(`${pfx}.pierceCount`, '貫通数 (-2で継承/-1無制限)', { min: -2, tip: '1発の弾が敵を貫通できる回数です。\n・-2: 元武器から継承\n・0: 貫通しない\n・1以上: 指定回数貫通\n・-1: 無制限に貫通', ...fOpts('pierceCount') })}
+    ${numberInput(`${pfx}.knockback`, 'ノックバック (-1で継承)', { min: -1, step: 0.1, tip: '命中時にモブを押し戻す強さ（-1で元武器から継承）。', ...fOpts('knockback') })}
+    ${numberInput(`${pfx}.goldPerHit`, '命中Gold', { min: 0, tip: '命中時に獲得するGold。', ...fOpts('goldPerHit') })}
+    ${numberInput(`${pfx}.headshotGold`, 'HS Gold (-2継承/-1通常)', { min: -2, tip: 'ヘッドショット命中時の獲得Gold（-2で元武器継承、-1で命中Goldと同額）。', ...fOpts('headshotGold') })}
+    ${numberInput(`${pfx}.headshotDamageMultiplier`, 'HSダメージ倍率 (-1で継承)', { min: -1, step: 0.1, tip: 'ヘッドショット時のダメージ倍率（-1で元武器から継承）。', ...fOpts('headshotDamageMultiplier') })}
+    ${numberInput(`${pfx}.headshotKnockbackMultiplier`, 'HSノックバック倍率 (-1で継承)', { min: -1, step: 0.1, tip: 'ヘッドショット時のノックバック倍率（-1で元武器から継承）。', ...fOpts('headshotKnockbackMultiplier') })}
   </div>
   <div class="field-grid three" style="margin-top:10px">
-    ${triBoolInput(`${pfx}.infiniteAmmo`, '無限弾薬 (nullで継承)', fOpts('infiniteAmmo'))}
-    ${triBoolInput(`${pfx}.autoReloadOnEmpty`, '自動リロード (nullで継承)', fOpts('autoReloadOnEmpty'))}
-    ${triBoolInput(`${pfx}.headshotArmorPierce`, 'HS防具貫通 (nullで継承)', fOpts('headshotArmorPierce'))}
+    ${triBoolInput(`${pfx}.infiniteAmmo`, '無限弾薬 (nullで継承)', { tip: 'trueにすると予備弾が減らなくなります（nullで元武器から継承）。', ...fOpts('infiniteAmmo') })}
+    ${triBoolInput(`${pfx}.autoReloadOnEmpty`, '自動リロード (nullで継承)', { tip: 'trueにするとマガジン0で自動リロードを開始します（nullで元武器から継承）。', ...fOpts('autoReloadOnEmpty') })}
+    ${triBoolInput(`${pfx}.headshotArmorPierce`, 'HS防具貫通 (nullで継承)', { tip: 'trueにするとヘッドショット時に敵の防具を貫通します（nullで元武器から継承）。', ...fOpts('headshotArmorPierce') })}
   </div>
   <div class="field-grid" style="margin-top:10px">
     ${textareaLinesInput(`${pfx}.lore`, '強化後Lore（空で元武器から継承）', { span: 2, rows: 2, placeholder: '空欄で元武器のLoreを継承します。', ...fOpts('lore') })}
@@ -2154,10 +2156,10 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
   ${renderWeaponHeldPotionEffects(pfx, u.heldPotionEffects, prevArrInfo('heldPotionEffects'))}
   <div class="section-title"><div><h2>演出・サウンド</h2></div>${restoreSoundBtn}</div>
   <div class="field-grid three">
-    ${textInput(`${pfx}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', ...fOpts('particle') })}
-    ${textInput(`${pfx}.sound`, '射撃サウンド', { mono: true, datalist: 'dl-sounds', ...fOpts('sound') })}
-    ${numberInput(`${pfx}.soundVolume`, '射撃音量 (-1で継承)', { min: -1, step: 0.05, ...fOpts('soundVolume') })}
-    ${numberInput(`${pfx}.soundPitch`, '射撃ピッチ (-1で継承)', { min: -1, max: 2, step: 0.05, ...fOpts('soundPitch') })}
+    ${textInput(`${pfx}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: '銃弾トレイルや命中時に表示する Bukkit Particle 名。', ...fOpts('particle') })}
+    ${textInput(`${pfx}.sound`, '射撃サウンド', { mono: true, datalist: 'dl-sounds', tip: '射撃時に再生する Bukkit Sound 名。', ...fOpts('sound') })}
+    ${numberInput(`${pfx}.soundVolume`, '射撃音量 (-1で継承)', { min: -1, step: 0.05, tip: '射撃サウンドの音量（-1で元武器から継承）。', ...fOpts('soundVolume') })}
+    ${numberInput(`${pfx}.soundPitch`, '射撃ピッチ (-1で継承)', { min: -1, max: 2, step: 0.05, tip: '射撃サウンドの音程 0.5〜2.0（-1で元武器から継承）。', ...fOpts('soundPitch') })}
   </div>`;
 }
 
@@ -2652,6 +2654,7 @@ function renderRulesView() {
         ${arrayInput('content.arenaRules.allowedCommands', '許可コマンド', { mono: true, tip: 'アリーナでプレイしている最中でも実行を許可するコマンドの先頭名です（スラッシュ不要・カンマ区切り。例: msg, tell, me）。ここにないコマンドはプレイ中制限されます。' })}
         ${textInput('content.arenaRules.commandDeniedMessage', 'コマンド拒否メッセージ')}
         ${textInput('content.arenaRules.boundaryMessage', '境界警告メッセージ', { span: 2 })}
+        ${arrayInput('content.passthroughTriggerBlocks', 'WALLSHOT 対象ブロック (空でグローバル設定)', { span: 2, mono: true, placeholder: '空欄で config.yml の設定を使用（例: GLASS_PANE, SLAB, STAIRS, FENCE, WALL）', tip: '銃弾が命中すると無限貫通（WALLSHOT）になるブロック素材名または BlockData 形状タイプ（SLAB, STAIRS, FENCE, WALL, GLASS_PANE, TRAP_DOOR 等）をカンマ区切りで指定します。空欄時は config.yml のグローバル設定を使用します。' })}
       </div>
     `)}
 
@@ -3517,13 +3520,6 @@ document.addEventListener('click', e => {
         recoilPush: { recoilPushForward: 0, recoilPushRight: 0, recoilPushUp: 0 }
       };
       Object.assign(target, defaults[mod] || {});
-      if (!enable && ((mod === 'shotgun' && target.fireMode === 'SHOTGUN') ||
-          (mod === 'burst' && target.fireMode === 'BURST') ||
-          (mod === 'chain' && target.fireMode === 'CHAIN') ||
-          (mod === 'fire' && target.fireMode === 'FIRE') ||
-          (mod === 'typeEffective' && target.fireMode === 'TYPE_EFFECTIVE'))) {
-        target.fireMode = isUltimate ? '' : 'SINGLE';
-      }
     });
     return;
   }
