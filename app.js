@@ -298,7 +298,7 @@ function createEmptyProject(mapId = 'new_map', displayName = '新しいマップ
       progression: { maxPerks: 3, skillSlot: 5 },
       armorTiers: [], perks: [], skills: [], ultimates: [], powerUps: [], powerUpRoundPatterns: [],
       powerUpDropRules: { patternWaves: [], maxDropsPerWave: 0, maxDropsPerRound: 0, enableMobDrops: true, allowInBossRounds: false, dropCooldownTicks: 0, maxActiveDropsOnGround: 0 },
-      ui: { scoreboardTitle: '', scoreboardLines: [], roundTitle: '&cRound {round}', roundSubtitle: '', roundSound: 'ENTITY_WITHER_SPAWN', roundSoundVolume: 1, roundSoundPitch: 0.8, victoryTitle: '&aYou Win!', victorySubtitle: '&7You made it to Round {round}!', victorySound: 'ENTITY_ENDER_DRAGON_DEATH', victorySoundVolume: 1, victorySoundPitch: 0.8 },
+      ui: { scoreboardTitle: '', scoreboardLines: [], roundTitle: '&cRound {round}', roundSubtitle: '', roundSound: 'ENTITY_WITHER_SPAWN', roundSoundVolume: 1, roundSoundPitch: 0.8, victoryTitle: '&aYou Win!', victorySubtitle: '&7You made it to Round {round}!', victorySound: 'ENTITY_ENDER_DRAGON_DEATH', victorySoundVolume: 1, victorySoundPitch: 0.8, hitGoldSound: 'ENTITY_EXPERIENCE_ORB_PICKUP', hitGoldSoundVolume: 0.4, hitGoldSoundPitch: 2, criticalHitGoldSound: 'ENTITY_EXPERIENCE_ORB_PICKUP', criticalHitGoldSoundVolume: 0.4, criticalHitGoldSoundPitch: 1.5, goldHitMessage: '&6+{gold} Gold', goldCriticalHitMessage: '&6+{gold} Gold (Critical Hit)' },
       arenaRules: { allowedCommands: ['zombies', 'z'], commandDeniedMessage: 'You cannot use that command while in a Zombies arena.', boundaryBehavior: 'CANCEL', boundaryMessage: 'You cannot leave the Zombies arena.', suppressNaturalMobSpawns: true },
       deathPolicy: { losePerks: true, loseSkills: false, loseArmor: false, ammoPolicy: 'KEEP', ammoRefillFraction: 0.5, goldPolicy: 'KEEP', weaponPolicy: 'KEEP', keepExtraWeaponSlot: false },
       headshot: { enabled: true, mode: 'RELATIVE_Y', upwardAimAlwaysHeadshot: true, upwardAimMinDirectionY: 0, minRelativeY: 0.84, eyeHeightTolerance: 0.35, anchor: 'EYE', offsetForward: 0, offsetUp: 0, offsetRight: 0, radius: 0.45, maxFacingAngleDegrees: -1, facingAngleOffsetDegrees: 0 },
@@ -3976,6 +3976,14 @@ function renderRulesView() {
         ${textInput('content.ui.victorySound', '勝利サウンド', { mono: true, datalist: 'dl-sounds' })}
         ${numberInput('content.ui.victorySoundVolume', '勝利音量', { min: 0, step: 0.1 })}
         ${numberInput('content.ui.victorySoundPitch', '勝利ピッチ (0-2)', { min: 0, max: 2, step: 0.1 })}
+        ${textInput('content.ui.hitGoldSound', '通常ヒット音 (Gold)', { mono: true, datalist: 'dl-sounds', placeholder: '空欄 / NONE で無音', tip: '銃が当たってGoldを獲得したときの効果音。空欄または NONE にすると音を消せます。' })}
+        ${numberInput('content.ui.hitGoldSoundVolume', '通常ヒット音量', { min: 0, step: 0.05 })}
+        ${numberInput('content.ui.hitGoldSoundPitch', '通常ヒットピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05 })}
+        ${textInput('content.ui.criticalHitGoldSound', 'クリティカルヒット音 (Gold)', { mono: true, datalist: 'dl-sounds', placeholder: '空欄 / NONE で無音', tip: 'ヘッドショット時にGoldを獲得したときの効果音。空欄または NONE にすると音を消せます。' })}
+        ${numberInput('content.ui.criticalHitGoldSoundVolume', 'クリティカル音量', { min: 0, step: 0.05 })}
+        ${numberInput('content.ui.criticalHitGoldSoundPitch', 'クリティカルピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05 })}
+        ${textInput('content.ui.goldHitMessage', '通常Gold獲得メッセージ', { placeholder: '空欄 / NONE で非表示', tip: '{gold} が獲得金額に置換されます（&色コード可）。空欄または NONE にするとチャット表示を消せます。' })}
+        ${textInput('content.ui.goldCriticalHitMessage', 'クリティカルGoldメッセージ', { placeholder: '空欄 / NONE で非表示', tip: 'クリティカル命中時の獲得メッセージ。{gold} が獲得金額に置換されます（&色コード可）。空欄または NONE にするとチャット表示を消せます。' })}
       </div>
       <div style="margin-top:12px">
         ${textareaLinesInput('content.ui.scoreboardLines', 'スコアボードテンプレート行 (最大15行・1行ずつ)', { rows: 5, tip: 'スコアボード右側に表示する行を1行ずつ指定します（最大15行）。\n使用できる変数:\n・{date} 日付 / {time} 経過時間 / {map} マップ名\n・{round} ラウンド / {wave} ウェーブ / {zombies} 残り敵数\n・{player} 自分名 / {gold} 所持Gold / {kills} キル数\n・{power} 電源(ON/OFF) / {players} 参加人数\n・{team} チーム全員のステータス行' })}
