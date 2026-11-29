@@ -3166,12 +3166,30 @@ function renderProgressionView() {
     </div>
   `);
 
+  const mobDropRows = contentArr('mobs').map((m, mi) => {
+    const drop = m.powerUpDrop;
+    const chanceVal = drop ? (drop.chance ?? 0) : '';
+    const idsVal = drop ? (drop.powerUpIds || []).join(', ') : '';
+    const wavesVal = drop ? (drop.allowedWaves || []).join(', ') : '';
+    return `<tr>
+      <td><strong>${esc(m.displayName || m.mobId)}</strong><br><span class="mono muted-row">${esc(m.mobId)}</span></td>
+      <td><input class="control mono" type="number" min="0" max="1" step="0.05" data-mob-drop-chance="${mi}" value="${esc(chanceVal)}" placeholder="0 (なし)"></td>
+      <td><input class="control mono" type="text" data-mob-drop-ids="${mi}" value="${esc(idsVal)}" placeholder="空欄で全体から抽選"></td>
+      <td><input class="control mono" type="text" data-mob-drop-waves="${mi}" value="${esc(wavesVal)}" placeholder="空欄で全ウェーブ"></td>
+    </tr>`;
+  }).join('');
+  const mobDropsCard = card('モブごとのパワーアップドロップ確率', 'モブ設定側の「パワーアップドロップ」と連動しています（ここからも直接編集できます）',
+    mobDropRows
+      ? `<table class="data-table"><thead><tr><th>モブ</th><th>ドロップ確率 (0.0〜1.0)</th><th>落とすパワーアップID</th><th>対象ウェーブ</th></tr></thead><tbody>${mobDropRows}</tbody></table>`
+      : '<div class="muted-row">マップにモブが定義されていません（モブ設定から追加してください）。</div>'
+  );
+
   return renderEntityCollection({
     root: 'content', key: 'powerUps', idKey: 'powerUpId', nameKey: 'displayName', icon: '✹',
     title: 'パーク・スキル・防具・パワーアップ', desc: 'パワーアップ定義と出現ラウンドパターン・ドロップルールを設定します。',
     prefixHtml: tabsHtml,
     sharedList: state.shared.powerUps, sharedLabel: '共有パワーアップ定義',
-    footerHtml: dropRulesCard + card('パワーアップ出現ラウンドパターン', '各パワーアップがどのラウンドでドロップするかを選択・定義します',
+    footerHtml: dropRulesCard + mobDropsCard + card('パワーアップ出現ラウンドパターン', '各パワーアップがどのラウンドでドロップするかを選択・定義します',
       patternCards || '<div class="muted-row">出現パターンが未設定です。</div>',
       btn('add-arr', '＋ 出現パターン設定追加', 'secondary small', 'data-root="content" data-key="powerUpRoundPatterns"')),
     renderForm: (pu, i) => `<div class="field-grid three">
@@ -4387,6 +4405,39 @@ function bindDynamic() {
     state.selected['hs.previewEntity'] = hsPrevSel.value;
     render();
   });
+
+  const ensureMobDrop = (mob) => {
+    mob.powerUpDrop ??= { chance: 0, powerUpIds: [], allowedWaves: [], minRound: 1, maxRound: 999 };
+    return mob.powerUpDrop;
+  };
+  document.querySelectorAll('[data-mob-drop-chance]').forEach(inp => inp.addEventListener('change', () => {
+    const mi = Number(inp.dataset.mobDropChance);
+    mutate(p => {
+      const m = p.content.mobs[mi];
+      if (!m) return;
+      if (inp.value === '' || Number(inp.value) <= 0) {
+        if (m.powerUpDrop) m.powerUpDrop.chance = 0;
+      } else {
+        ensureMobDrop(m).chance = Math.max(0, Math.min(1, Number(inp.value)));
+      }
+    });
+  }));
+  document.querySelectorAll('[data-mob-drop-ids]').forEach(inp => inp.addEventListener('change', () => {
+    const mi = Number(inp.dataset.mobDropIds);
+    mutate(p => {
+      const m = p.content.mobs[mi];
+      if (!m) return;
+      ensureMobDrop(m).powerUpIds = inp.value.split(',').map(s => s.trim()).filter(Boolean);
+    });
+  }));
+  document.querySelectorAll('[data-mob-drop-waves]').forEach(inp => inp.addEventListener('change', () => {
+    const mi = Number(inp.dataset.mobDropWaves);
+    mutate(p => {
+      const m = p.content.mobs[mi];
+      if (!m) return;
+      ensureMobDrop(m).allowedWaves = inp.value.split(',').map(s => parseInt(s.trim(), 10)).filter(n => !Number.isNaN(n) && n > 0);
+    });
+  }));
 }
 
 let hsDragState = null;
