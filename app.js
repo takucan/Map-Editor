@@ -10,7 +10,9 @@ const PASTE_API = 'https://dpaste.com/api/v2/';
 const PASTE_ORIGIN = 'https://dpaste.com';
 
 const state = {
-  project: null,       // { format, formatVersion, mapId, displayName, contentRevision, spatialRevision, content, spatial }
+  project: null,       // Active view project (base or merged advanced difficulty view)
+  baseProject: null,   // Canonical base MapProjectConfig (always serialized/saved)
+  activeDifficultyId: '', // '' = base map, non-empty = editing that advanced difficulty profile
   original: null,
   filename: '',
   shared: {
@@ -158,7 +160,7 @@ const ENUMS = {
 };
 
 const SUGGESTIONS = {
-  materials: ['WOODEN_HOE', 'STONE_HOE', 'IRON_HOE', 'GOLDEN_HOE', 'DIAMOND_HOE', 'NETHERITE_HOE', 'IRON_SWORD', 'DIAMOND_SWORD', 'WOODEN_AXE', 'STONE_AXE', 'IRON_AXE', 'FLINT_AND_STEEL', 'BLAZE_ROD', 'STICK', 'BONE', 'SUGAR', 'REDSTONE', 'GOLDEN_APPLE', 'BLAZE_POWDER', 'SNOWBALL', 'CLOCK', 'CHEST', 'NETHER_STAR', 'GOLD_INGOT', 'GOLD_BLOCK', 'ARROW', 'OAK_SLAB', 'OAK_PLANKS', 'TNT', 'TOTEM_OF_UNDYING', 'AMETHYST_SHARD', 'LEATHER_HELMET', 'LEATHER_CHESTPLATE', 'LEATHER_LEGGINGS', 'LEATHER_BOOTS', 'COPPER_HELMET', 'COPPER_CHESTPLATE', 'COPPER_LEGGINGS', 'COPPER_BOOTS', 'GOLDEN_HELMET', 'GOLDEN_CHESTPLATE', 'GOLDEN_LEGGINGS', 'GOLDEN_BOOTS', 'CHAINMAIL_HELMET', 'CHAINMAIL_CHESTPLATE', 'CHAINMAIL_LEGGINGS', 'CHAINMAIL_BOOTS', 'IRON_HELMET', 'IRON_CHESTPLATE', 'IRON_LEGGINGS', 'IRON_BOOTS', 'DIAMOND_HELMET', 'DIAMOND_CHESTPLATE', 'DIAMOND_LEGGINGS', 'DIAMOND_BOOTS', 'NETHERITE_HELMET', 'NETHERITE_CHESTPLATE', 'NETHERITE_LEGGINGS', 'NETHERITE_BOOTS'],
+  materials: ['PLAYER_HEAD', 'WOODEN_HOE', 'STONE_HOE', 'IRON_HOE', 'GOLDEN_HOE', 'DIAMOND_HOE', 'NETHERITE_HOE', 'IRON_SWORD', 'DIAMOND_SWORD', 'WOODEN_AXE', 'STONE_AXE', 'IRON_AXE', 'FLINT_AND_STEEL', 'BLAZE_ROD', 'STICK', 'BONE', 'SUGAR', 'REDSTONE', 'GOLDEN_APPLE', 'BLAZE_POWDER', 'SNOWBALL', 'CLOCK', 'CHEST', 'NETHER_STAR', 'GOLD_INGOT', 'GOLD_BLOCK', 'ARROW', 'OAK_SLAB', 'OAK_PLANKS', 'TNT', 'TOTEM_OF_UNDYING', 'AMETHYST_SHARD', 'LEATHER_HELMET', 'LEATHER_CHESTPLATE', 'LEATHER_LEGGINGS', 'LEATHER_BOOTS', 'COPPER_HELMET', 'COPPER_CHESTPLATE', 'COPPER_LEGGINGS', 'COPPER_BOOTS', 'GOLDEN_HELMET', 'GOLDEN_CHESTPLATE', 'GOLDEN_LEGGINGS', 'GOLDEN_BOOTS', 'CHAINMAIL_HELMET', 'CHAINMAIL_CHESTPLATE', 'CHAINMAIL_LEGGINGS', 'CHAINMAIL_BOOTS', 'IRON_HELMET', 'IRON_CHESTPLATE', 'IRON_LEGGINGS', 'IRON_BOOTS', 'DIAMOND_HELMET', 'DIAMOND_CHESTPLATE', 'DIAMOND_LEGGINGS', 'DIAMOND_BOOTS', 'NETHERITE_HELMET', 'NETHERITE_CHESTPLATE', 'NETHERITE_LEGGINGS', 'NETHERITE_BOOTS'],
   sounds: ['ENTITY_FIREWORK_ROCKET_BLAST', 'ENTITY_FIREWORK_ROCKET_LARGE_BLAST', 'ENTITY_IRON_GOLEM_HURT', 'ENTITY_GENERIC_EXPLODE', 'ENTITY_WITHER_SPAWN', 'ENTITY_ENDER_DRAGON_DEATH', 'ENTITY_LIGHTNING_BOLT_THUNDER', 'BLOCK_NOTE_BLOCK_HAT', 'ENTITY_EXPERIENCE_ORB_PICKUP', 'UI_TOAST_CHALLENGE_COMPLETE', 'ITEM_TOTEM_USE', 'ENTITY_PLAYER_LEVELUP'],
   particles: ['CRIT', 'ELECTRIC_SPARK', 'FLAME', 'SMOKE', 'LARGE_SMOKE', 'EXPLOSION', 'EXPLOSION_EMITTER', 'ENCHANT', 'DUST', 'HEART', 'SOUL_FIRE_FLAME', 'WITCH'],
   potions: ['SPEED', 'SLOWNESS', 'HASTE', 'MINING_FATIGUE', 'STRENGTH', 'INSTANT_HEALTH', 'INSTANT_DAMAGE', 'JUMP_BOOST', 'NAUSEA', 'REGENERATION', 'RESISTANCE', 'FIRE_RESISTANCE', 'WATER_BREATHING', 'INVISIBILITY', 'BLINDNESS', 'NIGHT_VISION', 'HUNGER', 'WEAKNESS', 'POISON', 'WITHER', 'HEALTH_BOOST', 'ABSORPTION', 'SATURATION', 'GLOWING', 'LEVITATION', 'SLOW_FALLING'],
@@ -426,11 +428,101 @@ function mergeSharedCatalog(shared) {
 }
 
 // ---------------------------------------------------------------------------
-// History & Mutation
+// History, Difficulty Overrides & Mutation
 // ---------------------------------------------------------------------------
+function canonicalProject() {
+  return state.baseProject || state.project;
+}
+
+function isPlainObj(v) {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+function deepMergeInto(target, source) {
+  Object.entries(source || {}).forEach(([k, v]) => {
+    if (isPlainObj(v) && isPlainObj(target[k])) {
+      deepMergeInto(target[k], v);
+    } else {
+      target[k] = clone(v);
+    }
+  });
+  return target;
+}
+
+function applyFlatOverridesToProject(baseProj, flatOverrides) {
+  const copy = clone(baseProj);
+  Object.entries(flatOverrides || {}).forEach(([k, val]) => {
+    if (k === 'difficultyProfiles') return;
+    const container = Object.prototype.hasOwnProperty.call(copy.spatial, k) ? copy.spatial : copy.content;
+    if (isPlainObj(val) && isPlainObj(container[k])) {
+      deepMergeInto(container[k], val);
+    } else {
+      container[k] = clone(val);
+    }
+  });
+  return copy;
+}
+
+function diffValues(baseVal, editedVal) {
+  if (JSON.stringify(baseVal) === JSON.stringify(editedVal)) return undefined;
+  if (isPlainObj(baseVal) && isPlainObj(editedVal)) {
+    const out = {};
+    const keys = new Set([...Object.keys(baseVal), ...Object.keys(editedVal)]);
+    keys.forEach(k => {
+      const d = diffValues(baseVal[k], editedVal[k]);
+      if (d !== undefined) out[k] = d;
+    });
+    return Object.keys(out).length ? out : undefined;
+  }
+  return clone(editedVal);
+}
+
+function computeFlatOverrides(baseProj, editedProj) {
+  const out = {};
+  ['content', 'spatial'].forEach(section => {
+    const bSec = baseProj[section] || {};
+    const eSec = editedProj[section] || {};
+    const keys = new Set([...Object.keys(bSec), ...Object.keys(eSec)]);
+    keys.forEach(k => {
+      if (section === 'content' && k === 'difficultyProfiles') return;
+      const d = diffValues(bSec[k], eSec[k]);
+      if (d !== undefined) out[k] = d;
+    });
+  });
+  return out;
+}
+
+function rebuildActiveProjectView() {
+  const base = state.baseProject;
+  if (!base) {
+    state.project = null;
+    return;
+  }
+  if (!state.activeDifficultyId) {
+    state.project = base;
+    return;
+  }
+  const prof = (base.content.difficultyProfiles || []).find(
+    d => d.difficultyId === state.activeDifficultyId && d.advanced
+  );
+  if (!prof) {
+    state.activeDifficultyId = '';
+    state.project = base;
+    return;
+  }
+  state.project = applyFlatOverridesToProject(base, prof.overrides || {});
+}
+
+function switchDifficultyScope(difficultyId) {
+  state.activeDifficultyId = difficultyId || '';
+  rebuildActiveProjectView();
+  render();
+}
+
 function pushHistory() {
-  if (!state.project) return;
-  state.history.push(clone(state.project));
+  const base = canonicalProject();
+  if (!base) return;
+  state.history.push(clone(base));
   if (state.history.length > 50) state.history.shift();
   state.future = [];
 }
@@ -438,33 +530,49 @@ function pushHistory() {
 function mutate(fn) {
   pushHistory();
   fn(state.project);
+  if (state.activeDifficultyId && state.baseProject) {
+    const prof = (state.baseProject.content.difficultyProfiles || []).find(
+      d => d.difficultyId === state.activeDifficultyId && d.advanced
+    );
+    if (prof) {
+      prof.overrides = computeFlatOverrides(state.baseProject, state.project);
+    }
+  } else {
+    state.baseProject = state.project;
+  }
   render();
 }
 
 function undo() {
-  if (!state.project || !state.history.length) return toast('これ以上元に戻せません。', 'warn');
-  state.future.push(clone(state.project));
-  state.project = state.history.pop();
+  const base = canonicalProject();
+  if (!base || !state.history.length) return toast('これ以上元に戻せません。', 'warn');
+  state.future.push(clone(base));
+  state.baseProject = state.history.pop();
+  rebuildActiveProjectView();
   render();
 }
 
 function redo() {
-  if (!state.project || !state.future.length) return toast('これ以上やり直せません。', 'warn');
-  state.history.push(clone(state.project));
-  state.project = state.future.pop();
+  const base = canonicalProject();
+  if (!base || !state.future.length) return toast('これ以上やり直せません。', 'warn');
+  state.history.push(clone(base));
+  state.baseProject = state.future.pop();
+  rebuildActiveProjectView();
   render();
 }
 
 function isDirty() {
-  return state.project && state.original && JSON.stringify(state.project) !== JSON.stringify(state.original);
+  const base = canonicalProject();
+  return base && state.original && JSON.stringify(base) !== JSON.stringify(state.original);
 }
 
 function persistDraft() {
-  if (!state.project || !isDirty()) return;
+  const base = canonicalProject();
+  if (!base || !isDirty()) return;
   try {
     localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({
       filename: state.filename,
-      project: state.project,
+      project: base,
       shared: state.shared,
       savedAt: new Date().toISOString()
     }));
@@ -690,7 +798,19 @@ function render() {
     spatial: renderSpatialView,
     review: renderReview
   };
-  app.innerHTML = (pages[state.view] || renderOverview)();
+  const bannerHtml = state.activeDifficultyId
+    ? `<div class="diff-scope-banner">
+        <div>
+          <strong>⚡ アドバンスド難易度「${esc(state.activeDifficultyId)}」専用モードで編集中</strong><br>
+          <span>ここで変更した内容はこの難易度（<code>${esc(state.activeDifficultyId)}</code>）だけに記録されます。元の「ベース設定 (共通)」は変更されません。</span>
+        </div>
+        <div class="inline-actions">
+          ${btn('reset-difficulty-overrides', '↺ この難易度の専用変更をリセット', 'secondary small')}
+          ${btn('switch-difficulty-scope', 'ベース設定 (共通) に戻る', 'primary small', 'data-difficulty=""')}
+        </div>
+      </div>`
+    : '';
+  app.innerHTML = bannerHtml + (pages[state.view] || renderOverview)();
   const mobTitle = document.querySelector('#mobileViewName');
   if (mobTitle) mobTitle.textContent = viewTitle(state.view);
   bindDynamic();
@@ -745,6 +865,23 @@ function renderNav() {
   document.querySelectorAll('.nav-item').forEach(el => {
     el.classList.toggle('active', el.dataset.view === state.view);
   });
+
+  const scopeSel = document.querySelector('#difficultyScopeSelect');
+  if (scopeSel) {
+    const base = canonicalProject();
+    const pickerWrap = scopeSel.closest('.diff-scope-picker');
+    if (!base) {
+      scopeSel.innerHTML = '<option value="">-- マップ未読込 --</option>';
+      scopeSel.disabled = true;
+      pickerWrap?.classList.remove('active');
+    } else {
+      const advProfiles = (base.content.difficultyProfiles || []).filter(d => d.advanced && d.difficultyId);
+      const opts = [['', 'ベース設定 (共通)'], ...advProfiles.map(d => [d.difficultyId, `⚡ ${d.difficultyId} (この難易度専用)`])];
+      scopeSel.innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}" ${v === state.activeDifficultyId ? 'selected' : ''}>${esc(l)}</option>`).join('');
+      scopeSel.disabled = false;
+      pickerWrap?.classList.toggle('active', !!state.activeDifficultyId);
+    }
+  }
 }
 
 function renderWelcome() {
@@ -807,16 +944,28 @@ function renderOverview() {
   const slotPills = [2, 3, 4].map(slot => `<label class="check-pill ${gunSlotsSet.has(slot) ? 'checked' : ''}"><input type="checkbox" data-toggle-gun-slot="${slot}" ${gunSlotsSet.has(slot) ? 'checked' : ''}>スロット ${slot}</label>`).join('');
 
   const diffProfiles = contentArr('difficultyProfiles');
-  const diffRows = diffProfiles.map((d, i) => `<div class="subcard">
-    <div class="subcard-head"><strong>難易度: ${esc(d.difficultyId || '未設定')}</strong><button class="tiny-button danger" data-action="del-arr" data-root="content" data-key="difficultyProfiles" data-index="${i}">×</button></div>
-    <div class="field-grid three">
-      ${textInput(`content.difficultyProfiles.${i}.difficultyId`, '難易度ID', { mono: true, tip: '投票やdefaultDifficultyで参照するID（例: normal, hard, rip）。' })}
-      ${numberInput(`content.difficultyProfiles.${i}.mobHealthMultiplier`, '体力倍率', { step: 0.1, min: 0.1, tip: 'モブ最大HPへの倍率。' })}
-      ${numberInput(`content.difficultyProfiles.${i}.mobSpeedMultiplier`, '速度倍率', { step: 0.05, min: 0.1, tip: 'モブ移動速度への倍率。' })}
-      ${numberInput(`content.difficultyProfiles.${i}.mobDamageMultiplier`, '攻撃力倍率', { step: 0.1, min: 0.1, tip: 'モブ攻撃力への倍率。' })}
-      ${numberInput(`content.difficultyProfiles.${i}.spawnCountMultiplier`, '出現数倍率', { step: 0.1, min: 0.1, tip: '各ウェーブのモブ数への倍率。' })}
-    </div>
-  </div>`).join('');
+  const diffRows = state.activeDifficultyId
+    ? `<div class="muted-row">※ 難易度プロファイル一覧の追加・削除・アドバンスド切替は「ベース設定 (共通)」に戻ってから編集してください。</div>`
+    : diffProfiles.map((d, i) => {
+      const ovCount = Object.keys(d.overrides || {}).length;
+      return `<div class="subcard">
+        <div class="subcard-head">
+          <strong>難易度: ${esc(d.difficultyId || '未設定')}${d.advanced ? ` <span class="badge blue">アドバンスド (${ovCount}項目上書き)</span>` : ''}</strong>
+          <div class="inline-actions">
+            ${d.advanced && d.difficultyId ? btn('switch-difficulty-scope', '⚡ この難易度を編集', 'primary small', `data-difficulty="${esc(d.difficultyId)}"`) : ''}
+            <button class="tiny-button danger" data-action="del-arr" data-root="content" data-key="difficultyProfiles" data-index="${i}">×</button>
+          </div>
+        </div>
+        <div class="field-grid three">
+          ${textInput(`content.difficultyProfiles.${i}.difficultyId`, '難易度ID', { mono: true, tip: '投票やdefaultDifficultyで参照するID（例: normal, hard, rip）。' })}
+          ${numberInput(`content.difficultyProfiles.${i}.mobHealthMultiplier`, '体力倍率', { step: 0.1, min: 0.1, tip: 'モブ最大HPへの倍率。' })}
+          ${numberInput(`content.difficultyProfiles.${i}.mobSpeedMultiplier`, '速度倍率', { step: 0.05, min: 0.1, tip: 'モブ移動速度への倍率。' })}
+          ${numberInput(`content.difficultyProfiles.${i}.mobDamageMultiplier`, '攻撃力倍率', { step: 0.1, min: 0.1, tip: 'モブ攻撃力への倍率。' })}
+          ${numberInput(`content.difficultyProfiles.${i}.spawnCountMultiplier`, '出現数倍率', { step: 0.1, min: 0.1, tip: '各ウェーブのモブ数への倍率。' })}
+          ${checkInput(`content.difficultyProfiles.${i}.advanced`, 'アドバンスド設定', { text: 'この難易度専用の上書き設定を有効にする', tip: 'ONにすると、元のベース設定（共通）を書き換えずに「この難易度専用の差分設定」を作れます。右上のプロファイル切替から選ぶと、すべての項目をこの難易度専用として編集できます。' })}
+        </div>
+      </div>`;
+    }).join('');
 
   const potionEffects = contentArr('alwaysActivePotionEffects');
   const potionRows = potionEffects.map((ef, i) => `<div class="subcard">
@@ -4188,7 +4337,7 @@ function renderReview() {
       </div>
     `)}
   </div>
-  ${card('生成される MapProjectConfig JSON プレビュー', '共有定義カタログ(shared)は自動的に除外されます', `<pre class="json-preview">${esc(JSON.stringify(state.project, null, 2))}</pre>`)}`;
+  ${card('生成される MapProjectConfig JSON プレビュー', '共有定義カタログ(shared)は自動的に除外されます（アドバンスド難易度の overrides を含むベースJSON）', `<pre class="json-preview">${esc(JSON.stringify(canonicalProject(), null, 2))}</pre>`)}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -4200,7 +4349,7 @@ function makeDefaultObject(kind) {
   const weapon0 = allWeapons()[0]?.weaponId || 'pistol';
   const mob0 = allMobs()[0]?.mobId || 'normal_zombie';
   const map = {
-    difficultyProfiles: () => ({ difficultyId: nextId('diff', contentArr('difficultyProfiles').map(x => x.difficultyId)), mobHealthMultiplier: 1, mobSpeedMultiplier: 1, mobDamageMultiplier: 1, spawnCountMultiplier: 1 }),
+    difficultyProfiles: () => ({ difficultyId: nextId('diff', contentArr('difficultyProfiles').map(x => x.difficultyId)), mobHealthMultiplier: 1, mobSpeedMultiplier: 1, mobDamageMultiplier: 1, spawnCountMultiplier: 1, advanced: false, overrides: null }),
     alwaysActivePotionEffects: () => ({ type: 'SPEED', amplifier: 0 }),
     mobs: () => defaultMob(nextId('mob', contentArr('mobs').map(x => x.mobId))),
     weapons: () => defaultWeapon(nextId('weapon', contentArr('weapons').map(x => x.weaponId))),
@@ -4549,6 +4698,21 @@ document.addEventListener('click', e => {
   if (act === 'open-shared') { document.querySelector('#sharedFileInput').click(); return; }
   if (act === 'open-file-modal') { openFileModal(); return; }
   if (act === 'open-transfer') { openFileModal(); return; }
+  if (act === 'switch-difficulty-scope') {
+    switchDifficultyScope(el.dataset.difficulty || '');
+    return;
+  }
+  if (act === 'reset-difficulty-overrides') {
+    if (!state.activeDifficultyId || !state.baseProject) return;
+    if (!window.confirm(`難易度「${state.activeDifficultyId}」の専用変更（overrides）をすべてリセットしてベース設定と同じ状態に戻しますか？`)) return;
+    pushHistory();
+    const prof = (state.baseProject.content.difficultyProfiles || []).find(d => d.difficultyId === state.activeDifficultyId);
+    if (prof) prof.overrides = null;
+    rebuildActiveProjectView();
+    toast(`難易度「${state.activeDifficultyId}」の専用変更をリセットしました。`, 'ok');
+    render();
+    return;
+  }
   if (act === 'paste-upload') { uploadPaste(); return; }
   if (act === 'paste-open') { openPasteLoadModal(); return; }
   if (act === 'paste-load') { loadPasteFromModal(); return; }
@@ -5127,6 +5291,8 @@ function restoreDraft() {
 
 function loadProject(raw, filename) {
   const normalized = normalizeProjectInput(raw);
+  state.baseProject = normalized;
+  state.activeDifficultyId = '';
   state.project = normalized;
   state.original = clone(normalized);
   state.filename = filename || `${normalized.mapId}.json`;
@@ -5141,33 +5307,39 @@ function loadProject(raw, filename) {
 }
 
 function downloadProject(draft) {
-  if (!state.project) return toast('先にマップを開いてください。', 'warn');
+  const base = canonicalProject();
+  if (!base) return toast('先にマップを開いてください。', 'warn');
   if (!draft && state.lastIssues.errors.length) {
     state.view = 'review';
     render();
     return toast('エラーが残っているため完成版は書き出せません。レビュー画面で確認してください。', 'error');
   }
-  const canonical = clone(state.project);
+  const canonical = clone(base);
   delete canonical.shared;
   const blob = new Blob([JSON.stringify(canonical, null, 2) + '\n'], { type: 'application/json;charset=utf-8' });
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
-  link.download = `${state.project.mapId || 'map'}${draft ? '_draft' : ''}.json`;
+  link.download = `${base.mapId || 'map'}${draft ? '_draft' : ''}.json`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-  state.original = clone(state.project);
+  state.original = clone(base);
   toast(draft ? '下書きJSONを保存しました。' : '完成版JSONを書き出しました。', 'ok');
   render();
 }
 
 function showJson() {
-  if (!state.project) return;
+  const base = canonicalProject();
+  if (!base) return;
   modalRoot.innerHTML = `<div class="modal-backdrop"><section class="modal">
     <div class="modal-header"><h3>生成される MapProjectConfig JSON</h3><button class="modal-close" data-action="close-modal">×</button></div>
-    <div class="modal-body"><pre class="json-preview">${esc(JSON.stringify(state.project, null, 2))}</pre></div>
+    <div class="modal-body"><pre class="json-preview">${esc(JSON.stringify(base, null, 2))}</pre></div>
     <div class="modal-footer">${btn('close-modal', '閉じる', 'secondary')}</div>
   </section></div>`;
 }
+
+document.querySelector('#difficultyScopeSelect')?.addEventListener('change', e => {
+  switchDifficultyScope(e.target.value || '');
+});
 
 function buildDefaultVictoryCondition(type, project) {
   const firstDoor = project?.spatial?.doors?.[0]?.doorId || '';
@@ -5277,9 +5449,10 @@ function openFileModal() {
 }
 
 async function uploadPaste() {
-  if (!state.project) return toast('先にマップを読み込んでください。', 'warn');
+  const base = canonicalProject();
+  if (!base) return toast('先にマップを読み込んでください。', 'warn');
   toast('外部共有サービスへ送信しています...', 'ok');
-  const canonical = clone(state.project);
+  const canonical = clone(base);
   delete canonical.shared;
   const content = JSON.stringify(canonical, null, 2) + '\n';
   try {

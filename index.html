@@ -16,6 +16,10 @@
       </div>
       <div class="top-actions">
         <div id="saveState" class="save-state"><span class="status-dot"></span>Ready.</div>
+        <label class="diff-scope-picker" title="編集対象のプロファイル（ベース設定 / アドバンスド難易度）を切り替えます">
+          <span>プロファイル:</span>
+          <select id="difficultyScopeSelect" class="control"></select>
+        </label>
         <button class="button ghost" data-action="undo" title="Ctrl+Z">↶ <span>元に戻す</span></button>
         <button class="button ghost" data-action="redo" title="Ctrl+Y">↷ <span>やり直す</span></button>
         <button class="button secondary" data-action="open-file-modal" title="ローカルJSONの開く・保存・共有定義の読込">📁 <span>ファイル</span></button>
