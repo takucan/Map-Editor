@@ -69,6 +69,32 @@ const ENUMS = {
   abilityTrigger: ['DEATH', 'TICK', 'ATTACK', 'DAMAGE', 'PROJECTILE_HIT'],
   legacyMobHooks: ['FIRE_IMMUNE', 'EXPLODE_ON_DEATH', 'IGNITE_TARGET'],
   shopType: ['WEAPON', 'AMMO', 'ARMOR', 'PERK', 'SKILL', 'REPAIR'],
+  victoryConditionType: [
+    ['final_round', 'final_round (最終ラウンドクリア)'],
+    ['total_gold', 'total_gold (チーム合計ゴールド達成)'],
+    ['player_gold', 'player_gold (誰かがゴールド達成)'],
+    ['door_opened', 'door_opened (特定のドアを開放)'],
+    ['shop_purchased', 'shop_purchased (特定のショップで購入)'],
+    ['total_kills', 'total_kills (チーム合計キル数達成)'],
+    ['player_kills', 'player_kills (誰かがキル数達成)'],
+    ['survive_time', 'survive_time (指定秒数生存)'],
+    ['final_round_survive', 'final_round_survive (最終ラウンドで指定秒数耐える)'],
+    ['power_enabled', 'power_enabled (電源を有効化)']
+  ],
+  defeatConditionType: [
+    ['all_players_down_or_dead', 'all_players_down_or_dead (全員ダウンまたは死亡)'],
+    ['time_limit', 'time_limit (制限時間経過)'],
+    ['final_round_time_limit', 'final_round_time_limit (最終ラウンドの制限時間経過)'],
+    ['total_gold', 'total_gold (チーム合計ゴールド到達)'],
+    ['player_gold', 'player_gold (誰かがゴールド到達)'],
+    ['any_player_down', 'any_player_down (誰か1人でもダウン/死亡)'],
+    ['any_player_dead', 'any_player_dead (誰か1人でも死亡)'],
+    ['door_opened', 'door_opened (特定のドアを開放)']
+  ],
+  goldConditionMode: [
+    ['current', 'current (現在の所持ゴールド)'],
+    ['earned', 'earned (累計獲得ゴールド)']
+  ],
   repairTarget: [['HELD_ITEM', 'HELD_ITEM (手に持っているアイテム)'], ['ALL_ITEMS', 'ALL_ITEMS (所持中の修理可能な全アイテム)']],
   purchaseMode: [['AUTO', 'AUTO (自動判定)'], ['SINGLE', 'SINGLE (1回購入)'], ['UPGRADE', 'UPGRADE (段階強化)']],
   ammoTarget: ['HELD_WEAPON', 'ALL_WEAPONS'],
@@ -114,6 +140,15 @@ const ENUMS = {
   ammoPolicy: ['KEEP', 'FULL_REFILL', 'PARTIAL_REFILL'],
   goldPolicy: ['KEEP', 'LOSE_ALL'],
   weaponPolicy: ['KEEP', 'REMOVE_ALL'],
+  headshotMode: [
+    ['RELATIVE_Y', 'RELATIVE_Y (身長に対する高さ割合)'],
+    ['EYE_DISTANCE', 'EYE_DISTANCE (基準高さからの上下幅)'],
+    ['SPHERE', 'SPHERE (弱点位置からの半径球)']
+  ],
+  headshotAnchor: [
+    ['EYE', 'EYE (モブの目の位置基準)'],
+    ['FEET', 'FEET (モブの足元基準)']
+  ],
   lbMetric: ['wins', 'losses', 'rounds', 'kills', 'knocks', 'deaths', 'shots_fired', 'hits', 'headshots', 'players_revived', 'revives_received', 'highest_round', 'fastest_win', 'fastest_round_10', 'fastest_round_20'],
   lbPeriod: ['lifetime', 'monthly', 'weekly', 'daily'],
   lbClickAction: [['period', '期間切替 (period)'], ['difficulty', '難易度切替 (difficulty)']],
@@ -244,6 +279,7 @@ function createEmptyProject(mapId = 'new_map', displayName = '新しいマップ
       ui: { scoreboardTitle: '', scoreboardLines: [], roundTitle: '&cRound {round}', roundSubtitle: '', roundSound: 'ENTITY_WITHER_SPAWN', roundSoundVolume: 1, roundSoundPitch: 0.8, victoryTitle: '&aYou Win!', victorySubtitle: '&7You made it to Round {round}!', victorySound: 'ENTITY_ENDER_DRAGON_DEATH', victorySoundVolume: 1, victorySoundPitch: 0.8 },
       arenaRules: { allowedCommands: ['zombies', 'z'], commandDeniedMessage: 'You cannot use that command while in a Zombies arena.', boundaryBehavior: 'CANCEL', boundaryMessage: 'You cannot leave the Zombies arena.', suppressNaturalMobSpawns: true },
       deathPolicy: { losePerks: true, loseSkills: false, loseArmor: false, ammoPolicy: 'KEEP', ammoRefillFraction: 0.5, goldPolicy: 'KEEP', weaponPolicy: 'KEEP', keepExtraWeaponSlot: false },
+      headshot: { enabled: true, mode: 'RELATIVE_Y', upwardAimAlwaysHeadshot: true, upwardAimMinDirectionY: 0, minRelativeY: 0.84, eyeHeightTolerance: 0.35, anchor: 'EYE', offsetForward: 0, offsetUp: 0, offsetRight: 0, radius: 0.45, maxFacingAngleDegrees: -1, facingAngleOffsetDegrees: 0 },
       victoryCondition: { type: 'final_round' },
       defeatCondition: { type: 'all_players_down_or_dead' },
       mapRules: {}
@@ -287,6 +323,7 @@ function normalizeProjectInput(raw) {
   base.content.ui = { ...createEmptyProject().content.ui, ...(base.content.ui || {}) };
   base.content.arenaRules = { ...createEmptyProject().content.arenaRules, ...(base.content.arenaRules || {}) };
   base.content.deathPolicy = { ...createEmptyProject().content.deathPolicy, ...(base.content.deathPolicy || {}) };
+  base.content.headshot = { ...createEmptyProject().content.headshot, ...(base.content.headshot || {}) };
   base.content.victoryCondition = { type: 'final_round', ...(base.content.victoryCondition || {}) };
   base.content.defeatCondition = { type: 'all_players_down_or_dead', ...(base.content.defeatCondition || {}) };
   base.content.mapRules = base.content.mapRules || {};
@@ -1018,7 +1055,71 @@ function renderMobs() {
   });
 }
 
-function renderMobItemEditor(prefix, title, slotMap, slots, subtitle = '') {
+function defaultMobGunAttack() {
+  return {
+    weaponId: allWeapons()[0]?.weaponId || '',
+    equipWeaponInHand: true,
+    cooldownTicks: -1,
+    distance: -1,
+    damage: -1,
+    knockback: -1,
+    pelletCount: -1,
+    spreadDegrees: -1,
+    burstCount: -1,
+    burstIntervalTicks: -1,
+    fireTicks: -1,
+    explosionRadius: -1,
+    explosionDamage: -1,
+    targetMode: 'NEAREST',
+    requireLineOfSight: true,
+    sound: '',
+    soundVolume: -1,
+    soundPitch: -1,
+    particle: '',
+    onHitPotionEffects: [],
+    effectCues: []
+  };
+}
+
+function renderMobGunEditor(gunPath, gun) {
+  const g = gun || {};
+  return `
+    <div class="field-grid three" style="margin-top:8px">
+      ${selectInput(`${gunPath}.weaponId`, '使用する銃', [['', '-- カスタム (銃IDなし) --'], ...weaponChoices(true)], { tip: '選択した銃の見た目・性能（-1/空欄の項目）を継承して撃ちます。' })}
+      ${checkInput(`${gunPath}.equipWeaponInHand`, '銃を手に持つ', { text: 'スポーン時にメインハンドに自動装備', tip: '選択した銃のアイテムをゾンビの右手に持たせます。' })}
+      ${selectInput(`${gunPath}.targetMode`, 'ターゲット方式', ['NEAREST', 'ALL'], { tip: 'NEAREST=最寄りの生存プレイヤー1人、ALL=射程内の全員。' })}
+      ${checkInput(`${gunPath}.requireLineOfSight`, '視線判定', { text: '視線が通る時のみ射撃', tip: '壁越しに撃たないようにします。' })}
+    </div>
+    <div class="section-title" style="margin-top:12px"><div><h2>射撃パラメータ (-1 で銃の設定を継承)</h2></div></div>
+    <div class="field-grid four">
+      ${numberInput(`${gunPath}.cooldownTicks`, '射撃間隔 (tick)', { min: -1, hint: (g.cooldownTicks ?? -1) >= 0 ? ticks(g.cooldownTicks) : '銃の設定を使用' })}
+      ${numberInput(`${gunPath}.distance`, '射程距離 (ブロック)', { min: -1, step: 1 })}
+      ${numberInput(`${gunPath}.damage`, 'ダメージ', { min: -1, step: 0.5 })}
+      ${numberInput(`${gunPath}.knockback`, 'ノックバック (-1でなし)', { min: -1, step: 0.1 })}
+      ${numberInput(`${gunPath}.pelletCount`, 'ペレット数 (散弾)', { min: -1 })}
+      ${numberInput(`${gunPath}.spreadDegrees`, '拡散ブレ角度 (度)', { min: -1, step: 0.5, tip: '大きくすると弾がばらけて当たりにくくなります。' })}
+      ${numberInput(`${gunPath}.burstCount`, 'バースト連射数', { min: -1 })}
+      ${numberInput(`${gunPath}.burstIntervalTicks`, 'バースト間隔 (tick)', { min: -1, hint: (g.burstIntervalTicks ?? -1) > 0 ? ticks(g.burstIntervalTicks) : '銃の設定を使用' })}
+    </div>
+    <div class="section-title" style="margin-top:12px"><div><h2>特殊効果・爆発 (-1 で銃の設定を継承)</h2></div></div>
+    <div class="field-grid three">
+      ${numberInput(`${gunPath}.fireTicks`, '炎上時間 (tick)', { min: -1, hint: (g.fireTicks ?? -1) >= 0 ? ticks(g.fireTicks) : '銃の設定を使用' })}
+      ${numberInput(`${gunPath}.explosionRadius`, '着弾爆発半径 (0でなし)', { min: -1, step: 0.5 })}
+      ${numberInput(`${gunPath}.explosionDamage`, '爆発ダメージ (0で通常ダメ)', { min: -1, step: 0.5 })}
+    </div>
+    ${renderWeaponPotionEffects(gunPath, g.onHitPotionEffects, '命中時ポーション効果はありません（空欄時は銃の設定を継承）。')}
+    <div class="section-title" style="margin-top:12px"><div><h2>演出・サウンド (空欄 / -1 で銃の設定を継承)</h2></div></div>
+    <div class="field-grid four">
+      ${textInput(`${gunPath}.particle`, '弾道パーティクル', { mono: true, datalist: 'dl-particles' })}
+      ${textInput(`${gunPath}.sound`, '射撃サウンド', { mono: true, datalist: 'dl-sounds' })}
+      ${numberInput(`${gunPath}.soundVolume`, '音量', { min: -1, step: 0.05 })}
+      ${numberInput(`${gunPath}.soundPitch`, 'ピッチ (0.5-2.0)', { min: -1, max: 2, step: 0.05 })}
+    </div>
+    ${renderEffectCuesEditor(gunPath, g.effectCues, '銃撃演出キュー')}
+  `;
+}
+
+function renderMobItemEditor(prefix, title, slotMap, slots, subtitle = '', mobIdx = null, mobObj = null) {
   const slotLabels = {
     mainhand: '右手 (mainhand)',
     offhand: '左手 (offhand)',
@@ -1030,9 +1131,30 @@ function renderMobItemEditor(prefix, title, slotMap, slots, subtitle = '') {
   const rows = slots.map(slot => {
     const label = slotLabels[slot] || slot;
     const item = slotMap?.[slot];
-    if (!item) {
-      return `<div class="subcard"><div class="subcard-head"><strong>${esc(label)} · 未装備</strong><button class="button secondary small" data-action="init-mob-item" data-path="${prefix}.${slot}">＋ 装備を設定</button></div></div>`;
+    const supportsGunMode = mobObj != null && slot === 'mainhand';
+    const isGunMode = supportsGunMode && !!mobObj.gunAttack;
+
+    if (!item && !isGunMode) {
+      return `<div class="subcard"><div class="subcard-head"><strong>${esc(label)} · 未装備</strong><div class="inline-actions"><button class="button secondary small" data-action="init-mob-item" data-path="${prefix}.${slot}">＋ 装備を設定</button>${supportsGunMode ? `<button class="button secondary small" data-action="toggle-mob-sub" data-mob="${mobIdx}" data-field="gunAttack">＋ 銃を持たせる (銃モード)</button>` : ''}</div></div></div>`;
     }
+
+    if (isGunMode) {
+      const gunPath = `content.mobs.${mobIdx}.gunAttack`;
+      return `<div class="subcard">
+        <div class="subcard-head">
+          <strong>スロット: ${esc(slot)} · 銃モード</strong>
+          <div class="inline-actions">
+            <select class="control" style="width:auto;min-width:190px;padding:4px 8px" data-mob-mainhand-mode="${mobIdx}">
+              <option value="ITEM">普通のアイテム</option>
+              <option value="GUN" selected>銃モード（定期射撃）</option>
+            </select>
+            <button class="tiny-button danger" data-action="clear-mob-mainhand" data-mob="${mobIdx}">解除</button>
+          </div>
+        </div>
+        ${renderMobGunEditor(gunPath, mobObj.gunAttack)}
+      </div>`;
+    }
+
     const enchEntries = Object.entries(item.enchantments || {});
     const enchHtml = enchEntries.map(([ek, ev]) => `<div class="field-grid three" style="margin-top:6px">
       <input class="control mono" data-ench-key="${prefix}.${slot}" data-old-key="${esc(ek)}" value="${esc(ek)}" placeholder="SHARPNESS">
@@ -1040,7 +1162,16 @@ function renderMobItemEditor(prefix, title, slotMap, slots, subtitle = '') {
       <button class="tiny-button danger" data-action="del-mob-ench" data-path="${prefix}.${slot}" data-key="${esc(ek)}">×</button>
     </div>`).join('');
     return `<div class="subcard">
-      <div class="subcard-head"><strong>スロット: ${esc(slot)}</strong><button class="tiny-button danger" data-action="clear-mob-item" data-path="${prefix}.${slot}">解除</button></div>
+      <div class="subcard-head">
+        <strong>スロット: ${esc(slot)}</strong>
+        <div class="inline-actions">
+          ${supportsGunMode ? `<select class="control" style="width:auto;min-width:190px;padding:4px 8px" data-mob-mainhand-mode="${mobIdx}">
+            <option value="ITEM" selected>普通のアイテム</option>
+            <option value="GUN">銃モード（定期射撃）</option>
+          </select>` : ''}
+          <button class="tiny-button danger" data-action="clear-mob-item" data-path="${prefix}.${slot}">解除</button>
+        </div>
+      </div>
       <div class="field-grid three">
         ${textInput(`${prefix}.${slot}.material`, '素材', { mono: true, datalist: 'dl-materials', tip: '装備アイテムのMaterial名。' })}
         ${textInput(`${prefix}.${slot}.displayName`, '表示名', { tip: '任意のアイテム表示名。' })}
@@ -1064,7 +1195,21 @@ function renderAbilityCard(ab, prefix, onDeleteAttr) {
   return `<div class="subcard">
     <div class="subcard-head"><strong>能力: ${esc(t)} (${esc(ab.trigger || 'TICK')})</strong><button class="tiny-button danger" ${onDeleteAttr}>×</button></div>
     <div class="field-grid three">
-      ${selectInput(`${prefix}.type`, '能力タイプ', ENUMS.abilityType, { tip: 'モブが発動する特殊能力の種類です。選んだタイプによって設定できるパラメータや対応する発動トリガーが変わります。' })}
+      ${selectInput(`${prefix}.type`, '能力タイプ', ENUMS.abilityType, { tip: [
+        'モブが発動する特殊能力の種類一覧（スクロール可）:',
+        '• EXPLOSION: 爆発を起こして範囲ダメージ（DEATH / TICK）。',
+        '• DAMAGE_AREA: 範囲内のプレイヤーにダメージ・ノックバック等（DEATH / TICK）。',
+        '• SPAWN_MOBS: 自身の周囲に指定モブを召喚（DEATH / TICK）。',
+        '• SPAWN_AT_TARGET: ターゲットの足元に指定モブを召喚（DEATH / TICK / PROJECTILE_HIT）。',
+        '• IGNITE_TARGET: 攻撃対象を炎上させる（ATTACK）。',
+        '• POTION_EFFECT: 攻撃対象にポーション効果を付与（ATTACK）。',
+        '• BEAM: ターゲットへビーム演出＋ダメージを発射（TICK）。',
+        '• GUN_SHOT: 銃弾や特殊弾を発射して攻撃（TICK）。',
+        '• PROJECTILE_BURST: 複数発の飛翔体を連続発射（TICK）。',
+        '• TELEPORT_TO_TARGET: ターゲットの近くへ瞬間移動（TICK）。',
+        '• FIRE_TRAIL: 移動した足元に炎を残す（TICK）。',
+        '• ACCELERATE: ダメージを受けると移動速度が一時上昇（DAMAGE）。'
+      ].join('\n') })}
       ${selectInput(`${prefix}.trigger`, '発動トリガー', ENUMS.abilityTrigger, { tip: '特殊能力が発動するタイミングです（能力タイプごとに対応が異なります）。\n・DEATH (死亡時): 爆発 / 範囲ダメージ / モブ召喚 / ターゲット位置召喚\n・TICK (定期): 爆発 / 範囲ダメージ / 召喚 / ビーム / 火の跡 / 連射 / テレポート\n・ATTACK (攻撃命中時): 炎上 / ポーション付与\n・DAMAGE (被弾時): 加速\n・PROJECTILE_HIT (弾命中時): ターゲット位置召喚' })}
       ${numberInput(`${prefix}.cooldownTicks`, 'クールダウン', { min: 0, hint: ticks(ab.cooldownTicks), tip: '再発動までの間隔（tick）。' })}
       ${['EXPLOSION', 'DAMAGE_AREA'].includes(t) ? numberInput(`${prefix}.radius`, '範囲半径', { min: 0, step: 0.5, tip: '効果範囲の半径（ブロック）。' }) : ''}
@@ -1135,7 +1280,13 @@ function renderMobForm(m, i) {
     ${numberInput(`${pfx}.scale`, 'サイズ倍率', { min: 0.1, step: 0.1, tip: '見た目のスケール倍率（標準1.0）。' })}
     ${numberInput(`${pfx}.size`, 'Slime系サイズ (-1で自動)', { min: -1, tip: 'スライム/マグマキューブ用サイズ。通常モブは-1。' })}
     ${numberInput(`${pfx}.despawnTicks`, '自動消滅時間', { min: 0, hint: ticks(m.despawnTicks), tip: '0で無効。正の値で指定tick後に自動消滅。' })}
-    ${selectInput(`${pfx}.targetRule`, 'ターゲット規則', ENUMS.mobTargetRule, { tip: '生きているプレイヤーのうち誰を優先して追いかけるかのルール（最寄り・ランダム・最も体力が低い・狙わない）を設定します。' })}
+    ${selectInput(`${pfx}.targetRule`, 'ターゲット規則', ENUMS.mobTargetRule, { tip: [
+      '生存プレイヤーのうち誰を狙うかの規則:',
+      '• NEAREST_ALIVE: 最も近い生存プレイヤーを優先。',
+      '• RANDOM_ALIVE: 生存プレイヤーからランダムに選択。',
+      '• LOWEST_HEALTH: 残りHPが最も少ない生存プレイヤーを優先。',
+      '• NONE: プレイヤーを自動ターゲットしない。'
+    ].join('\n') })}
     ${selectInput(`${pfx}.aiType`, 'AIタイプ', ENUMS.mobAiType, { tip: 'モブの移動・行動AIの種類です。\n・VANILLA: 通常のバニラAI\n・CUSTOM_CHASE: マップのAIノード経路を辿って追跡\n・NO_AI: その場から動かず固定配置\n・BOSS: ボス用AI' })}
   </div>
   <div class="field-grid two" style="margin-top:10px">
@@ -1171,7 +1322,7 @@ function renderMobForm(m, i) {
     ${checkInput(`${pfx}.bossBar.visibleToTeam`, 'チーム表示', { text: 'チーム全員に表示', tip: 'アリーナ参加者全員へ表示します。' })}
   </div>
 
-  ${renderMobItemEditor(`${pfx}.equipmentItems`, '手持ち装備 (右手・左手)', m.equipmentItems, ENUMS.equipSlots, '素材名のみの手軽な設定から、名前・CustomModelData・エンチャント付きまでここで一元設定できます。')}
+  ${renderMobItemEditor(`${pfx}.equipmentItems`, '手持ち装備 (右手・左手)', m.equipmentItems, ENUMS.equipSlots, '右手はドロップダウンで「普通のアイテム」と「銃モード（定期射撃）」を切り替えられます。', i, m)}
   ${renderMobItemEditor(`${pfx}.armorItems`, '防具装備 (頭・胴・脚・足)', m.armorItems, ENUMS.armorSlots, '素材名のみの指定も、革防具カラー・エンチャント・頭テクスチャもここで一元設定できます。')}
 
   ${(() => {
@@ -1238,22 +1389,18 @@ function renderMobForm(m, i) {
     }
     if (m.gunAttack) {
       mobModuleCards.push(`<div class="subcard">
-        <div class="subcard-head"><strong>銃撃 (gunAttack) ${helpTip('設定した銃を持たせ、定期的にプレイヤーへ向けて射撃させます。')}</strong>
+        <div class="subcard-head"><strong>銃撃 (gunAttack) · 右手装備で設定中</strong>
           <button class="tiny-button danger" data-action="toggle-mob-sub" data-mob="${i}" data-field="gunAttack">×</button>
         </div>
-        <div class="field-grid three">
-          ${selectInput(`${pfx}.gunAttack.weaponId`, '使用する銃', [['', '-- カスタム (銃IDなし) --'], ...weaponChoices(true)], { tip: '選択した銃の見た目・連射・散弾・サウンド・パーティクル等を使用します。' })}
-          ${checkInput(`${pfx}.gunAttack.equipWeaponInHand`, '銃を手に持つ', { text: 'スポーン時にメインハンドに自動装備', tip: '手持ち装備(mainhand)が未設定の場合、選択した銃のアイテムを自動で持たせます。' })}
-          ${numberInput(`${pfx}.gunAttack.cooldownTicks`, '射撃間隔 (-1で銃の設定)', { min: -1, hint: m.gunAttack.cooldownTicks >= 0 ? ticks(m.gunAttack.cooldownTicks) : '銃のクールダウンを使用' })}
-          ${numberInput(`${pfx}.gunAttack.distance`, '射程距離 (-1で銃の設定)', { min: -1, step: 1 })}
-          ${numberInput(`${pfx}.gunAttack.damage`, 'ダメージ (-1で銃の設定)', { min: -1, step: 0.5 })}
-          ${numberInput(`${pfx}.gunAttack.spreadDegrees`, '拡散ブレ角度 (-1で銃の設定)', { min: -1, step: 0.5, tip: 'ゾンビの射撃精度を調整できます（数値を大きくすると当たりにくくなります）。' })}
-          ${selectInput(`${pfx}.gunAttack.targetMode`, '対象', ['NEAREST', 'ALL'])}
-          ${checkInput(`${pfx}.gunAttack.requireLineOfSight`, '視線判定', { text: '視線が通る時のみ射撃' })}
-          ${textInput(`${pfx}.gunAttack.sound`, '射撃サウンド (空で銃の設定)', { mono: true, datalist: 'dl-sounds' })}
-          ${textInput(`${pfx}.gunAttack.particle`, '弾道パーティクル (空で銃の設定)', { mono: true, datalist: 'dl-particles' })}
+        <div class="muted-row">使用する銃: <strong>${esc(m.gunAttack.weaponId || 'カスタム')}</strong> ／ 上の「手持ち装備 (右手・左手)」の銃モードから詳細設定を編集できます。</div>
+      </div>`);
+    }
+    if (m.headshot) {
+      mobModuleCards.push(`<div class="subcard">
+        <div class="subcard-head"><strong>ヘッドショット判定上書き (headshot)</strong>
+          <button class="tiny-button danger" data-action="toggle-mob-sub" data-mob="${i}" data-field="headshot">×</button>
         </div>
-        ${renderEffectCuesEditor(`${pfx}.gunAttack`, m.gunAttack.effectCues, '銃撃演出キュー')}
+        ${renderHeadshotFields(`${pfx}.headshot`, m.headshot, true, m.entityType || 'ZOMBIE')}
       </div>`);
     }
     const addMobModuleButtons = [
@@ -1261,7 +1408,8 @@ function renderMobForm(m, i) {
       ['beam', 'ビーム', '周期的にビーム攻撃を行います'],
       ['gunAttack', '銃撃', '銃を持たせて定期的にプレイヤーへ射撃させます'],
       ['fire', '火炎', '攻撃時の着火または足元の炎トレイルを発生させます'],
-      ['deathSummon', '死亡時召喚', '撃破された時に子モブを召喚します']
+      ['deathSummon', '死亡時召喚', '撃破された時に子モブを召喚します'],
+      ['headshot', 'ヘッドショット上書き', 'このモブ専用のヘッドショット判定モードや弱点位置・角度を設定します']
     ].filter(([k]) => !m[k])
      .map(([k, label, tipText]) => btn('toggle-mob-sub', `＋ ${label}`, 'secondary small', `data-mob="${i}" data-field="${k}" title="${esc(tipText)}"`))
      .join('') + btn('add-mob-ability', '＋ 詳細アビリティ', 'secondary small', `data-mob="${i}" title="汎用アビリティ（ポーション付与・テレポート・弾連射・範囲ダメージ等）を追加します"`);
@@ -2537,14 +2685,101 @@ function renderPowerSwitchForm(sw, i) {
   ${hologramFields(`${pfx}.hologram`)}`;
 }
 
+const SKILL_EFFECT_TYPE_TIP = [
+  'スキル・プリセットで使える効果種別一覧（?上にマウスを乗せてスクロール可）:',
+  '• HEAL: 対象プレイヤーのHPを回復（amount=自分、allyAmount=味方）。',
+  '• LIGHTNING: 周囲の敵モブに落雷を落としてダメージ（amount=ダメージ）。',
+  '• AOE_DAMAGE: 範囲内の敵モブにダメージ・ノックバック・炎上を与える。',
+  '• EXPLOSION: 爆発演出とともに範囲内の敵モブへダメージ・強ノックバックを与える。',
+  '• POTION_EFFECT: 対象へポーション効果を付与（potionType, durationTicks, amplifier）。',
+  '• DASH: 向いている方向へ高速ダッシュ（amount=前進速度、allyAmount/knockback=上昇速度）。',
+  '• REFILL_AMMO: 対象プレイヤーの銃弾薬を補充（amount=補充割合 0〜1、0以下で全回復）。',
+  '• REVIVE_NEARBY: 範囲内のダウン中の味方を即座に蘇生（amount>0で蘇生後HP指定）。',
+  '• DAMAGE_MULTIPLIER: 時限で銃ダメージを倍率強化（amount=倍率）。',
+  '• DAMAGE_BONUS: 時限で銃ダメージに固定値を加算（amount=加算量）。',
+  '• QUICK_FIRE: 時限で連射間隔（クールダウン）を短縮（amount=倍率、例: 0.7で速く）。',
+  '• RELOAD_SPEED: 時限でリロード時間を短縮（amount=倍率、例: 0.5で半減）。',
+  '• ACCURACY: 時限で銃の拡散（ブレ）を軽減（amount=倍率、例: 0.5で半分に）。',
+  '• BURST_COUNT: 時限で1トリガーのバースト発射数を加算（amount=追加発射数）。',
+  '• BURST_INTERVAL: 時限でバースト間隔tickを調整（amount=倍率）。',
+  '• PELLET_COUNT: 時限で散弾（ペレット）数を加算（amount=追加弾数）。',
+  '• PIERCE_COUNT: 時限で弾丸の貫通数を加算（amount=追加貫通数）。',
+  '• RANGE_MULTIPLIER: 時限で銃の射程を倍率強化（amount=倍率）。',
+  '• KNOCKBACK_MULTIPLIER: 時限でノックバック力を倍率強化（amount=倍率）。',
+  '• HEADSHOT_DAMAGE_MULTIPLIER: 時限でヘッドショット倍率を強化（amount=倍率）。',
+  '• GOLD_MULTIPLIER: 時限で獲得ゴールドを倍率強化（amount=倍率）。',
+  '• FIRE_BULLETS: 時限で弾丸に炎上付与を追加（durationTicks, amount/fireTicks）。',
+  '• FROZEN_BULLETS: 時限で弾丸に鈍足（凍結）付与を追加（amplifier, durationTicks）。',
+  '• NO_AMMO_CONSUME: 時限で弾薬・マガジンを消費しなくなる。',
+  '• SELF_REVIVE: 時限でダウン時に1回だけ自動蘇生して消費される。'
+].join('\n');
+
+const POWERUP_EFFECT_TYPE_TIP = [
+  'パワーアップ・チームマシンで使える効果種別一覧（?上にマウスを乗せてスクロール可）:',
+  '• MAX_AMMO: 対象プレイヤーの全銃の弾薬・マガジンを全回復。',
+  '• INSTA_KILL: 一定時間、通常モブへの攻撃が即死になる（durationTicks）。',
+  '• DOUBLE_GOLD: 一定時間、獲得ゴールドが2倍になる（durationTicks）。',
+  '• CARPENTER: 全バリケードを修復し、必要に応じゴールドを付与（amount=ゴールド）。',
+  '• BONUS_GOLD: 対象プレイヤーにボーナスゴールドを付与（amount=ゴールド）。',
+  '• HEAL: 生存中の対象プレイヤーのHPを回復（amount=回復量）。',
+  '• AOE_DAMAGE: 範囲内の敵モブにダメージ・ノックバック・炎上を与える。',
+  '• NUKE: 範囲内（0で全体）の敵モブを爆発演出とともに撃破（amount>0で固定ダメージ）。',
+  '• REVIVE_ALL: ダウン中の全味方を即座に蘇生する。',
+  '• POTION_EFFECT: 対象へポーション効果を付与（potionType, durationTicks, amplifier）。',
+  '• DAMAGE_MULTIPLIER: 時限で銃ダメージを倍率強化（amount=倍率）。',
+  '• DAMAGE_BONUS: 時限で銃ダメージに固定値を加算（amount=加算量）。',
+  '• QUICK_FIRE: 時限で連射間隔（クールダウン）を短縮（amount=倍率）。',
+  '• RELOAD_SPEED: 時限でリロード時間を短縮（amount=倍率）。',
+  '• ACCURACY: 時限で銃の拡散（ブレ）を軽減（amount=倍率）。',
+  '• BURST_COUNT: 時限でバースト発射数を加算（amount=追加発射数）。',
+  '• BURST_INTERVAL: 時限でバースト間隔tickを調整（amount=倍率）。',
+  '• PELLET_COUNT: 時限で散弾（ペレット）数を加算（amount=追加弾数）。',
+  '• PIERCE_COUNT: 時限で弾丸の貫通数を加算（amount=追加貫通数）。',
+  '• RANGE_MULTIPLIER: 時限で銃の射程を倍率強化（amount=倍率）。',
+  '• KNOCKBACK_MULTIPLIER: 時限でノックバック力を倍率強化（amount=倍率）。',
+  '• HEADSHOT_DAMAGE_MULTIPLIER: 時限でヘッドショット倍率を強化（amount=倍率）。',
+  '• GOLD_MULTIPLIER: 時限で獲得ゴールドを倍率強化（amount=倍率）。',
+  '• FIRE_BULLETS: 時限で弾丸に炎上付与を追加。',
+  '• FROZEN_BULLETS: 時限で弾丸に鈍足（凍結）付与を追加。',
+  '• NO_AMMO_CONSUME: 時限で弾薬を消費しなくなる。',
+  '• SELF_REVIVE: 時限でダウン時に1回だけ自動蘇生する。'
+].join('\n');
+
+const PERK_EFFECT_TYPE_TIP = [
+  'パークで使える効果種別一覧（?上にマウスを乗せてスクロール可）:',
+  '• MAX_HEALTH: 最大HPを加算（amount=増加HP量、例: 4でハート2個分）。',
+  '• SPEED: 移動速度ポーション効果を常時付与（amplifier=Lv、0でLv1）。',
+  '• POTION_EFFECT: 任意のポーション効果を常時付与（potionType, amplifier）。',
+  '• FIRE_BULLETS: 弾丸ヒット時に敵を炎上させる（fireTicks）。',
+  '• FROZEN_BULLETS: 弾丸ヒット時に敵へ鈍足（凍結）を付与（amplifier）。',
+  '• QUICK_FIRE: 銃の連射クールダウンを短縮（amount=倍率、例: 0.75）。',
+  '• FAST_REVIVE: 味方の蘇生にかかる時間を短縮（amount=倍率、例: 0.5で半分）。',
+  '• EXTRA_WEAPON: 銃スロット4（5番目）を追加解放する。',
+  '• ACCURACY: 銃の拡散（ブレ）を軽減（amount=倍率、例: 0.5で半分）。',
+  '• DAMAGE_MULTIPLIER: 銃ダメージを倍率強化（amount=倍率）。',
+  '• DAMAGE_BONUS: 銃ダメージに固定値を加算（amount=加算量）。',
+  '• RELOAD_SPEED: リロード時間を短縮（amount=倍率、例: 0.5で半減）。',
+  '• BURST_COUNT: バースト発射数を加算（amount=追加発射数）。',
+  '• BURST_INTERVAL: バースト間隔tickを調整（amount=倍率）。',
+  '• PELLET_COUNT: 散弾（ペレット）数を加算（amount=追加弾数）。',
+  '• PIERCE_COUNT: 弾丸の貫通数を加算（amount=追加貫通数）。',
+  '• RANGE_MULTIPLIER: 銃の射程を倍率強化（amount=倍率）。',
+  '• KNOCKBACK_MULTIPLIER: ノックバック力を倍率強化（amount=倍率）。',
+  '• HEADSHOT_DAMAGE_MULTIPLIER: ヘッドショット倍率を強化（amount=倍率）。',
+  '• GOLD_MULTIPLIER: 獲得ゴールドを倍率強化（amount=倍率）。',
+  '• NO_AMMO_CONSUME: 弾薬を消費しない（一定確率/常時）。',
+  '• SELF_REVIVE: ダウン時に1回だけ自動蘇生して消費される。'
+].join('\n');
+
 function renderSkillEffectList(listPath, list, kind = 'skillEffect') {
   const isPowerUp = kind === 'powerUpEffect';
   const types = isPowerUp ? ENUMS.powerUpEffectType : ENUMS.skillEffectType;
   const targets = isPowerUp ? ENUMS.powerUpEffectTarget : ENUMS.skillEffectTarget;
+  const typeTip = isPowerUp ? POWERUP_EFFECT_TYPE_TIP : SKILL_EFFECT_TYPE_TIP;
   const rows = (list || []).map((e, ei) => `<div class="subcard">
     <div class="subcard-head"><strong>効果 #${ei + 1}: ${esc(e.type || '未設定')}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${listPath}" data-index="${ei}">×</button></div>
     <div class="field-grid four">
-      ${selectInput(`${listPath}.${ei}.type`, '効果種別', types, { tip: '即時効果（HEAL, LIGHTNING, AOE_DAMAGE, EXPLOSION, NUKE, POTION_EFFECT, DASH, REFILL_AMMO, REVIVE_NEARBY/REVIVE_ALL）や時限バフ（DAMAGE_MULTIPLIER, BURST_COUNT, ACCURACY, NO_AMMO_CONSUME, SELF_REVIVE 等）を選択します。' })}
+      ${selectInput(`${listPath}.${ei}.type`, '効果種別', types, { tip: typeTip })}
       ${selectInput(`${listPath}.${ei}.target`, '対象範囲', targets)}
       ${numberInput(`${listPath}.${ei}.range`, '効果半径 (-1で全体/親値)', { min: -1, step: 0.5 })}
       ${numberInput(`${listPath}.${ei}.amount`, '効果量 / 倍率', { step: 0.05 })}
@@ -2572,7 +2807,13 @@ function renderTeamMachineForm(tm, i) {
     <div class="field-grid three">
       ${textInput(`${pfx}.options.${oi}.optionId`, 'オプションID', { mono: true })}
       ${textInput(`${pfx}.options.${oi}.displayName`, '表示名')}
-      ${selectInput(`${pfx}.options.${oi}.type`, '効果タイプ', ENUMS.teamOptionType, { tip: '基本タイプ、または CUSTOM にして下の効果リスト・プリセットで自由に構成できます。' })}
+      ${selectInput(`${pfx}.options.${oi}.type`, '効果タイプ', ENUMS.teamOptionType, { tip: [
+        'チームマシンの購入オプション種別:',
+        '• AMMO_SUPPLY: チーム全員の銃弾薬を全補充。',
+        '• FULL_REVIVE: ダウン中の味方全員を蘇生。',
+        '• DRAGON_WRATH: 範囲内（0で全体）の敵モブに大ダメージを与える。',
+        '• CUSTOM: 固有効果を使わず、下の効果リスト・プリセットのみで自由に構成する。'
+      ].join('\n') })}
       ${textInput(`${pfx}.options.${oi}.material`, 'GUIアイコン素材', { mono: true, datalist: 'dl-materials' })}
       ${numberInput(`${pfx}.options.${oi}.slot`, 'GUIスロット', { min: 0, max: 53, tip: 'インベントリGUI内の配置番号（0始まり）。重複不可。' })}
       ${numberInput(`${pfx}.options.${oi}.price`, '基本価格 (Gold)', { min: 0 })}
@@ -2654,10 +2895,27 @@ function renderLeaderboardForm(lb, i) {
   const pfx = `spatial.leaderboardHolograms.${i}`;
   return `<div class="field-grid three">
     ${textInput(`${pfx}.hologramId`, 'ホログラムID', { mono: true })}
-    ${selectInput(`${pfx}.metric`, '集計指標', ENUMS.lbMetric)}
+    ${selectInput(`${pfx}.metric`, '集計指標', ENUMS.lbMetric, { tip: [
+      'ランキングに集計・表示する指標（スクロール可）:',
+      '• wins: 勝利（クリア）回数',
+      '• losses: 敗北回数',
+      '• rounds: 累計クリアラウンド数',
+      '• kills: 累計モブ撃破数',
+      '• knocks: 累計ダウン回数',
+      '• deaths: 累計死亡回数',
+      '• shots_fired: 累計発射数',
+      '• hits: 累計命中数',
+      '• headshots: 累計ヘッドショット数',
+      '• players_revived: 味方を蘇生した回数',
+      '• revives_received: 味方に蘇生された回数',
+      '• highest_round: 最高到達ラウンド',
+      '• fastest_win: 最速クリアタイム',
+      '• fastest_round_10: ラウンド10到達最速タイム',
+      '• fastest_round_20: ラウンド20到達最速タイム'
+    ].join('\n') })}
     ${textInput(`${pfx}.difficultyId`, '難易度フィルタ (空/*で全難易度)', { mono: true })}
-    ${selectInput(`${pfx}.period`, '初期表示期間', ENUMS.lbPeriod)}
-    ${selectInput(`${pfx}.clickAction`, 'クリック動作', ENUMS.lbClickAction)}
+    ${selectInput(`${pfx}.period`, '初期表示期間', ENUMS.lbPeriod, { tip: '• lifetime: 全期間\n• monthly: 今月\n• weekly: 今週\n• daily: 今日' })}
+    ${selectInput(`${pfx}.clickAction`, 'クリック動作', ENUMS.lbClickAction, { tip: 'ホログラムを右クリックしたときの切替動作:\n• period: 集計期間（全期間/月間/週間/日間）を切り替え\n• difficulty: 難易度フィルタを切り替え' })}
     ${checkInput(`${pfx}.enabled`, '有効', { text: '表示する' })}
   </div>
   ${locationEditor(`${pfx}.location`, '設置座標', lb.location)}
@@ -2672,7 +2930,16 @@ function renderScriptedActionsList(actions, prefix, listKey) {
         <button class="tiny-button danger" data-action="del-nested-arr" data-path="${prefix}.${listKey}" data-index="${ai}">×</button>
       </div>
       <div class="field-grid three">
-        ${selectInput(`${prefix}.${listKey}.${ai}.type`, 'アクション種別', ENUMS.scriptedActionType)}
+        ${selectInput(`${prefix}.${listKey}.${ai}.type`, 'アクション種別', ENUMS.scriptedActionType, { tip: [
+          'スクリプト発動時に実行するアクション:',
+          '• MESSAGE: チャットメッセージを送信',
+          '• GOLD: 固定額のゴールドを増減（負数で減少）',
+          '• RANDOM_GOLD: 指定範囲（minAmount〜maxAmount）のランダムゴールドを付与',
+          '• POTION: ポーション効果を付与（effect, durationTicks, amplifier）',
+          '• TELEPORT: 指定座標へテレポート',
+          '• SOUND: 効果音を再生',
+          '• TITLE: 画面中央にタイトル・サブタイトルを表示'
+        ].join('\n') })}
         ${numberInput(`${prefix}.${listKey}.${ai}.delayTicks`, '遅延時間', { min: 0, hint: ticks(a.delayTicks) })}
         ${t === 'MESSAGE' ? textInput(`${prefix}.${listKey}.${ai}.message`, 'メッセージ', { span: 2 }) : ''}
         ${t === 'GOLD' ? numberInput(`${prefix}.${listKey}.${ai}.amount`, 'Gold変化量', {}) : ''}
@@ -2698,7 +2965,7 @@ function renderScriptedForm(sc, i) {
     ${textInput(`${pfx}.interactionId`, 'スクリプトID', { mono: true })}
     ${selectInput(`${pfx}.areaId`, '所属エリア', areaChoices(true))}
     ${numberInput(`${pfx}.interactionRange`, '反応距離', { min: 0.5, step: 0.5 })}
-    ${selectInput(`${pfx}.oneTimeScope`, '1回制限スコープ', ENUMS.oneTimeScope)}
+    ${selectInput(`${pfx}.oneTimeScope`, '1回制限スコープ', ENUMS.oneTimeScope, { tip: '実行回数の制限範囲:\n• NONE: 制限なし（何度でも実行可能）\n• ARENA: 1ゲーム中に誰かが1回実行すると終了\n• PLAYER: 各プレイヤーにつき1回まで実行可能' })}
     ${textInput(`${pfx}.randomGroup`, 'ランダムグループID (任意)', { mono: true, tip: '複数の選択肢をランダムに切り替えたいときに同じグループIDを入力します。同じIDを持つ要素が2件以上あると、ゲーム開始時にその中からランダムで1つだけが有効（正解）になります。' })}
     ${checkInput(`${pfx}.enabled`, '有効', { text: '有効化する' })}
   </div>
@@ -2758,7 +3025,7 @@ function renderProgressionView() {
         const renderEffectRows = (listPath, list) => (list || []).map((e, ei) => `<div class="subcard">
           <div class="subcard-head"><strong>効果 #${ei + 1}: ${esc(e.type || '未設定')}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${listPath}" data-index="${ei}">×</button></div>
           <div class="field-grid four">
-            ${selectInput(`${listPath}.${ei}.type`, '効果種別', ENUMS.perkEffectType, { tip: '・POTION_EFFECT: 任意ポーション（下のポーション種別で指定）\n・SELF_REVIVE: 致死時に1回復活して消費\n・DAMAGE_MULTIPLIER / BURST_COUNT / ACCURACY / RELOAD_SPEED / NO_AMMO_CONSUME 等で武器性能も強化できます。' })}
+            ${selectInput(`${listPath}.${ei}.type`, '効果種別', ENUMS.perkEffectType, { tip: PERK_EFFECT_TYPE_TIP })}
             ${numberInput(`${listPath}.${ei}.amount`, '効果量 / 倍率', { step: 0.05, tip: '効果の強さです。\n・MAX_HEALTH: 増えるHP量（2=ハート1個分）\n・QUICK_FIRE / RELOAD_SPEED: 間隔倍率（0.75なら25%短縮）\n・ACCURACY: ブレ軽減割合（0.25なら25%軽減）\n・SELF_REVIVE: 復活時HP（既定10）\n・DAMAGE_MULTIPLIER / BURST_COUNT 等: 倍率や加算数' })}
             ${numberInput(`${listPath}.${ei}.amplifier`, 'ポーションLv (0=Lv1)', { min: 0 })}
             ${numberInput(`${listPath}.${ei}.durationTicks`, '持続 / 無敵tick', { min: 1 })}
@@ -2811,7 +3078,7 @@ function renderProgressionView() {
         return `<div class="field-grid three">
           ${textInput(`${pfx}.skillId`, 'スキルID', { mono: true })}
           ${textInput(`${pfx}.displayName`, '表示名')}
-          ${selectInput(`${pfx}.type`, '種類 (effects使用時はCUSTOM)', ENUMS.skillType)}
+          ${selectInput(`${pfx}.type`, '種類 (effects使用時はCUSTOM)', ENUMS.skillType, { tip: 'スキルの基本動作:\n• HEAL: 自分と周囲の味方を回復（healAmount / allyHealAmount）\n• LIGHTNING: 周囲の敵に落雷ダメージ（range / damage）\n• CUSTOM: 基本効果を使わず下の効果リスト・プリセットのみを実行' })}
           ${textInput(`${pfx}.icon`, 'アイコン素材', { mono: true, datalist: 'dl-materials' })}
           ${numberInput(`${pfx}.price`, '価格 (Gold)', { min: 0 })}
           ${numberInput(`${pfx}.cooldownTicks`, 'クールダウン', { min: 0, hint: ticks(sk.cooldownTicks) })}
@@ -2882,7 +3149,15 @@ function renderProgressionView() {
       ${textInput(`content.powerUps.${i}.powerUpId`, 'パワーアップID', { mono: true })}
       ${textInput(`content.powerUps.${i}.displayName`, '表示名')}
       ${textInput(`content.powerUps.${i}.color`, '装飾色コード', { mono: true, placeholder: '&a' })}
-      ${selectInput(`content.powerUps.${i}.type`, '効果種別 (effects使用時はCUSTOM)', ENUMS.powerUpType)}
+      ${selectInput(`content.powerUps.${i}.type`, '効果種別 (effects使用時はCUSTOM)', ENUMS.powerUpType, { tip: [
+        'パワーアップ取得時の基本効果:',
+        '• MAX_AMMO: チーム全員の弾薬を全補充',
+        '• INSTA_KILL: 一定時間、通常モブを即死させる',
+        '• DOUBLE_GOLD: 一定時間、獲得ゴールド2倍',
+        '• CARPENTER: 全バリケード修復＋ゴールド付与',
+        '• BONUS_GOLD: ゴールドを付与（goldAmount）',
+        '• CUSTOM: 基本効果を使わず下の効果リスト・プリセットのみを実行'
+      ].join('\n') })}
       ${textInput(`content.powerUps.${i}.item`, 'ドロップアイテム素材', { mono: true, datalist: 'dl-materials' })}
       ${numberInput(`content.powerUps.${i}.durationTicks`, '効果持続時間 (0で即時)', { min: 0, hint: ticks(pu.durationTicks) })}
       ${numberInput(`content.powerUps.${i}.goldAmount`, 'Gold量 (BONUS_GOLD)', { min: 0 })}
@@ -2910,6 +3185,355 @@ function renderProgressionView() {
 // ---------------------------------------------------------------------------
 // 7. Rules, Window Commons, UI
 // ---------------------------------------------------------------------------
+function conditionDoorChoices(currentDoorId) {
+  const doors = state.project?.spatial?.doors || [];
+  const list = doors.map(d => [d.doorId, d.doorId]);
+  if (currentDoorId && !doors.some(d => d.doorId === currentDoorId)) {
+    list.unshift([currentDoorId, `${currentDoorId} (未定義)`]);
+  }
+  return list.length ? list : [['', '(ドア未設定)']];
+}
+
+function conditionShopChoices(currentShopId) {
+  const shops = state.project?.spatial?.shops || [];
+  const list = shops.map(sh => [sh.shopId, `${sh.shopId} (${sh.type || 'SHOP'})`]);
+  if (currentShopId && !shops.some(sh => sh.shopId === currentShopId)) {
+    list.unshift([currentShopId, `${currentShopId} (未定義)`]);
+  }
+  return list.length ? list : [['', '(ショップ未設定)']];
+}
+
+function renderVictoryConditionFields(p) {
+  const vc = p.content?.victoryCondition || { type: 'final_round' };
+  const t = vc.type || 'final_round';
+  if (t === 'total_gold' || t === 'player_gold') {
+    return `
+      ${numberInput('content.victoryCondition.amount', '目標ゴールド', { min: 1, tip: t === 'total_gold' ? 'チーム全員の合計ゴールドがこの値以上に達すると勝利します。' : '誰か1人でもゴールドがこの値以上に達すると勝利します。' })}
+      ${selectInput('content.victoryCondition.goldMode', 'ゴールド集計方式', ENUMS.goldConditionMode, { tip: 'current: 現在の所持ゴールド / earned: 累計獲得ゴールド（消費しても減らない）。' })}
+    `;
+  }
+  if (t === 'door_opened') {
+    return `${selectInput('content.victoryCondition.doorId', '対象ドアID', conditionDoorChoices(vc.doorId), { tip: 'このドアが開かれた瞬間に勝利します。' })}`;
+  }
+  if (t === 'shop_purchased') {
+    return `
+      ${selectInput('content.victoryCondition.shopId', '対象ショップID', conditionShopChoices(vc.shopId), { tip: 'このショップで購入された回数をカウントします。' })}
+      ${numberInput('content.victoryCondition.requiredCount', '必要購入人数', { min: 1, tip: '異なるプレイヤーが何人購入したら勝利するか（同じ人が複数回購入しても1人としてカウント）。' })}
+    `;
+  }
+  if (t === 'total_kills' || t === 'player_kills') {
+    return `${numberInput('content.victoryCondition.amount', '目標キル数', { min: 1, tip: t === 'total_kills' ? 'チーム合計の撃破数がこの値以上に達すると勝利します。' : '誰か1人でも撃破数がこの値以上に達すると勝利します。' })}`;
+  }
+  if (t === 'survive_time' || t === 'final_round_survive') {
+    const label = t === 'final_round_survive' ? '最終ラウンド耐久時間 (秒)' : '生存時間 (秒)';
+    const tip = t === 'final_round_survive'
+      ? '最終ラウンドに突入してからこの秒数だけ生き残ると勝利します（途中で敵を倒し切っても時間まで最終ラウンドが続きます）。'
+      : 'ゲーム開始からこの秒数だけ生き残ると勝利します。';
+    return `
+      ${numberInput('content.victoryCondition.seconds', label, { min: 1, hint: vc.seconds ? `${Math.floor(vc.seconds / 60)}分${vc.seconds % 60}秒` : '', tip })}
+      ${textInput('content.victoryCondition.timerMessage', '残り時間メッセージ (空で既定)', { placeholder: '&e[耐久] 残り{seconds}秒', tip: '残り時間の通知メッセージ（{seconds} が残り秒数に置換）。空欄時は「[耐久] 残り〇秒」になります。' })}
+    `;
+  }
+  return '';
+}
+
+function renderDefeatConditionFields(p) {
+  const dc = p.content?.defeatCondition || { type: 'all_players_down_or_dead' };
+  const t = dc.type || 'all_players_down_or_dead';
+  if (t === 'time_limit' || t === 'final_round_time_limit') {
+    const label = t === 'final_round_time_limit' ? '最終ラウンド制限時間 (秒)' : '制限時間 (秒)';
+    const tip = t === 'final_round_time_limit'
+      ? '最終ラウンドに突入してからこの秒数以内に勝利できないと敗北（タイムアップ）になります。'
+      : 'ゲーム開始からこの秒数が経過すると敗北（タイムアップ）になります。';
+    return `
+      ${numberInput('content.defeatCondition.seconds', label, { min: 1, hint: dc.seconds ? `${Math.floor(dc.seconds / 60)}分${dc.seconds % 60}秒` : '', tip })}
+      ${textInput('content.defeatCondition.timerMessage', '残り時間メッセージ (空で既定)', { placeholder: '&c[制限時間] 残り{seconds}秒', tip: '残り時間の通知メッセージ（{seconds} が残り秒数に置換）。空欄時は「[制限時間] 残り〇秒」になります。' })}
+    `;
+  }
+  if (t === 'total_gold' || t === 'player_gold') {
+    return `
+      ${numberInput('content.defeatCondition.amount', '敗北ゴールド上限', { min: 1, tip: t === 'total_gold' ? 'チーム合計ゴールドがこの値以上に達すると敗北します。' : '誰か1人でもゴールドがこの値以上に達すると敗北します。' })}
+      ${selectInput('content.defeatCondition.goldMode', 'ゴールド集計方式', ENUMS.goldConditionMode, { tip: 'current: 現在の所持ゴールド / earned: 累計獲得ゴールド。' })}
+    `;
+  }
+  if (t === 'door_opened') {
+    return `${selectInput('content.defeatCondition.doorId', '対象ドアID', conditionDoorChoices(dc.doorId), { tip: 'このドアが開かれた瞬間に敗北します。' })}`;
+  }
+  return '';
+}
+
+function resolveHeadshotSpecForPreview(hs, isOverride) {
+  const mapHs = state.project?.content?.headshot || {};
+  const src = hs || {};
+  const pick = (k, def) => (isOverride && (src[k] === null || src[k] === undefined || src[k] === ''))
+    ? (mapHs[k] ?? def)
+    : (src[k] ?? def);
+  return {
+    enabled: pick('enabled', true) !== false,
+    mode: String(pick('mode', 'RELATIVE_Y') || 'RELATIVE_Y').toUpperCase(),
+    upwardAimAlwaysHeadshot: pick('upwardAimAlwaysHeadshot', true) !== false,
+    upwardAimMinDirectionY: Number(pick('upwardAimMinDirectionY', 0) ?? 0),
+    minRelativeY: Number(pick('minRelativeY', 0.84) ?? 0.84),
+    eyeHeightTolerance: Math.max(0, Number(pick('eyeHeightTolerance', 0.35) ?? 0.35)),
+    anchor: String(pick('anchor', 'EYE') || 'EYE').toUpperCase(),
+    offsetForward: Number(pick('offsetForward', 0) ?? 0),
+    offsetUp: Number(pick('offsetUp', 0) ?? 0),
+    offsetRight: Number(pick('offsetRight', 0) ?? 0),
+    radius: Math.max(0, Number(pick('radius', 0.45) ?? 0.45)),
+    maxFacingAngleDegrees: Number(pick('maxFacingAngleDegrees', -1) ?? -1),
+    facingAngleOffsetDegrees: Number(pick('facingAngleOffsetDegrees', 0) ?? 0)
+  };
+}
+
+function getMobPreviewShape(entityType) {
+  const t = String(entityType || 'ZOMBIE').toUpperCase();
+  if (t === 'WOLF') {
+    return { kind: 'WOLF', label: 'オオカミ (WOLF)', width: 0.6, height: 0.85, eyeHeight: 0.68 };
+  }
+  if (t === 'SPIDER' || t === 'CAVE_SPIDER') {
+    const cave = t === 'CAVE_SPIDER';
+    return { kind: 'SPIDER', label: cave ? '洞窟グモ' : 'クモ (SPIDER)', width: cave ? 0.7 : 1.4, height: cave ? 0.5 : 0.9, eyeHeight: cave ? 0.32 : 0.65 };
+  }
+  if (t === 'IRON_GOLEM') {
+    return { kind: 'GOLEM', label: 'アイアンゴーレム', width: 1.4, height: 2.7, eyeHeight: 2.35 };
+  }
+  if (t === 'WITHER') {
+    return { kind: 'WITHER', label: 'ウィザー', width: 0.9, height: 3.5, eyeHeight: 2.95 };
+  }
+  if (t === 'SLIME' || t === 'MAGMA_CUBE') {
+    return { kind: 'SLIME', label: 'スライム', width: 1.0, height: 1.0, eyeHeight: 0.62 };
+  }
+  return { kind: 'HUMANOID', label: `${t} (人型基準)`, width: 0.6, height: 1.95, eyeHeight: 1.62 };
+}
+
+function buildHeadshot3DSvg(spec, shape, yawDeg = -35, pitchDeg = 22, panX = 0, panY = 0, zoom = 1) {
+  const W = 420, H = 260;
+  const cx = W * 0.5 + panX;
+  const cy = H * 0.64 + panY;
+  const maxDim = Math.max(shape.height, shape.width, 2.0);
+  const scale = Math.min(130, 175 / maxDim) * zoom;
+  const yawRad = (yawDeg * Math.PI) / 180;
+  const pitchRad = (pitchDeg * Math.PI) / 180;
+  const cosY = Math.cos(yawRad), sinY = Math.sin(yawRad);
+  const cosP = Math.cos(pitchRad), sinP = Math.sin(pitchRad);
+
+  // World coords: x = +Right, y = +Up (feet=0), z = +Forward
+  const project = (x, y, z) => {
+    const x1 = x * cosY - z * sinY;
+    const z1 = x * sinY + z * cosY;
+    const y2 = y * cosP - z1 * sinP;
+    const z2 = y * sinP + z1 * cosP;
+    return { sx: cx + x1 * scale, sy: cy - y2 * scale, depth: z2 };
+  };
+
+  const faces = [];
+  const pushBox = (x0, y0, z0, x1, y1, z1, fill, stroke, strokeDash = '', strokeWidth = 1) => {
+    const pts = [
+      project(x0, y0, z0), project(x1, y0, z0), project(x1, y1, z0), project(x0, y1, z0),
+      project(x0, y0, z1), project(x1, y0, z1), project(x1, y1, z1), project(x0, y1, z1)
+    ];
+    const quads = [
+      [0, 1, 2, 3], [4, 5, 6, 7],
+      [0, 1, 5, 4], [2, 3, 7, 6],
+      [1, 2, 6, 5], [0, 3, 7, 4]
+    ];
+    quads.forEach(idx => {
+      const avgDepth = idx.reduce((s, k) => s + pts[k].depth, 0) / 4;
+      const d = `M ${idx.map(k => `${pts[k].sx.toFixed(1)} ${pts[k].sy.toFixed(1)}`).join(' L ')} Z`;
+      faces.push({ depth: avgDepth, svg: `<path d="${d}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}" ${strokeDash ? `stroke-dasharray="${strokeDash}"` : ''}/>` });
+    });
+  };
+
+  // Ground grid (y = 0)
+  const gridLines = [];
+  for (let g = -1.0; g <= 1.01; g += 0.5) {
+    const a = project(g, 0, -1.0), b = project(g, 0, 1.0);
+    gridLines.push(`<line x1="${a.sx.toFixed(1)}" y1="${a.sy.toFixed(1)}" x2="${b.sx.toFixed(1)}" y2="${b.sy.toFixed(1)}" stroke="#1e293b" stroke-width="1"/>`);
+    const c = project(-1.0, 0, g), d = project(1.0, 0, g);
+    gridLines.push(`<line x1="${c.sx.toFixed(1)}" y1="${c.sy.toFixed(1)}" x2="${d.sx.toFixed(1)}" y2="${d.sy.toFixed(1)}" stroke="#1e293b" stroke-width="1"/>`);
+  }
+
+  // Forward arrow (+Z)
+  const f0 = project(0, 0.01, 0), f1 = project(0, 0.01, 0.95);
+  const fL = project(-0.08, 0.01, 0.78), fR = project(0.08, 0.01, 0.78);
+  const fwdArrow = `<line x1="${f0.sx.toFixed(1)}" y1="${f0.sy.toFixed(1)}" x2="${f1.sx.toFixed(1)}" y2="${f1.sy.toFixed(1)}" stroke="#facc15" stroke-width="2"/>
+    <polygon points="${f1.sx.toFixed(1)},${f1.sy.toFixed(1)} ${fL.sx.toFixed(1)},${fL.sy.toFixed(1)} ${fR.sx.toFixed(1)},${fR.sy.toFixed(1)}" fill="#facc15"/>
+    <text x="${f1.sx.toFixed(1)}" y="${(f1.sy - 5).toFixed(1)}" fill="#facc15" font-size="9" text-anchor="middle">正面(+Fwd)</text>`;
+
+  // Allowed facing angle sector at ground y=0.02
+  let angleSvg = '';
+  const anchorY = spec.anchor === 'EYE' ? shape.eyeHeight : 0;
+  const cxW = spec.mode === 'SPHERE' ? spec.offsetRight : 0;
+  const czW = spec.mode === 'SPHERE' ? spec.offsetForward : 0;
+  if (spec.enabled && spec.maxFacingAngleDegrees > 0 && spec.maxFacingAngleDegrees < 180) {
+    const segs = 20;
+    const r = 0.9;
+    const cOff = (spec.facingAngleOffsetDegrees * Math.PI) / 180;
+    const half = (spec.maxFacingAngleDegrees * Math.PI) / 180;
+    const pts = [project(cxW, 0.02, czW)];
+    for (let s = 0; s <= segs; s++) {
+      const ang = cOff - half + (2 * half * s) / segs;
+      pts.push(project(cxW + Math.sin(ang) * r, 0.02, czW + Math.cos(ang) * r));
+    }
+    angleSvg = `<path d="M ${pts.map(p => `${p.sx.toFixed(1)} ${p.sy.toFixed(1)}`).join(' L ')} Z" fill="rgba(34,197,94,0.20)" stroke="#22c55e" stroke-width="1.2" stroke-dasharray="3,2"/>`;
+  } else if (spec.enabled) {
+    const segs = 24;
+    const r = 0.85;
+    const pts = [];
+    for (let s = 0; s < segs; s++) {
+      const ang = (2 * Math.PI * s) / segs;
+      pts.push(project(cxW + Math.sin(ang) * r, 0.02, czW + Math.cos(ang) * r));
+    }
+    angleSvg = `<path d="M ${pts.map(p => `${p.sx.toFixed(1)} ${p.sy.toFixed(1)}`).join(' L ')} Z" fill="rgba(34,197,94,0.06)" stroke="#22c55e" stroke-width="0.9" stroke-dasharray="3,3"/>`;
+  }
+
+  // Mob 3D boxes
+  const hw = shape.width / 2;
+  if (shape.kind === 'WOLF') {
+    // 4 legs, body, tail, protruding head + snout (+Z)
+    pushBox(-0.18, 0, -0.26, -0.06, 0.34, -0.14, 'rgba(100,116,139,0.55)', '#94a3b8');
+    pushBox(0.06, 0, -0.26, 0.18, 0.34, -0.14, 'rgba(100,116,139,0.55)', '#94a3b8');
+    pushBox(-0.18, 0, 0.06, -0.06, 0.34, 0.18, 'rgba(100,116,139,0.55)', '#94a3b8');
+    pushBox(0.06, 0, 0.06, 0.18, 0.34, 0.18, 'rgba(100,116,139,0.55)', '#94a3b8');
+    pushBox(-0.20, 0.32, -0.30, 0.20, 0.58, 0.20, 'rgba(148,163,184,0.45)', '#cbd5e1');
+    pushBox(-0.19, 0.44, 0.16, 0.19, 0.78, 0.48, 'rgba(203,213,225,0.52)', '#e2e8f0');
+    pushBox(-0.10, 0.46, 0.48, 0.10, 0.60, 0.64, 'rgba(226,232,240,0.55)', '#f1f5f9');
+  } else if (shape.kind === 'SPIDER') {
+    pushBox(-0.28, 0.15, -0.45, 0.28, 0.55, 0.05, 'rgba(71,85,105,0.55)', '#94a3b8');
+    pushBox(-0.24, 0.22, 0.05, 0.24, 0.68, 0.46, 'rgba(100,116,139,0.58)', '#cbd5e1');
+  } else {
+    const h = shape.height;
+    const legH = h * 0.38;
+    const torsoH = h * 0.38;
+    const headS = Math.min(shape.width * 0.8, h * 0.24);
+    const bw = shape.width * 0.34;
+    pushBox(-bw, 0, -bw * 0.6, bw, legH, bw * 0.6, 'rgba(55,65,81,0.55)', '#6b7280');
+    pushBox(-bw, legH, -bw * 0.6, bw, legH + torsoH, bw * 0.6, 'rgba(16,185,129,0.35)', '#34d399');
+    pushBox(-headS / 2, legH + torsoH, -headS / 2, headS / 2, h, headS / 2, 'rgba(52,211,153,0.45)', '#6ee7b7');
+  }
+
+  // Hitbox wireframe
+  pushBox(-hw, 0, -hw, hw, shape.height, hw, 'rgba(120,170,255,0.03)', '#4e6b99', '3,3', 0.9);
+
+  // Headshot zone
+  let sphereSvg = '';
+  if (spec.enabled) {
+    if (spec.mode === 'RELATIVE_Y') {
+      const yCut = Math.max(0, Math.min(shape.height, spec.minRelativeY * shape.height));
+      pushBox(-hw, yCut, -hw, hw, shape.height, hw, 'rgba(239,68,68,0.28)', '#ef4444', '', 1.4);
+    } else if (spec.mode === 'EYE_DISTANCE') {
+      const cyW = anchorY + spec.offsetUp;
+      pushBox(-hw, cyW - spec.eyeHeightTolerance, -hw, hw, cyW + spec.eyeHeightTolerance, hw, 'rgba(239,68,68,0.28)', '#ef4444', '', 1.4);
+    } else if (spec.mode === 'SPHERE') {
+      const cyW = anchorY + spec.offsetUp;
+      const cProj = project(spec.offsetRight, cyW, spec.offsetForward);
+      const rPx = Math.max(2, spec.radius * scale);
+      const ring = (ptsFn, dash = '') => {
+        const pts = [];
+        for (let k = 0; k <= 24; k++) {
+          const a = (2 * Math.PI * k) / 24;
+          const p = ptsFn(a);
+          pts.push(`${p.sx.toFixed(1)} ${p.sy.toFixed(1)}`);
+        }
+        return `<path d="M ${pts.join(' L ')}" fill="none" stroke="#ef4444" stroke-width="1.2" ${dash ? `stroke-dasharray="${dash}"` : ''}/>`;
+      };
+      const eq = ring(a => project(spec.offsetRight + Math.cos(a) * spec.radius, cyW, spec.offsetForward + Math.sin(a) * spec.radius));
+      const mer1 = ring(a => project(spec.offsetRight + Math.cos(a) * spec.radius, cyW + Math.sin(a) * spec.radius, spec.offsetForward), '3,2');
+      const mer2 = ring(a => project(spec.offsetRight, cyW + Math.sin(a) * spec.radius, spec.offsetForward + Math.cos(a) * spec.radius), '3,2');
+      sphereSvg = `<circle cx="${cProj.sx.toFixed(1)}" cy="${cProj.sy.toFixed(1)}" r="${rPx.toFixed(1)}" fill="rgba(239,68,68,0.22)" stroke="#ef4444" stroke-width="1.5"/>
+        ${eq}${mer1}${mer2}
+        <circle cx="${cProj.sx.toFixed(1)}" cy="${cProj.sy.toFixed(1)}" r="2.8" fill="#fbbf24"/>`;
+    }
+  }
+
+  faces.sort((a, b) => a.depth - b.depth);
+  return `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">
+    ${gridLines.join('')}
+    ${angleSvg}
+    ${fwdArrow}
+    ${faces.map(f => f.svg).join('')}
+    ${sphereSvg}
+    ${!spec.enabled ? `<text x="${W / 2}" y="22" fill="#f87171" font-size="11" text-anchor="middle">ヘッドショット無効</text>` : ''}
+    <text x="8" y="14" fill="#94a3b8" font-size="10">3Dプレビュー (左ドラッグ:回転 / 右・Shiftドラッグ:視点移動 / ホイール:拡大 · Yaw ${Math.round(yawDeg)}° Pitch ${Math.round(pitchDeg)}°)</text>
+  </svg>`;
+}
+
+function renderHeadshotPreview(prefix, hs, isOverride, fixedEntityType) {
+  const previewEntity = fixedEntityType || state.selected['hs.previewEntity'] || 'ZOMBIE';
+  const shape = getMobPreviewShape(previewEntity);
+  const spec = resolveHeadshotSpecForPreview(hs, isOverride);
+  const yawDeg = state.selected['hs.yaw'] ?? -35;
+  const pitchDeg = state.selected['hs.pitch'] ?? 22;
+  const panX = state.selected['hs.panX'] ?? 0;
+  const panY = state.selected['hs.panY'] ?? 0;
+  const zoom = state.selected['hs.zoom'] ?? 1;
+  const svgHtml = buildHeadshot3DSvg(spec, shape, yawDeg, pitchDeg, panX, panY, zoom);
+
+  const selectorHtml = fixedEntityType
+    ? `<span class="badge blue">対象形状: ${esc(shape.label)}</span>`
+    : `<label style="display:inline-flex;align-items:center;gap:6px">プレビュー形状:
+        <select class="control" data-role="hs-preview-entity" style="width:auto;padding:2px 6px;height:24px;font-size:11px">
+          ${[['ZOMBIE', 'ゾンビ (人型 1.95m)'], ['WOLF', 'オオカミ (四足 0.85m)'], ['SPIDER', 'クモ (0.9m)'], ['IRON_GOLEM', 'アイアンゴーレム (2.7m)'], ['WITHER', 'ウィザー (3.5m)'], ['SLIME', 'スライム (1.0m)']].map(([v, l]) => `<option value="${v}" ${v === previewEntity ? 'selected' : ''}>${l}</option>`).join('')}
+        </select>
+      </label>`;
+
+  return `<div class="hs-preview-card">
+    <div class="hs-preview-head">
+      <strong>3D ヘッドショット判定プレビュー（${esc(spec.mode)}）</strong>
+      <div class="inline-actions">
+        ${selectorHtml}
+        <button type="button" class="tiny-button" data-action="reset-hs-rot">↺ 視点リセット</button>
+      </div>
+    </div>
+    <div class="hs-preview-box" data-hs-box="true" data-hs-prefix="${esc(prefix)}" data-hs-override="${isOverride ? '1' : '0'}" data-hs-entity="${esc(previewEntity)}">
+      ${svgHtml}
+    </div>
+    <div class="hs-preview-legend">
+      <span><span style="color:#ef4444">■</span> ヘッドショット判定ゾーン</span>
+      <span><span style="color:#22c55e">■</span> 攻撃が有効な方向範囲 (${spec.maxFacingAngleDegrees > 0 ? `±${spec.maxFacingAngleDegrees}° / オフセット ${spec.facingAngleOffsetDegrees}°` : '360° 全方位'})</span>
+      <span><span style="color:#facc15">▲</span> モブの正面 (+Forward)</span>
+      ${spec.upwardAimAlwaysHeadshot ? '<span class="badge">※上向きエイム時は位置不問でHS</span>' : ''}
+    </div>
+  </div>`;
+}
+
+function renderHeadshotFields(prefix, hs, isOverride = false, fixedEntityType = null) {
+  const modeChoices = isOverride
+    ? [['', '-- マップ設定を継承 --'], ...ENUMS.headshotMode]
+    : ENUMS.headshotMode;
+  const anchorChoices = isOverride
+    ? [['', '-- マップ設定を継承 --'], ...ENUMS.headshotAnchor]
+    : ENUMS.headshotAnchor;
+  const modeVal = hs?.mode || (isOverride ? '' : 'RELATIVE_Y');
+  const numOpts = (placeholder, extra = {}) => isOverride ? { nullable: true, placeholder, ...extra } : extra;
+
+  return `<div class="field-grid three">
+    ${isOverride
+      ? triBoolInput(`${prefix}.enabled`, 'ヘッドショット有効', { tip: 'nullでマップ設定を継承。falseにするとこのモブはヘッドショット無効になります。' })
+      : checkInput(`${prefix}.enabled`, 'ヘッドショット有効', { text: 'ヘッドショット判定を有効化' })}
+    ${selectInput(`${prefix}.mode`, '判定モード', modeChoices, { tip: [
+      'ヘッドショットの判定方法:',
+      '• RELATIVE_Y: 足元(0.0)〜頭頂(1.0)の相対高さで判定（標準）',
+      '• EYE_DISTANCE: 基準点（目/足元＋オフセット）からの上下幅で判定',
+      '• SPHERE: 基準点（目/足元＋前後左右上下オフセット）からの半径球内で判定（動物・ボス・背中弱点などに最適）'
+    ].join('\n') })}
+    ${isOverride
+      ? triBoolInput(`${prefix}.upwardAimAlwaysHeadshot`, '上向き即ヘッドショット', { tip: 'プレイヤーが少しでも上を向いて撃つと無条件でヘッドショットになるHypixel風の緩い判定。falseで位置厳密判定。' })
+      : checkInput(`${prefix}.upwardAimAlwaysHeadshot`, '上向き即ヘッドショット', { text: '上向きエイムは無条件HS', tip: 'プレイヤーが上向き（direction.y > 最小角度）で撃つと無条件でヘッドショット扱いにします。' })}
+    ${numberInput(`${prefix}.upwardAimMinDirectionY`, '上向き判定の最小Y方向', numOpts('継承', { step: 0.05, min: -1, max: 1, tip: 'プレイヤーの視点direction.yがこの値より大きいと上向き即HSになります（0.0=水平より上）。' }))}
+    ${(!modeVal || modeVal === 'RELATIVE_Y') ? numberInput(`${prefix}.minRelativeY`, '最小相対高さ (0.0〜1.0)', numOpts('継承 (0.84)', { step: 0.02, min: 0, max: 1.5, tip: 'RELATIVE_Yモード時、足元(0.0)〜頭頂(1.0)のどの高さ以上を頭とみなすか（標準 0.84）。' })) : ''}
+    ${(!modeVal || modeVal === 'EYE_DISTANCE') ? numberInput(`${prefix}.eyeHeightTolerance`, '高さ許容誤差 (ブロック)', numOpts('継承 (0.35)', { step: 0.05, min: 0, tip: 'EYE_DISTANCEモード時、基準点Yからの上下許容幅（±ブロック数）。' })) : ''}
+    ${(!modeVal || modeVal === 'EYE_DISTANCE' || modeVal === 'SPHERE') ? selectInput(`${prefix}.anchor`, '基準点 (anchor)', anchorChoices, { tip: 'オフセット計算の基準点:\n• EYE: モブの目の高さ\n• FEET: モブの足元' }) : ''}
+    ${(!modeVal || modeVal === 'EYE_DISTANCE' || modeVal === 'SPHERE') ? numberInput(`${prefix}.offsetUp`, '上下オフセット (Y)', numOpts('継承 (0)', { step: 0.05, tip: '基準点からの上下位置調整（＋で上、−で下）。' })) : ''}
+    ${(!modeVal || modeVal === 'SPHERE') ? numberInput(`${prefix}.offsetForward`, '前方オフセット (向き基準)', numOpts('継承 (0)', { step: 0.05, tip: 'モブの向き（視線方向）を前として弱点球を前後にずらします（＋で前、−で後ろ）。四足歩行・ボス等に便利。' })) : ''}
+    ${(!modeVal || modeVal === 'SPHERE') ? numberInput(`${prefix}.offsetRight`, '右オフセット (向き基準)', numOpts('継承 (0)', { step: 0.05, tip: 'モブの向きを基準に弱点球を左右にずらします（＋で右、−で左）。' })) : ''}
+    ${(!modeVal || modeVal === 'SPHERE') ? numberInput(`${prefix}.radius`, '弱点球の半径 (ブロック)', numOpts('継承 (0.45)', { step: 0.05, min: 0, tip: 'SPHEREモード時、弱点中心からこの半径以内にヒットするとヘッドショットになります。' })) : ''}
+    ${numberInput(`${prefix}.maxFacingAngleDegrees`, '許容角度 (度, <=0で全方位)', numOpts('継承 (-1)', { step: 5, min: -1, max: 180, tip: 'モブの向き（＋相対角度オフセット）からこの角度以内の攻撃だけヘッドショットを許可します。0以下または-1で360度全方位有効。' }))}
+    ${numberInput(`${prefix}.facingAngleOffsetDegrees`, '許容角度オフセット (度)', numOpts('継承 (0)', { step: 15, min: -180, max: 180, tip: 'モブの正面(0度)からの相対角度。例: 180にすると「背後からの攻撃のみヘッドショット」、90で右側面。' }))}
+  </div>
+  ${renderHeadshotPreview(prefix, hs, isOverride, fixedEntityType)}`;
+}
+
 function renderRulesView() {
   const c = state.project.content;
   return pageHeader('GAME DESIGN', 'ルール・UI・窓設定', 'アリーナルール・死亡時ポリシー・窓の共通挙動・スコアボードと演出を設定します。') + `
@@ -2926,10 +3550,12 @@ function renderRulesView() {
       </div>
     `)}
 
-    ${card('勝敗条件 & メモ', '現在のランタイムがサポートする勝利・敗北条件', `
+    ${card('勝敗条件 & メモ', '勝利・敗北条件とパラメータ設定（詳細は右上の「? ヘルプ」参照）', `
       <div class="field-grid">
-        ${selectInput('content.victoryCondition.type', '勝利条件', [['final_round', 'final_round (最終ラウンドクリア)']], { tip: 'maxRoundsの最終ラウンドをクリアした時点で勝利となります。' })}
-        ${selectInput('content.defeatCondition.type', '敗北条件', [['all_players_down_or_dead', 'all_players_down_or_dead (全員ダウンまたは死亡)']], { tip: '全員がDOWNまたはDEADになった時点で敗北となります。' })}
+        ${selectInput('content.victoryCondition.type', '勝利条件', ENUMS.victoryConditionType, { tip: '勝利（クリア）となる条件を選択します。final_round 以外を設定した場合、最終ラウンドクリア後も条件達成まで最終ラウンドが継続します。' })}
+        ${renderVictoryConditionFields(state.project)}
+        ${selectInput('content.defeatCondition.type', '敗北条件', ENUMS.defeatConditionType, { tip: '敗北（ゲームオーバー）となる条件を選択します。どの条件を選んでも、全員がDOWNまたはDEADになった場合は敗北します。' })}
+        ${renderDefeatConditionFields(state.project)}
         ${textInput('content.mapRules.notes', 'マップメモ (notes)', { span: 2, tip: '開発者用のメモ（ゲーム挙動には影響しません）。' })}
       </div>
     `)}
@@ -2951,12 +3577,16 @@ function renderRulesView() {
         ${checkInput('content.deathPolicy.loseSkills', 'スキル喪失', { text: '死亡時にスキルを失う' })}
         ${checkInput('content.deathPolicy.loseArmor', '防具喪失', { text: '死亡時に防具を失う' })}
         ${checkInput('content.deathPolicy.keepExtraWeaponSlot', '追加銃スロット維持', { text: 'スロット4を維持する' })}
-        ${selectInput('content.deathPolicy.ammoPolicy', '弾薬ポリシー', ENUMS.ammoPolicy)}
+        ${selectInput('content.deathPolicy.ammoPolicy', '弾薬ポリシー', ENUMS.ammoPolicy, { tip: '次ラウンド復帰時の弾薬状態:\n• KEEP: 死亡前の残弾数を維持\n• FULL_REFILL: 全武器の弾薬を全回復\n• PARTIAL_REFILL: 下の「部分補充率」の割合だけ補充' })}
         ${numberInput('content.deathPolicy.ammoRefillFraction', '部分補充率 (0.0-1.0)', { min: 0, max: 1, step: 0.1 })}
-        ${selectInput('content.deathPolicy.goldPolicy', 'Goldポリシー', ENUMS.goldPolicy)}
-        ${selectInput('content.deathPolicy.weaponPolicy', '武器ポリシー', ENUMS.weaponPolicy)}
+        ${selectInput('content.deathPolicy.goldPolicy', 'Goldポリシー', ENUMS.goldPolicy, { tip: '次ラウンド復帰時の所持ゴールド:\n• KEEP: 所持ゴールドを維持\n• LOSE_ALL: 所持ゴールドをすべて失う（0になる）' })}
+        ${selectInput('content.deathPolicy.weaponPolicy', '武器ポリシー', ENUMS.weaponPolicy, { tip: '次ラウンド復帰時の所持武器:\n• KEEP: 所持武器を維持\n• REMOVE_ALL: 購入・取得した武器をすべて失う' })}
       </div>
     `)}
+
+    <div class="full">${card('ヘッドショット判定設定 (headshot)', 'マップ全体のデフォルト判定方式（モブ設定から個別上書きも可能です）',
+      renderHeadshotFields('content.headshot', c.headshot, false)
+    )}</div>
 
     <div class="full">${card('スコアボード・タイトル・サウンド (UI)', 'ゲーム中に表示される各種UI文言と演出音', `
       <div class="field-grid three">
@@ -3406,8 +4036,58 @@ function validate() {
     if (!(tm.options || []).length) err(`チームマシン "${tm.machineId}" にはGUIオプションが1件以上必要です。`, 'facilities');
   });
 
-  if (c.victoryCondition?.type !== 'final_round') err('勝利条件は final_round にしてください。', 'rules');
-  if (c.defeatCondition?.type !== 'all_players_down_or_dead') err('敗北条件は all_players_down_or_dead にしてください。', 'rules');
+  const vc = c.victoryCondition || {};
+  const vcType = String(vc.type || '').trim();
+  const validVictoryTypes = new Set(ENUMS.victoryConditionType.map(([k]) => k));
+  if (!validVictoryTypes.has(vcType)) {
+    err(`勝利条件 "${vcType || '(未設定)'}" は未対応です。`, 'rules');
+  } else {
+    if ((vcType === 'total_gold' || vcType === 'player_gold' || vcType === 'total_kills' || vcType === 'player_kills') && !(Number(vc.amount) > 0)) {
+      err('勝利条件の目標数 (amount) は1以上にしてください。', 'rules');
+    }
+    if ((vcType === 'total_gold' || vcType === 'player_gold') && vc.goldMode && !['current', 'earned'].includes(vc.goldMode)) {
+      err('勝利条件のゴールド集計方式 (goldMode) が不正です。', 'rules');
+    }
+    if (vcType === 'door_opened') {
+      const doorId = String(vc.doorId || '').trim();
+      if (!doorId) err('勝利条件の対象ドア (doorId) を指定してください。', 'rules');
+      else if (!(s.doors || []).some(d => d.doorId === doorId)) err(`勝利条件のドア "${doorId}" が存在しません。`, 'rules');
+    }
+    if (vcType === 'shop_purchased') {
+      const shopId = String(vc.shopId || '').trim();
+      if (!shopId) err('勝利条件の対象ショップ (shopId) を指定してください。', 'rules');
+      else if (!(s.shops || []).some(sh => sh.shopId === shopId)) err(`勝利条件のショップ "${shopId}" が存在しません。`, 'rules');
+      if (vc.requiredCount != null && !(Number(vc.requiredCount) >= 1)) err('勝利条件の必要購入人数 (requiredCount) は1以上にしてください。', 'rules');
+    }
+    if ((vcType === 'survive_time' || vcType === 'final_round_survive') && !(Number(vc.seconds) > 0)) {
+      err('勝利条件の生存時間 (seconds) は1秒以上にしてください。', 'rules');
+    }
+    if (vcType === 'power_enabled' && !(s.powerSwitches || []).length) {
+      warn('勝利条件が power_enabled ですが、パワースイッチが配置されていません。', 'rules');
+    }
+  }
+
+  const dc = c.defeatCondition || {};
+  const dcType = String(dc.type || '').trim();
+  const validDefeatTypes = new Set(ENUMS.defeatConditionType.map(([k]) => k));
+  if (!validDefeatTypes.has(dcType)) {
+    err(`敗北条件 "${dcType || '(未設定)'}" は未対応です。`, 'rules');
+  } else {
+    if ((dcType === 'time_limit' || dcType === 'final_round_time_limit') && !(Number(dc.seconds) > 0)) {
+      err('敗北条件の制限時間 (seconds) は1秒以上にしてください。', 'rules');
+    }
+    if ((dcType === 'total_gold' || dcType === 'player_gold') && !(Number(dc.amount) > 0)) {
+      err('敗北条件のゴールド (amount) は1以上にしてください。', 'rules');
+    }
+    if ((dcType === 'total_gold' || dcType === 'player_gold') && dc.goldMode && !['current', 'earned'].includes(dc.goldMode)) {
+      err('敗北条件のゴールド集計方式 (goldMode) が不正です。', 'rules');
+    }
+    if (dcType === 'door_opened') {
+      const doorId = String(dc.doorId || '').trim();
+      if (!doorId) err('敗北条件の対象ドア (doorId) を指定してください。', 'rules');
+      else if (!(s.doors || []).some(d => d.doorId === doorId)) err(`敗北条件のドア "${doorId}" が存在しません。`, 'rules');
+    }
+  }
 
   const needsPower = [...s.shops, ...s.doors, ...c.perks, ...c.skills, ...s.teamMachines, ...s.luckyChests].some(x => x.requiresPower);
   if (needsPower && !s.powerSwitches.length) err('requiresPower=true の要素がありますが、パワースイッチが配置されていません。', 'facilities');
@@ -3532,7 +4212,14 @@ function bindDynamic() {
       } else {
         val = el.value;
       }
-      mutate(() => pathSet(state.project, path, val));
+      mutate(() => {
+        pathSet(state.project, path, val);
+        if (path === 'content.victoryCondition.type') {
+          state.project.content.victoryCondition = buildDefaultVictoryCondition(val, state.project);
+        } else if (path === 'content.defeatCondition.type') {
+          state.project.content.defeatCondition = buildDefaultDefeatCondition(val, state.project);
+        }
+      });
     });
   });
 
@@ -3544,6 +4231,27 @@ function bindDynamic() {
       }
       p.content.initialWeaponIds[idx] = sel.value;
       p.content.initialWeaponId = p.content.initialWeaponIds[0] || '';
+    });
+  }));
+
+  document.querySelectorAll('[data-mob-mainhand-mode]').forEach(sel => sel.addEventListener('change', () => {
+    const mi = Number(sel.dataset.mobMainhandMode);
+    const mode = sel.value;
+    mutate(p => {
+      const mob = p.content.mobs[mi];
+      if (!mob) return;
+      if (mode === 'GUN') {
+        if (!mob.gunAttack) mob.gunAttack = defaultMobGunAttack();
+        if (mob.equipmentItems && mob.equipmentItems.mainhand) {
+          delete mob.equipmentItems.mainhand;
+        }
+      } else {
+        mob.gunAttack = null;
+        mob.equipmentItems = mob.equipmentItems || {};
+        if (!mob.equipmentItems.mainhand) {
+          mob.equipmentItems.mainhand = { material: 'IRON_SWORD', displayName: '', leatherColor: '', customModelData: null, unbreakable: true, glint: false, enchantments: {}, headTexture: '' };
+        }
+      }
     });
   }));
 
@@ -3643,7 +4351,77 @@ function bindDynamic() {
     state.selected['content.ultimates.idx'] = tierSel.value;
     render();
   });
+  const hsPrevSel = document.querySelector('[data-role="hs-preview-entity"]');
+  if (hsPrevSel) hsPrevSel.addEventListener('change', () => {
+    state.selected['hs.previewEntity'] = hsPrevSel.value;
+    render();
+  });
 }
+
+let hsDragState = null;
+function redrawHsBox(box) {
+  const hs = pathGet(state.project, box.dataset.hsPrefix);
+  const spec = resolveHeadshotSpecForPreview(hs, box.dataset.hsOverride === '1');
+  const shape = getMobPreviewShape(box.dataset.hsEntity);
+  const yaw = state.selected['hs.yaw'] ?? -35;
+  const pitch = state.selected['hs.pitch'] ?? 22;
+  const panX = state.selected['hs.panX'] ?? 0;
+  const panY = state.selected['hs.panY'] ?? 0;
+  const zoom = state.selected['hs.zoom'] ?? 1;
+  box.innerHTML = buildHeadshot3DSvg(spec, shape, yaw, pitch, panX, panY, zoom);
+}
+document.addEventListener('contextmenu', e => {
+  if (e.target.closest('[data-hs-box="true"]')) e.preventDefault();
+});
+document.addEventListener('pointerdown', e => {
+  const box = e.target.closest('[data-hs-box="true"]');
+  if (!box) return;
+  const isPan = e.button === 2 || e.button === 1 || e.shiftKey;
+  hsDragState = {
+    box,
+    mode: isPan ? 'pan' : 'rotate',
+    startX: e.clientX,
+    startY: e.clientY,
+    startYaw: state.selected['hs.yaw'] ?? -35,
+    startPitch: state.selected['hs.pitch'] ?? 22,
+    startPanX: state.selected['hs.panX'] ?? 0,
+    startPanY: state.selected['hs.panY'] ?? 0
+  };
+  box.setPointerCapture?.(e.pointerId);
+});
+document.addEventListener('pointermove', e => {
+  if (!hsDragState) return;
+  const dx = e.clientX - hsDragState.startX;
+  const dy = e.clientY - hsDragState.startY;
+  if (hsDragState.mode === 'pan') {
+    state.selected['hs.panX'] = Math.max(-220, Math.min(220, hsDragState.startPanX + dx));
+    state.selected['hs.panY'] = Math.max(-180, Math.min(180, hsDragState.startPanY + dy));
+  } else {
+    state.selected['hs.yaw'] = hsDragState.startYaw - dx * 0.6;
+    state.selected['hs.pitch'] = Math.max(-75, Math.min(85, hsDragState.startPitch + dy * 0.45));
+  }
+  redrawHsBox(hsDragState.box);
+});
+document.addEventListener('pointerup', () => { hsDragState = null; });
+document.addEventListener('pointercancel', () => { hsDragState = null; });
+document.addEventListener('wheel', e => {
+  const box = e.target.closest('[data-hs-box="true"]');
+  if (!box) return;
+  e.preventDefault();
+  const cur = state.selected['hs.zoom'] ?? 1;
+  const next = Math.max(0.4, Math.min(3.0, cur * (e.deltaY < 0 ? 1.12 : 0.89)));
+  state.selected['hs.zoom'] = next;
+  redrawHsBox(box);
+}, { passive: false });
+document.addEventListener('click', e => {
+  if (!e.target.closest('[data-action="reset-hs-rot"]')) return;
+  state.selected['hs.yaw'] = -35;
+  state.selected['hs.pitch'] = 22;
+  state.selected['hs.panX'] = 0;
+  state.selected['hs.panY'] = 0;
+  state.selected['hs.zoom'] = 1;
+  render();
+});
 
 document.addEventListener('dragenter', e => {
   e.preventDefault();
@@ -4062,6 +4840,18 @@ document.addEventListener('click', e => {
     mutate(() => { delete pathGet(state.project, full.slice(0, idx))[full.slice(idx + 1)]; });
     return;
   }
+  if (act === 'clear-mob-mainhand') {
+    const mi = Number(el.dataset.mob);
+    mutate(p => {
+      const mob = p.content.mobs[mi];
+      if (!mob) return;
+      mob.gunAttack = null;
+      if (mob.equipmentItems && mob.equipmentItems.mainhand) {
+        delete mob.equipmentItems.mainhand;
+      }
+    });
+    return;
+  }
   if (act === 'add-mob-ench') {
     mutate(() => { const item = pathGet(state.project, el.dataset.path); item.enchantments ??= {}; item.enchantments['SHARPNESS'] = 1; });
     return;
@@ -4075,9 +4865,10 @@ document.addEventListener('click', e => {
     const defs = {
       explosion: { trigger: 'DEATH', radius: 3, damage: 6, cooldownTicks: 0, sound: '', particle: '' },
       beam: { cooldownTicks: 20, distance: 32, damage: 4, targetMode: 'NEAREST', requireLineOfSight: true, sound: '', particle: '' },
-      gunAttack: { weaponId: allWeapons()[0]?.weaponId || '', equipWeaponInHand: true, cooldownTicks: 30, distance: 24, damage: 3, spreadDegrees: 4, targetMode: 'NEAREST', requireLineOfSight: true, sound: '', particle: '' },
+      gunAttack: defaultMobGunAttack(),
       fire: { trigger: 'ATTACK', durationTicks: 40, cooldownTicks: 20, damage: 0, sound: '', particle: '' },
-      deathSummon: { mobId: allMobs()[0]?.mobId || 'normal_zombie', count: 2, locationMode: 'SELF', sound: '', particle: '' }
+      deathSummon: { mobId: allMobs()[0]?.mobId || 'normal_zombie', count: 2, locationMode: 'SELF', sound: '', particle: '' },
+      headshot: { enabled: null, mode: '', upwardAimAlwaysHeadshot: null, upwardAimMinDirectionY: null, minRelativeY: null, eyeHeightTolerance: null, anchor: '', offsetForward: null, offsetUp: null, offsetRight: null, radius: null, maxFacingAngleDegrees: null, facingAngleOffsetDegrees: null }
     };
     mutate(p => { p.content.mobs[mi][f] = p.content.mobs[mi][f] ? null : defs[f]; });
     return;
@@ -4295,6 +5086,51 @@ function showJson() {
   </section></div>`;
 }
 
+function buildDefaultVictoryCondition(type, project) {
+  const firstDoor = project?.spatial?.doors?.[0]?.doorId || '';
+  const firstShop = project?.spatial?.shops?.[0]?.shopId || '';
+  switch (type) {
+    case 'total_gold':
+    case 'player_gold':
+      return { type, amount: 1000, goldMode: 'current' };
+    case 'door_opened':
+      return { type, doorId: firstDoor };
+    case 'shop_purchased':
+      return { type, shopId: firstShop, requiredCount: 1 };
+    case 'total_kills':
+    case 'player_kills':
+      return { type, amount: 50 };
+    case 'survive_time':
+      return { type, seconds: 300 };
+    case 'final_round_survive':
+      return { type, seconds: 180 };
+    case 'power_enabled':
+    case 'final_round':
+    default:
+      return { type: type || 'final_round' };
+  }
+}
+
+function buildDefaultDefeatCondition(type, project) {
+  const firstDoor = project?.spatial?.doors?.[0]?.doorId || '';
+  switch (type) {
+    case 'time_limit':
+      return { type, seconds: 600 };
+    case 'final_round_time_limit':
+      return { type, seconds: 180 };
+    case 'total_gold':
+    case 'player_gold':
+      return { type, amount: 5000, goldMode: 'current' };
+    case 'door_opened':
+      return { type, doorId: firstDoor };
+    case 'any_player_down':
+    case 'any_player_dead':
+    case 'all_players_down_or_dead':
+    default:
+      return { type: type || 'all_players_down_or_dead' };
+  }
+}
+
 function showHelp() {
   modalRoot.innerHTML = `<div class="modal-backdrop"><section class="modal">
     <div class="modal-header"><h3>Zombies Map Editor 使い方ガイド</h3><button class="modal-close" data-action="close-modal">×</button></div>
@@ -4302,7 +5138,35 @@ function showHelp() {
       <div class="check-item done"><span class="check">1</span><span><strong>参照コードで読み込む</strong><br>ゲーム内の「ウェブエディタに移る」で発行されたリンクを開くか、「参照コードで読み込む」からコード/URLを入力します（ローカルのJSONファイルも開けます）。</span></div>
       <div class="check-item done"><span class="check">2</span><span><strong>全項目をGUIで設定（自動バックアップ）</strong><br>各項目のタイトル横にある <strong>?</strong> にカーソルを合わせると設定方法の説明が表示されます。変更は自動でブラウザにバックアップされます。</span></div>
       <div class="check-item done"><span class="check">3</span><span><strong>サーバーへ送信（またはJSON保存）</strong><br>編集が終わったら右上の「↑ サーバーへ送信」で参照コードを発行し、ゲーム内で「ウェブから取り込む」または <code>/zombies editor import &lt;コード&gt;</code> を実行します。ローカル管理する場合は「📁 ファイル」からJSONを保存できます。</span></div>
-    </div></div>
+    </div>
+    <hr style="margin:16px 0;border:none;border-top:1px solid var(--border)">
+    <h4 style="margin:0 0 8px">勝利条件 (victoryCondition) 一覧</h4>
+    <p class="muted-row" style="margin:0 0 8px">「ゲームルール &gt; 勝敗条件 &amp; メモ」で設定できます。<code>final_round</code> 以外を設定した場合、最終ラウンドをクリアしても勝利条件を満たすまで最終ラウンドが継続します。</p>
+    <ul style="margin:0 0 14px;padding-left:20px;line-height:1.6">
+      <li><code>final_round</code>: <code>maxRounds</code> の最終ラウンドをクリアすると勝利。</li>
+      <li><code>total_gold</code>: チーム全員の合計ゴールドが <code>amount</code> 以上に達すると勝利（<code>goldMode</code> で所持額 <code>current</code> / 累計獲得 <code>earned</code> を選択可）。</li>
+      <li><code>player_gold</code>: 誰か1人でもゴールドが <code>amount</code> 以上に達すると勝利（<code>goldMode</code> 指定可）。</li>
+      <li><code>door_opened</code>: 指定した <code>doorId</code> のドアが開かれた瞬間に勝利。</li>
+      <li><code>shop_purchased</code>: 指定した <code>shopId</code> のショップで、異なるプレイヤーが <code>requiredCount</code> 人（既定1人）以上購入すると勝利。</li>
+      <li><code>total_kills</code>: チーム全員の合計キル数が <code>amount</code> 以上に達すると勝利。</li>
+      <li><code>player_kills</code>: 誰か1人でもキル数が <code>amount</code> 以上に達すると勝利。</li>
+      <li><code>survive_time</code>: ゲーム開始から <code>seconds</code> 秒生存すると勝利（残り時間を通知）。</li>
+      <li><code>final_round_survive</code>: 最終ラウンド突入後から <code>seconds</code> 秒耐え切ると勝利（途中で敵を倒し切っても時間まで最終ラウンドが継続）。</li>
+      <li><code>power_enabled</code>: パワースイッチを有効化すると勝利。</li>
+    </ul>
+    <h4 style="margin:0 0 8px">敗北条件 (defeatCondition) 一覧</h4>
+    <p class="muted-row" style="margin:0 0 8px">どの敗北条件を選んだ場合でも、全プレイヤーが DOWN または DEAD になったときは進行不能を防ぐため敗北となります。</p>
+    <ul style="margin:0;padding-left:20px;line-height:1.6">
+      <li><code>all_players_down_or_dead</code>: 全員が DOWN または DEAD になると敗北（標準）。</li>
+      <li><code>time_limit</code>: ゲーム開始から <code>seconds</code> 秒経過すると敗北（残り時間を通知）。</li>
+      <li><code>final_round_time_limit</code>: 最終ラウンド突入後から <code>seconds</code> 秒以内に勝利できないと敗北（タイムアップ）。</li>
+      <li><code>total_gold</code>: チーム全員の合計ゴールドが <code>amount</code> 以上に達すると敗北（<code>goldMode</code> 指定可）。</li>
+      <li><code>player_gold</code>: 誰か1人でもゴールドが <code>amount</code> 以上に達すると敗北（<code>goldMode</code> 指定可）。</li>
+      <li><code>any_player_down</code>: 誰か1人でも DOWN または DEAD になると即敗北（ノーダウン挑戦向け）。</li>
+      <li><code>any_player_dead</code>: 誰か1人でも完全に DEAD になると即敗北。</li>
+      <li><code>door_opened</code>: 指定した <code>doorId</code> のドアが開かれた瞬間に敗北。</li>
+    </ul>
+    </div>
     <div class="modal-footer">${btn('close-modal', '閉じる', 'secondary')}</div>
   </section></div>`;
 }
