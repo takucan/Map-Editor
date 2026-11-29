@@ -276,6 +276,7 @@ function createEmptyProject(mapId = 'new_map', displayName = '新しいマップ
       mobs: [defaultMob('normal_zombie')],
       progression: { maxPerks: 3, skillSlot: 5 },
       armorTiers: [], perks: [], skills: [], ultimates: [], powerUps: [], powerUpRoundPatterns: [],
+      powerUpDropRules: { patternWaves: [], maxDropsPerWave: 0, maxDropsPerRound: 0, enableMobDrops: true, allowInBossRounds: false, dropCooldownTicks: 0, maxActiveDropsOnGround: 0 },
       ui: { scoreboardTitle: '', scoreboardLines: [], roundTitle: '&cRound {round}', roundSubtitle: '', roundSound: 'ENTITY_WITHER_SPAWN', roundSoundVolume: 1, roundSoundPitch: 0.8, victoryTitle: '&aYou Win!', victorySubtitle: '&7You made it to Round {round}!', victorySound: 'ENTITY_ENDER_DRAGON_DEATH', victorySoundVolume: 1, victorySoundPitch: 0.8 },
       arenaRules: { allowedCommands: ['zombies', 'z'], commandDeniedMessage: 'You cannot use that command while in a Zombies arena.', boundaryBehavior: 'CANCEL', boundaryMessage: 'You cannot leave the Zombies arena.', suppressNaturalMobSpawns: true },
       deathPolicy: { losePerks: true, loseSkills: false, loseArmor: false, ammoPolicy: 'KEEP', ammoRefillFraction: 0.5, goldPolicy: 'KEEP', weaponPolicy: 'KEEP', keepExtraWeaponSlot: false },
@@ -324,6 +325,7 @@ function normalizeProjectInput(raw) {
   base.content.arenaRules = { ...createEmptyProject().content.arenaRules, ...(base.content.arenaRules || {}) };
   base.content.deathPolicy = { ...createEmptyProject().content.deathPolicy, ...(base.content.deathPolicy || {}) };
   base.content.headshot = { ...createEmptyProject().content.headshot, ...(base.content.headshot || {}) };
+  base.content.powerUpDropRules = { ...createEmptyProject().content.powerUpDropRules, ...(base.content.powerUpDropRules || {}) };
   base.content.victoryCondition = { type: 'final_round', ...(base.content.victoryCondition || {}) };
   base.content.defeatCondition = { type: 'all_players_down_or_dead', ...(base.content.defeatCondition || {}) };
   base.content.mapRules = base.content.mapRules || {};
@@ -1403,13 +1405,28 @@ function renderMobForm(m, i) {
         ${renderHeadshotFields(`${pfx}.headshot`, m.headshot, true, m.entityType || 'ZOMBIE')}
       </div>`);
     }
+    if (m.powerUpDrop) {
+      mobModuleCards.push(`<div class="subcard">
+        <div class="subcard-head"><strong>パワーアップ確率ドロップ (powerUpDrop)</strong>
+          <button class="tiny-button danger" data-action="toggle-mob-sub" data-mob="${i}" data-field="powerUpDrop">×</button>
+        </div>
+        <div class="field-grid three">
+          ${numberInput(`${pfx}.powerUpDrop.chance`, 'ドロップ確率 (0.0〜1.0)', { min: 0, max: 1, step: 0.05, tip: '撃破時にパワーアップをドロップする確率（例: 0.15 = 15%、1.0 = 100%確定）。' })}
+          ${arrayInput(`${pfx}.powerUpDrop.powerUpIds`, '落とすパワーアップID (空で全体から抽選)', { mono: true, tip: 'このモブが落とすパワーアップIDをカンマ区切りで指定します。空欄時は有効な全パワーアップから dropWeight で重み付き抽選します。' })}
+          ${arrayInput(`${pfx}.powerUpDrop.allowedWaves`, '落とすウェーブ番号 (空で全ウェーブ)', { mono: true, numeric: true, placeholder: '例: 1, 2', tip: 'ドロップ可能なウェーブ番号をカンマ区切りで指定します。空欄で全ウェーブ対象。' })}
+          ${numberInput(`${pfx}.powerUpDrop.minRound`, '開始ラウンド', { min: 1 })}
+          ${numberInput(`${pfx}.powerUpDrop.maxRound`, '終了ラウンド', { min: 1 })}
+        </div>
+      </div>`);
+    }
     const addMobModuleButtons = [
       ['explosion', '爆発', '死亡時または一定間隔で爆発ダメージを与えます'],
       ['beam', 'ビーム', '周期的にビーム攻撃を行います'],
       ['gunAttack', '銃撃', '銃を持たせて定期的にプレイヤーへ射撃させます'],
       ['fire', '火炎', '攻撃時の着火または足元の炎トレイルを発生させます'],
       ['deathSummon', '死亡時召喚', '撃破された時に子モブを召喚します'],
-      ['headshot', 'ヘッドショット上書き', 'このモブ専用のヘッドショット判定モードや弱点位置・角度を設定します']
+      ['headshot', 'ヘッドショット上書き', 'このモブ専用のヘッドショット判定モードや弱点位置・角度を設定します'],
+      ['powerUpDrop', 'パワーアップドロップ', 'このモブを倒した時のパワーアップドロップ確率や種類を設定します']
     ].filter(([k]) => !m[k])
      .map(([k, label, tipText]) => btn('toggle-mob-sub', `＋ ${label}`, 'secondary small', `data-mob="${i}" data-field="${k}" title="${esc(tipText)}"`))
      .join('') + btn('add-mob-ability', '＋ 詳細アビリティ', 'secondary small', `data-mob="${i}" title="汎用アビリティ（ポーション付与・テレポート・弾連射・範囲ダメージ等）を追加します"`);
@@ -3137,12 +3154,24 @@ function renderProgressionView() {
     </div>`;
   }).join('');
 
+  const dropRulesCard = card('パワーアップドロップ全体ルール (powerUpDropRules)', 'ウェーブ制限・最大ドロップ数・モブ確率ドロップ・クールダウン等の共通制御', `
+    <div class="field-grid three">
+      ${arrayInput('content.powerUpDropRules.patternWaves', 'パターン落とし対象ウェーブ (空でWave 1のみ)', { mono: true, numeric: true, placeholder: '例: 1, 2, 3', tip: 'ラウンドパターンで予定されたパワーアップを割り当てるウェーブ番号（カンマ区切り）。空欄時は従来どおり Wave 1 のみです。' })}
+      ${numberInput('content.powerUpDropRules.maxDropsPerWave', 'ウェーブ毎の最大ドロップ数 (0=無制限)', { min: 0, tip: '1つのウェーブ中に落とせる合計パワーアップ数上限。0で無制限。' })}
+      ${numberInput('content.powerUpDropRules.maxDropsPerRound', 'ラウンド毎の最大ドロップ数 (0=無制限)', { min: 0, tip: '1ラウンド中に落とせる合計パワーアップ数上限。0で無制限。' })}
+      ${numberInput('content.powerUpDropRules.dropCooldownTicks', 'ドロップ間クールダウン (tick)', { min: 0, hint: ticks(state.project.content.powerUpDropRules?.dropCooldownTicks), tip: '連続でパワーアップが落ちすぎないようにする最短間隔（20tick=1秒）。' })}
+      ${numberInput('content.powerUpDropRules.maxActiveDropsOnGround', '地面の同時最大数 (0=無制限)', { min: 0, tip: '拾われずに地面に残っているパワーアップの上限数。' })}
+      ${checkInput('content.powerUpDropRules.enableMobDrops', 'モブ確率ドロップ', { text: 'モブごとの確率ドロップを有効にする' })}
+      ${checkInput('content.powerUpDropRules.allowInBossRounds', 'ボスラウンド許可', { text: 'ボスラウンドでもドロップを許可する' })}
+    </div>
+  `);
+
   return renderEntityCollection({
     root: 'content', key: 'powerUps', idKey: 'powerUpId', nameKey: 'displayName', icon: '✹',
-    title: 'パーク・スキル・防具・パワーアップ', desc: 'パワーアップ定義と出現ラウンドパターンを設定します。',
+    title: 'パーク・スキル・防具・パワーアップ', desc: 'パワーアップ定義と出現ラウンドパターン・ドロップルールを設定します。',
     prefixHtml: tabsHtml,
     sharedList: state.shared.powerUps, sharedLabel: '共有パワーアップ定義',
-    footerHtml: card('パワーアップ出現ラウンドパターン', '各パワーアップがどのラウンドでドロップするかを選択・定義します',
+    footerHtml: dropRulesCard + card('パワーアップ出現ラウンドパターン', '各パワーアップがどのラウンドでドロップするかを選択・定義します',
       patternCards || '<div class="muted-row">出現パターンが未設定です。</div>',
       btn('add-arr', '＋ 出現パターン設定追加', 'secondary small', 'data-root="content" data-key="powerUpRoundPatterns"')),
     renderForm: (pu, i) => `<div class="field-grid three">
@@ -3168,6 +3197,8 @@ function renderProgressionView() {
       ${textInput(`content.powerUps.${i}.sound`, '発動サウンド', { mono: true, datalist: 'dl-sounds' })}
       ${numberInput(`content.powerUps.${i}.soundVolume`, '音量', { min: 0, step: 0.1 })}
       ${numberInput(`content.powerUps.${i}.soundPitch`, 'ピッチ', { min: 0.5, max: 2, step: 0.1 })}
+      ${arrayInput(`content.powerUps.${i}.allowedWaves`, '出現ウェーブ制限 (空で全ウェーブ)', { mono: true, numeric: true, placeholder: '例: 1, 2', tip: 'このパワーアップがドロップ可能なウェーブ番号（カンマ区切り）。空欄時は制限なし。' })}
+      ${numberInput(`content.powerUps.${i}.dropWeight`, 'ランダム抽選重み', { min: 0, step: 0.1, tip: 'モブ確率ドロップでランダム選出される際の重み。0にするとランダム抽選から除外され、ラウンドパターンのみで出現します。' })}
       ${checkInput(`content.powerUps.${i}.teamWide`, 'チーム共有', { text: 'チーム全員に適用' })}
       ${checkInput(`content.powerUps.${i}.enabled`, '有効', { text: '有効化' })}
     </div>
@@ -4868,7 +4899,8 @@ document.addEventListener('click', e => {
       gunAttack: defaultMobGunAttack(),
       fire: { trigger: 'ATTACK', durationTicks: 40, cooldownTicks: 20, damage: 0, sound: '', particle: '' },
       deathSummon: { mobId: allMobs()[0]?.mobId || 'normal_zombie', count: 2, locationMode: 'SELF', sound: '', particle: '' },
-      headshot: { enabled: null, mode: '', upwardAimAlwaysHeadshot: null, upwardAimMinDirectionY: null, minRelativeY: null, eyeHeightTolerance: null, anchor: '', offsetForward: null, offsetUp: null, offsetRight: null, radius: null, maxFacingAngleDegrees: null, facingAngleOffsetDegrees: null }
+      headshot: { enabled: null, mode: '', upwardAimAlwaysHeadshot: null, upwardAimMinDirectionY: null, minRelativeY: null, eyeHeightTolerance: null, anchor: '', offsetForward: null, offsetUp: null, offsetRight: null, radius: null, maxFacingAngleDegrees: null, facingAngleOffsetDegrees: null },
+      powerUpDrop: { chance: 0.15, powerUpIds: [], allowedWaves: [], minRound: 1, maxRound: 999 }
     };
     mutate(p => { p.content.mobs[mi][f] = p.content.mobs[mi][f] ? null : defs[f]; });
     return;
