@@ -162,7 +162,8 @@ const ENUMS = {
 const SUGGESTIONS = {
   materials: ['PLAYER_HEAD', 'WOODEN_HOE', 'STONE_HOE', 'IRON_HOE', 'GOLDEN_HOE', 'DIAMOND_HOE', 'NETHERITE_HOE', 'IRON_SWORD', 'DIAMOND_SWORD', 'WOODEN_AXE', 'STONE_AXE', 'IRON_AXE', 'FLINT_AND_STEEL', 'BLAZE_ROD', 'STICK', 'BONE', 'SUGAR', 'REDSTONE', 'GOLDEN_APPLE', 'BLAZE_POWDER', 'SNOWBALL', 'CLOCK', 'CHEST', 'NETHER_STAR', 'GOLD_INGOT', 'GOLD_BLOCK', 'ARROW', 'OAK_SLAB', 'OAK_PLANKS', 'TNT', 'TOTEM_OF_UNDYING', 'AMETHYST_SHARD', 'LEATHER_HELMET', 'LEATHER_CHESTPLATE', 'LEATHER_LEGGINGS', 'LEATHER_BOOTS', 'COPPER_HELMET', 'COPPER_CHESTPLATE', 'COPPER_LEGGINGS', 'COPPER_BOOTS', 'GOLDEN_HELMET', 'GOLDEN_CHESTPLATE', 'GOLDEN_LEGGINGS', 'GOLDEN_BOOTS', 'CHAINMAIL_HELMET', 'CHAINMAIL_CHESTPLATE', 'CHAINMAIL_LEGGINGS', 'CHAINMAIL_BOOTS', 'IRON_HELMET', 'IRON_CHESTPLATE', 'IRON_LEGGINGS', 'IRON_BOOTS', 'DIAMOND_HELMET', 'DIAMOND_CHESTPLATE', 'DIAMOND_LEGGINGS', 'DIAMOND_BOOTS', 'NETHERITE_HELMET', 'NETHERITE_CHESTPLATE', 'NETHERITE_LEGGINGS', 'NETHERITE_BOOTS'],
   sounds: ['ENTITY_FIREWORK_ROCKET_BLAST', 'ENTITY_FIREWORK_ROCKET_LARGE_BLAST', 'ENTITY_IRON_GOLEM_HURT', 'ENTITY_GENERIC_EXPLODE', 'ENTITY_WITHER_SPAWN', 'ENTITY_ENDER_DRAGON_DEATH', 'ENTITY_LIGHTNING_BOLT_THUNDER', 'BLOCK_NOTE_BLOCK_HAT', 'ENTITY_EXPERIENCE_ORB_PICKUP', 'UI_TOAST_CHALLENGE_COMPLETE', 'ITEM_TOTEM_USE', 'ENTITY_PLAYER_LEVELUP'],
-  particles: ['CRIT', 'ELECTRIC_SPARK', 'FLAME', 'SMOKE', 'LARGE_SMOKE', 'EXPLOSION', 'EXPLOSION_EMITTER', 'ENCHANT', 'DUST', 'HEART', 'SOUL_FIRE_FLAME', 'WITCH'],
+  particles: ['CRIT', 'ELECTRIC_SPARK', 'FLAME', 'SMOKE', 'LARGE_SMOKE', 'EXPLOSION', 'EXPLOSION_EMITTER', 'ENCHANT', 'DUST', 'ENTITY_EFFECT', 'TINTED_LEAVES', 'DUST_COLOR_TRANSITION', 'HEART', 'SOUL_FIRE_FLAME', 'WITCH'],
+  particleColors: ['#FF0000', '#FF8800', '#FFFF00', '#00FF00', '#00FFFF', '#0088FF', '#AA00FF', '#FF00AA', '#FFFFFF', 'RANDOM'],
   potions: ['SPEED', 'SLOWNESS', 'HASTE', 'MINING_FATIGUE', 'STRENGTH', 'INSTANT_HEALTH', 'INSTANT_DAMAGE', 'JUMP_BOOST', 'NAUSEA', 'REGENERATION', 'RESISTANCE', 'FIRE_RESISTANCE', 'WATER_BREATHING', 'INVISIBILITY', 'BLINDNESS', 'NIGHT_VISION', 'HUNGER', 'WEAKNESS', 'POISON', 'WITHER', 'HEALTH_BOOST', 'ABSORPTION', 'SATURATION', 'GLOWING', 'LEVITATION', 'SLOW_FALLING'],
   attributes: ['MOVEMENT_SPEED', 'ATTACK_SPEED', 'ATTACK_DAMAGE', 'MAX_HEALTH', 'ARMOR', 'ARMOR_TOUGHNESS', 'KNOCKBACK_RESISTANCE', 'SCALE', 'GRAVITY', 'JUMP_STRENGTH', 'STEP_HEIGHT'],
   fireModes: ['SINGLE', 'PROJECTILE_EFFECT', 'SPECIAL']
@@ -174,6 +175,7 @@ function populateDatalists() {
     'dl-entities': ENUMS.entityTypes,
     'dl-sounds': SUGGESTIONS.sounds,
     'dl-particles': SUGGESTIONS.particles,
+    'dl-particle-colors': SUGGESTIONS.particleColors,
     'dl-potions': SUGGESTIONS.potions,
     'dl-attributes': SUGGESTIONS.attributes,
     'dl-firemodes': SUGGESTIONS.fireModes
@@ -612,6 +614,31 @@ function textInput(path, title, opts = {}) {
   const val = pathGet(state.project, path);
   const listAttr = opts.datalist ? `list="${opts.datalist}"` : '';
   return fieldBox(path, title, `<input class="control ${opts.mono ? 'mono' : ''}" data-path="${path}" type="text" value="${esc(val ?? opts.default ?? '')}" placeholder="${esc(opts.placeholder || '')}" ${listAttr}>`, opts);
+}
+
+function resolveColorPreviewHex(raw) {
+  const s = String(raw || '').trim().toUpperCase();
+  if (/^#[0-9A-F]{6}$/.test(s)) return s;
+  if (/^[0-9A-F]{6}$/.test(s)) return `#${s}`;
+  const named = { RED: '#FF0000', ORANGE: '#FFA500', YELLOW: '#FFFF00', GREEN: '#008000', LIME: '#00FF00', AQUA: '#00FFFF', CYAN: '#00FFFF', BLUE: '#0000FF', PURPLE: '#800080', MAGENTA: '#FF00FF', FUCHSIA: '#FF00FF', PINK: '#FF69B4', WHITE: '#FFFFFF', BLACK: '#000000', GRAY: '#808080', SILVER: '#C0C0C0' };
+  if (named[s]) return named[s];
+  if (s.includes(',')) {
+    const parts = s.split(',').map(x => Number(x.trim()));
+    if (parts.length === 3 && parts.every(n => Number.isInteger(n) && n >= 0 && n <= 255)) {
+      return '#' + parts.map(n => n.toString(16).padStart(2, '0')).join('');
+    }
+  }
+  return '#ff0000';
+}
+
+function colorInput(path, title, opts = {}) {
+  const val = pathGet(state.project, path) ?? opts.default ?? '';
+  const pickerHex = resolveColorPreviewHex(val);
+  const tip = opts.tip || 'DUST / ENTITY_EFFECT / TINTED_LEAVES 等の色付きパーティクル用。#RRGGBB、R,G,B、色名 (RED 等)、RANDOM が指定できます。';
+  return fieldBox(path, title, `<div style="display:flex;gap:6px;align-items:center">
+    <input type="color" data-color-picker="${path}" value="${esc(pickerHex)}" title="カラーピッカーで選択" style="width:36px;height:32px;padding:2px;border-radius:6px;border:1px solid var(--border);background:transparent;cursor:pointer;flex:0 0 auto">
+    <input class="control mono" data-path="${path}" type="text" value="${esc(val)}" placeholder="${esc(opts.placeholder || '#FF5500 / RANDOM')}" list="dl-particle-colors" style="min-width:0;flex:1">
+  </div>`, { ...opts, tip });
 }
 
 function numberInput(path, title, opts = {}) {
@@ -1227,6 +1254,8 @@ function defaultMobGunAttack() {
     soundVolume: -1,
     soundPitch: -1,
     particle: '',
+    particleColor: '',
+    particleSize: -1,
     onHitPotionEffects: [],
     effectCues: []
   };
@@ -1262,6 +1291,8 @@ function renderMobGunEditor(gunPath, gun) {
     <div class="section-title" style="margin-top:12px"><div><h2>演出・サウンド (空欄 / -1 で銃の設定を継承)</h2></div></div>
     <div class="field-grid four">
       ${textInput(`${gunPath}.particle`, '弾道パーティクル', { mono: true, datalist: 'dl-particles' })}
+      ${colorInput(`${gunPath}.particleColor`, 'パーティクル色')}
+      ${numberInput(`${gunPath}.particleSize`, '粒子サイズ (-1で継承)', { min: -1, step: 0.1 })}
       ${textInput(`${gunPath}.sound`, '射撃サウンド', { mono: true, datalist: 'dl-sounds' })}
       ${numberInput(`${gunPath}.soundVolume`, '音量', { min: -1, step: 0.05 })}
       ${numberInput(`${gunPath}.soundPitch`, 'ピッチ (0.5-2.0)', { min: -1, max: 2, step: 0.05 })}
@@ -1382,7 +1413,9 @@ function renderAbilityCard(ab, prefix, onDeleteAttr) {
       ${t === 'PROJECTILE_BURST' ? numberInput(`${prefix}.burstCount`, '連射数', { min: 1, tip: '1回のバーストで撃つ弾数。' }) : ''}
       ${t === 'PROJECTILE_BURST' ? numberInput(`${prefix}.burstIntervalTicks`, '連射間隔', { min: 0, hint: ticks(ab.burstIntervalTicks), tip: '弾ごとの間隔tick。' }) : ''}
       ${textInput(`${prefix}.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds', tip: '任意のBukkit Sound名。' })}
-      ${textInput(`${prefix}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: '任意のBukkit Particle名。' })}
+      ${textInput(`${prefix}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: '任意のBukkit Particle名。色付きにする場合は DUST 等を指定してください。' })}
+      ${colorInput(`${prefix}.particleColor`, 'パーティクル色')}
+      ${numberInput(`${prefix}.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, step: 0.1, default: 1 })}
       ${checkInput(`${prefix}.setFire`, '炎上付与', { text: '攻撃時に相手を燃やす', tip: 'アビリティ発動時にターゲットへ炎上を付与します。' })}
     </div>
     ${renderEffectCuesEditor(prefix, ab.effectCues, '追加演出キュー')}
@@ -1490,6 +1523,8 @@ function renderMobForm(m, i) {
           ${numberInput(`${pfx}.explosion.cooldownTicks`, '間隔 (TICK)', { min: 0, hint: ticks(m.explosion.cooldownTicks) })}
           ${textInput(`${pfx}.explosion.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds' })}
           ${textInput(`${pfx}.explosion.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles' })}
+          ${colorInput(`${pfx}.explosion.particleColor`, 'パーティクル色')}
+          ${numberInput(`${pfx}.explosion.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, step: 0.1, default: 1 })}
         </div>
         ${renderEffectCuesEditor(`${pfx}.explosion`, m.explosion.effectCues, '爆発演出キュー')}
       </div>`);
@@ -1506,6 +1541,9 @@ function renderMobForm(m, i) {
           ${selectInput(`${pfx}.beam.targetMode`, '対象', ['NEAREST', 'ALL'])}
           ${checkInput(`${pfx}.beam.requireLineOfSight`, '視線判定', { text: '視線が必要' })}
           ${textInput(`${pfx}.beam.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds' })}
+          ${textInput(`${pfx}.beam.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles' })}
+          ${colorInput(`${pfx}.beam.particleColor`, 'パーティクル色')}
+          ${numberInput(`${pfx}.beam.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, step: 0.1, default: 1 })}
         </div>
         ${renderEffectCuesEditor(`${pfx}.beam`, m.beam.effectCues, 'ビーム演出キュー')}
       </div>`);
@@ -1520,6 +1558,9 @@ function renderMobForm(m, i) {
           ${numberInput(`${pfx}.fire.durationTicks`, '炎上時間', { min: 0, hint: ticks(m.fire.durationTicks) })}
           ${numberInput(`${pfx}.fire.cooldownTicks`, '間隔', { min: 0, hint: ticks(m.fire.cooldownTicks) })}
           ${numberInput(`${pfx}.fire.damage`, 'ダメージ', { min: 0, step: 0.5 })}
+          ${textInput(`${pfx}.fire.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles' })}
+          ${colorInput(`${pfx}.fire.particleColor`, 'パーティクル色')}
+          ${numberInput(`${pfx}.fire.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, step: 0.1, default: 1 })}
         </div>
         ${renderEffectCuesEditor(`${pfx}.fire`, m.fire.effectCues, '火炎演出キュー')}
       </div>`);
@@ -1534,6 +1575,9 @@ function renderMobForm(m, i) {
           ${numberInput(`${pfx}.deathSummon.count`, '召喚数', { min: 1 })}
           ${selectInput(`${pfx}.deathSummon.locationMode`, '召喚位置', ['SELF', 'TARGET'])}
           ${textInput(`${pfx}.deathSummon.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds' })}
+          ${textInput(`${pfx}.deathSummon.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles' })}
+          ${colorInput(`${pfx}.deathSummon.particleColor`, 'パーティクル色')}
+          ${numberInput(`${pfx}.deathSummon.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, step: 0.1, default: 1 })}
         </div>
         ${renderEffectCuesEditor(`${pfx}.deathSummon`, m.deathSummon.effectCues, '召喚演出キュー')}
       </div>`);
@@ -1817,6 +1861,8 @@ function renderMeleeForm(m) {
       ${numberInput(`${pfx}.rightClickRecoilYaw`, '右クリYaw反動', { step: 0.5 })}
       ${numberInput(`${pfx}.rightClickRecoilPitch`, '右クリPitch反動', { step: 0.5 })}
       ${textInput(`${pfx}.rightClickParticle`, '右クリパーティクル', { mono: true, datalist: 'dl-particles' })}
+      ${colorInput(`${pfx}.rightClickParticleColor`, '右クリパーティクル色')}
+      ${numberInput(`${pfx}.rightClickParticleSize`, '右クリ粒子サイズ (DUST用)', { min: 0.1, step: 0.1, default: 1 })}
       ${textInput(`${pfx}.rightClickSound`, '右クリサウンド', { mono: true, datalist: 'dl-sounds' })}
       ${numberInput(`${pfx}.rightClickSoundVolume`, '右クリ音量', { min: 0, step: 0.05 })}
       ${numberInput(`${pfx}.rightClickSoundPitch`, '右クリピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05 })}
@@ -1840,7 +1886,9 @@ function renderMeleeForm(m) {
 
   <div class="section-title"><div><h2>演出・サウンド</h2></div></div>
   <div class="field-grid three">
-    ${textInput(`${pfx}.particle`, '命中パーティクル', { mono: true, datalist: 'dl-particles', tip: 'Bukkit Particle名。' })}
+    ${textInput(`${pfx}.particle`, '命中パーティクル', { mono: true, datalist: 'dl-particles', tip: 'Bukkit Particle名。色付きにする場合は DUST 等を指定してください。' })}
+    ${colorInput(`${pfx}.particleColor`, 'パーティクル色')}
+    ${numberInput(`${pfx}.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, step: 0.1, default: 1 })}
     ${textInput(`${pfx}.sound`, '命中サウンド', { mono: true, datalist: 'dl-sounds', tip: 'Bukkit Sound名。' })}
     ${numberInput(`${pfx}.soundVolume`, '命中音量', { min: 0, step: 0.05 })}
     ${numberInput(`${pfx}.soundPitch`, '命中ピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05 })}
@@ -1935,7 +1983,9 @@ function renderEffectCuesEditor(pfx, cues, title = '追加演出キュー（複�
         ${numberInput(`${pfx}.effectCues.${ci}.soundVolumeRandom`, '音量ランダム (±)', { min: 0, step: 0.05, tip: '音量に ± のランダム幅を加えます。', ...f('soundVolumeRandom') })}
         ${numberInput(`${pfx}.effectCues.${ci}.soundPitch`, 'ピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05, ...f('soundPitch') })}
         ${numberInput(`${pfx}.effectCues.${ci}.soundPitchRandom`, 'ピッチランダム (±)', { min: 0, step: 0.05, tip: '音程に ± のランダム幅を加えます。', ...f('soundPitchRandom') })}
-        ${textInput(`${pfx}.effectCues.${ci}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: '発生させる Bukkit Particle 名（空欄でパーティクルなし）。', ...f('particle') })}
+        ${textInput(`${pfx}.effectCues.${ci}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: '発生させる Bukkit Particle 名（空欄でパーティクルなし）。色付きにする場合は DUST 等を指定してください。', ...f('particle') })}
+        ${colorInput(`${pfx}.effectCues.${ci}.particleColor`, 'パーティクル色', f('particleColor'))}
+        ${numberInput(`${pfx}.effectCues.${ci}.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, step: 0.1, default: 1, ...f('particleSize') })}
         ${numberInput(`${pfx}.effectCues.${ci}.particleCount`, '粒子数', { min: 1, ...f('particleCount') })}
         ${numberInput(`${pfx}.effectCues.${ci}.particleOffsetX`, '拡散 X', { min: 0, step: 0.1, ...f('particleOffsetX') })}
         ${numberInput(`${pfx}.effectCues.${ci}.particleOffsetY`, '拡散 Y', { min: 0, step: 0.1, ...f('particleOffsetY') })}
@@ -2188,7 +2238,9 @@ function renderWeaponForm(w, i) {
   <div class="section-title"><div><h2>演出・サウンド</h2></div></div>
   <div class="field-grid three">
     ${selectInput(`${pfx}.projectile.type`, '弾道トレイル演出', ENUMS.projectileType, { tip: '銃弾パーティクルの見た目プリセット。' })}
-    ${textInput(`${pfx}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: 'Bukkit Particle名。' })}
+    ${textInput(`${pfx}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: 'Bukkit Particle名。色付きにする場合は DUST 等を指定してください。' })}
+    ${colorInput(`${pfx}.particleColor`, 'パーティクル色')}
+    ${numberInput(`${pfx}.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, step: 0.1, default: 1 })}
     ${textInput(`${pfx}.sound`, '射撃サウンド', { mono: true, datalist: 'dl-sounds', tip: 'Bukkit Sound名。' })}
     ${numberInput(`${pfx}.soundVolume`, '射撃音量', { min: 0, step: 0.05 })}
     ${numberInput(`${pfx}.soundPitch`, '射撃ピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05 })}
@@ -2706,7 +2758,7 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
   const restoreBasicBtn = basicPatch
     ? `<button type="button" class="button secondary small" data-action="restore-fields" data-path="${pfx}" data-values="${esc(JSON.stringify(basicPatch))}">↺ 基本性能を${esc(prevLabel || '前段階')}に復元</button>`
     : '';
-  const soundKeys = ['particle', 'sound', 'soundVolume', 'soundPitch'];
+  const soundKeys = ['particle', 'particleColor', 'particleSize', 'sound', 'soundVolume', 'soundPitch'];
   const soundPatch = buildRestorePatch(soundKeys);
   const restoreSoundBtn = soundPatch
     ? `<button type="button" class="button secondary small" data-action="restore-fields" data-path="${pfx}" data-values="${esc(JSON.stringify(soundPatch))}">↺ 演出・サウンドを${esc(prevLabel || '前段階')}に復元</button>`
@@ -2753,7 +2805,9 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
   ${renderWeaponHeldPotionEffects(pfx, u.heldPotionEffects, prevArrInfo('heldPotionEffects'))}
   <div class="section-title"><div><h2>演出・サウンド</h2></div>${restoreSoundBtn}</div>
   <div class="field-grid three">
-    ${textInput(`${pfx}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: '銃弾トレイルや命中時に表示する Bukkit Particle 名。', ...fOpts('particle') })}
+    ${textInput(`${pfx}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: '銃弾トレイルや命中時に表示する Bukkit Particle 名。色付きにする場合は DUST 等を指定してください。', ...fOpts('particle') })}
+    ${colorInput(`${pfx}.particleColor`, 'パーティクル色', fOpts('particleColor'))}
+    ${numberInput(`${pfx}.particleSize`, '粒子サイズ (-1で継承)', { min: -1, step: 0.1, ...fOpts('particleSize') })}
     ${textInput(`${pfx}.sound`, '射撃サウンド', { mono: true, datalist: 'dl-sounds', tip: '射撃時に再生する Bukkit Sound 名。', ...fOpts('sound') })}
     ${numberInput(`${pfx}.soundVolume`, '射撃音量 (-1で継承)', { min: -1, step: 0.05, tip: '射撃サウンドの音量（-1で元武器から継承）。', ...fOpts('soundVolume') })}
     ${numberInput(`${pfx}.soundPitch`, '射撃ピッチ (-1で継承)', { min: -1, max: 2, step: 0.05, tip: '射撃サウンドの音程 0.5〜2.0（-1で元武器から継承）。', ...fOpts('soundPitch') })}
@@ -4353,7 +4407,7 @@ function makeDefaultObject(kind) {
     alwaysActivePotionEffects: () => ({ type: 'SPEED', amplifier: 0 }),
     mobs: () => defaultMob(nextId('mob', contentArr('mobs').map(x => x.mobId))),
     weapons: () => defaultWeapon(nextId('weapon', contentArr('weapons').map(x => x.weaponId))),
-    ultimates: () => ({ weaponId: weapon0, level: 1, displayName: 'Ultimate Weapon', lore: [], fireMode: '', deliveryMode: '', magazineSize: 15, reserveAmmo: 120, infiniteAmmo: null, damage: 10, fireCooldownTicks: 8, reloadTicks: 25, range: 50, pierceCount: -2, knockback: -1, goldPerHit: 10, headshotGold: -2, headshotDamageMultiplier: -1, headshotKnockbackMultiplier: -1, autoReloadOnEmpty: null, headshotArmorPierce: null, particle: 'CRIT', sound: 'ENTITY_FIREWORK_ROCKET_BLAST', soundVolume: -1, soundPitch: -1, pelletCount: -1, spreadDegrees: -1, centerYawSpread: -1, centerPitchSpread: -1, sneakSpreadMultiplier: -1, burstCount: -1, burstIntervalTicks: -1, chainTargets: -1, chainRadius: -1, chainDamageMultiplier: -1, chainDamage: -2, chainKnockback: -2, chainGold: null, fireTicks: -1, targetMobIds: [], targetMultiplier: -1, explosionRadius: -1, explosionDamage: -1, specialRadius: -1, specialMaxTargets: -1, specialCooldownTicks: -1, specialKnockback: -1, recoilYaw: null, recoilPitch: null, recoilYawSpread: -1, recoilPitchSpread: -1, recoilPushForward: null, recoilPushRight: null, recoilPushUp: null, projectileVisualMaterial: '', projectileSpeed: -1, onHitPotionEffects: [], itemAttributes: [], heldPotionEffects: [], effectCues: [] }),
+    ultimates: () => ({ weaponId: weapon0, level: 1, displayName: 'Ultimate Weapon', lore: [], fireMode: '', deliveryMode: '', magazineSize: 15, reserveAmmo: 120, infiniteAmmo: null, damage: 10, fireCooldownTicks: 8, reloadTicks: 25, range: 50, pierceCount: -2, knockback: -1, goldPerHit: 10, headshotGold: -2, headshotDamageMultiplier: -1, headshotKnockbackMultiplier: -1, autoReloadOnEmpty: null, headshotArmorPierce: null, particle: 'CRIT', particleColor: '', particleSize: -1, sound: 'ENTITY_FIREWORK_ROCKET_BLAST', soundVolume: -1, soundPitch: -1, pelletCount: -1, spreadDegrees: -1, centerYawSpread: -1, centerPitchSpread: -1, sneakSpreadMultiplier: -1, burstCount: -1, burstIntervalTicks: -1, chainTargets: -1, chainRadius: -1, chainDamageMultiplier: -1, chainDamage: -2, chainKnockback: -2, chainGold: null, fireTicks: -1, targetMobIds: [], targetMultiplier: -1, explosionRadius: -1, explosionDamage: -1, specialRadius: -1, specialMaxTargets: -1, specialCooldownTicks: -1, specialKnockback: -1, recoilYaw: null, recoilPitch: null, recoilYawSpread: -1, recoilPitchSpread: -1, recoilPushForward: null, recoilPushRight: null, recoilPushUp: null, projectileVisualMaterial: '', projectileSpeed: -1, onHitPotionEffects: [], itemAttributes: [], heldPotionEffects: [], effectCues: [] }),
     armorTiers: () => ({ tier: (contentArr('armorTiers').reduce((m, t) => Math.max(m, t.tier || 0), 0) + 1), price: 1000, armorPieces: { helmet: 'IRON_HELMET', chestplate: 'IRON_CHESTPLATE', leggings: 'IRON_LEGGINGS', boots: 'IRON_BOOTS' } }),
     perks: () => ({ perkId: nextId('perk', contentArr('perks').map(x => x.perkId)), displayName: '新しいパーク', icon: 'NETHER_STAR', effects: [], presetIds: [], price: 1000, enabled: true, requiresPower: false, maxLevel: 1, maxUses: 0, consumeOnTrigger: false }),
     skills: () => ({ skillId: nextId('skill', contentArr('skills').map(x => x.skillId)), displayName: '新しいスキル', icon: 'BLAZE_POWDER', type: 'HEAL', price: 1000, cooldownTicks: 400, range: 5, healAmount: 16, allyHealAmount: 8, damage: 0, enabled: true, requiresPower: false, effects: [], presetIds: [], maxUses: 0, consumeOnUse: false, sound: '', soundVolume: 1, soundPitch: 1 }),
@@ -4373,7 +4427,7 @@ function makeDefaultObject(kind) {
     leaderboardHolograms: () => ({ hologramId: nextId('lb', spatialArr('leaderboardHolograms').map(x => x.hologramId)), location: defaultLocation(world), metric: 'wins', difficultyId: '', period: 'lifetime', clickAction: 'period', enabled: true, hologram: defaultHologram(3.25) }),
     scriptedInteractions: () => ({ interactionId: nextId('script', spatialArr('scriptedInteractions').map(x => x.interactionId)), areaId: area0, location: defaultLocation(world), interactionRange: 2.0, enabled: true, oneTimeScope: 'ARENA', randomGroup: '', actions: [], wrongActions: [] }),
     weaponPotion: () => ({ type: 'SLOWNESS', durationTicks: 100, amplifier: 0, criticalOnly: false }),
-    effectCue: () => ({ particle: 'CRIT', particleCount: 5, particleOffsetX: 0.2, particleOffsetY: 0.2, particleOffsetZ: 0.2, particleSpeed: 0.02, sound: '', soundVolume: 1.0, soundPitch: 1.0, soundVolumeRandom: 0.0, soundPitchRandom: 0.0, delayTicks: 0, durationTicks: 0, intervalTicks: 2, intervalRandomTicks: 0, chance: 1.0 }),
+    effectCue: () => ({ particle: 'CRIT', particleColor: '', particleSize: 1.0, particleCount: 5, particleOffsetX: 0.2, particleOffsetY: 0.2, particleOffsetZ: 0.2, particleSpeed: 0.02, sound: '', soundVolume: 1.0, soundPitch: 1.0, soundVolumeRandom: 0.0, soundPitchRandom: 0.0, delayTicks: 0, durationTicks: 0, intervalTicks: 2, intervalRandomTicks: 0, chance: 1.0 }),
     itemAttribute: () => ({ attribute: 'MOVEMENT_SPEED', amount: 0.0, operation: 'ADD_NUMBER', slot: 'MAINHAND' }),
     heldPotion: () => ({ type: 'SPEED', amplifier: 0, ambient: true, particles: false, icon: true }),
     skillEffect: () => ({ type: 'POTION_EFFECT', target: 'SELF', range: -1, amount: 1.0, allyAmount: -1, durationTicks: 100, amplifier: 0, potionType: 'SPEED', knockback: 0, fireTicks: 0, targetWeaponIds: [], targetFireModes: [], targetMobIds: [] }),
@@ -4418,6 +4472,14 @@ function bindDynamic() {
           state.project.content.defeatCondition = buildDefaultDefeatCondition(val, state.project);
         }
       });
+    });
+  });
+
+  document.querySelectorAll('[data-color-picker]').forEach(el => {
+    el.addEventListener('change', () => {
+      if (!state.project) return;
+      const path = el.dataset.colorPicker;
+      mutate(() => pathSet(state.project, path, el.value.toUpperCase()));
     });
   });
 
@@ -4889,7 +4951,7 @@ document.addEventListener('click', e => {
             'fireMode', 'deliveryMode', 'magazineSize', 'reserveAmmo', 'infiniteAmmo', 'damage',
             'fireCooldownTicks', 'reloadTicks', 'range', 'pierceCount', 'knockback',
             'goldPerHit', 'headshotGold', 'headshotDamageMultiplier', 'headshotKnockbackMultiplier',
-            'autoReloadOnEmpty', 'headshotArmorPierce', 'particle', 'sound', 'soundVolume', 'soundPitch'
+            'autoReloadOnEmpty', 'headshotArmorPierce', 'particle', 'particleColor', 'particleSize', 'sound', 'soundVolume', 'soundPitch'
           ];
           copyKeys.forEach(k => {
             if (baseWeapon[k] !== undefined) obj[k] = baseWeapon[k];
@@ -5109,11 +5171,11 @@ document.addEventListener('click', e => {
   if (act === 'toggle-mob-sub') {
     const mi = Number(el.dataset.mob), f = el.dataset.field;
     const defs = {
-      explosion: { trigger: 'DEATH', radius: 3, damage: 6, cooldownTicks: 0, sound: '', particle: '' },
-      beam: { cooldownTicks: 20, distance: 32, damage: 4, targetMode: 'NEAREST', requireLineOfSight: true, sound: '', particle: '' },
+      explosion: { trigger: 'DEATH', radius: 3, damage: 6, cooldownTicks: 0, sound: '', particle: '', particleColor: '', particleSize: 1.0 },
+      beam: { cooldownTicks: 20, distance: 32, damage: 4, targetMode: 'NEAREST', requireLineOfSight: true, sound: '', particle: '', particleColor: '', particleSize: 1.0 },
       gunAttack: defaultMobGunAttack(),
-      fire: { trigger: 'ATTACK', durationTicks: 40, cooldownTicks: 20, damage: 0, sound: '', particle: '' },
-      deathSummon: { mobId: allMobs()[0]?.mobId || 'normal_zombie', count: 2, locationMode: 'SELF', sound: '', particle: '' },
+      fire: { trigger: 'ATTACK', durationTicks: 40, cooldownTicks: 20, damage: 0, sound: '', particle: '', particleColor: '', particleSize: 1.0 },
+      deathSummon: { mobId: allMobs()[0]?.mobId || 'normal_zombie', count: 2, locationMode: 'SELF', sound: '', particle: '', particleColor: '', particleSize: 1.0 },
       headshot: { enabled: null, mode: '', upwardAimAlwaysHeadshot: null, upwardAimMinDirectionY: null, minRelativeY: null, eyeHeightTolerance: null, anchor: '', offsetForward: null, offsetUp: null, offsetRight: null, radius: null, maxFacingAngleDegrees: null, facingAngleOffsetDegrees: null },
       powerUpDrop: { chance: 0.15, powerUpIds: [], allowedWaves: [], minRound: 1, maxRound: 999 }
     };
@@ -5121,7 +5183,7 @@ document.addEventListener('click', e => {
     return;
   }
   if (act === 'add-mob-ability') {
-    mutate(p => { p.content.mobs[Number(el.dataset.mob)].abilityConfigs.push({ type: 'EXPLOSION', trigger: 'DEATH', radius: 3, damage: 6, durationTicks: 0, amplifier: 0, cooldownTicks: 0, count: 1, amount: 0, maxValue: 0, distance: 16, projectileType: 'SMALL_FIREBALL', projectileSpeed: 1, burstCount: 1, burstIntervalTicks: 2, setFire: false, targetMode: 'NEAREST', requireLineOfSight: true, mobId: '', weaponId: '', spreadDegrees: -1, effect: '', sound: '', particle: '' }); });
+    mutate(p => { p.content.mobs[Number(el.dataset.mob)].abilityConfigs.push({ type: 'EXPLOSION', trigger: 'DEATH', radius: 3, damage: 6, durationTicks: 0, amplifier: 0, cooldownTicks: 0, count: 1, amount: 0, maxValue: 0, distance: 16, projectileType: 'SMALL_FIREBALL', projectileSpeed: 1, burstCount: 1, burstIntervalTicks: 2, setFire: false, targetMode: 'NEAREST', requireLineOfSight: true, mobId: '', weaponId: '', spreadDegrees: -1, effect: '', sound: '', particle: '', particleColor: '', particleSize: 1.0 }); });
     return;
   }
   if (act === 'del-mob-ability') {
@@ -5137,7 +5199,7 @@ document.addEventListener('click', e => {
     return;
   }
   if (act === 'add-mod-ability') {
-    mutate(p => { p.content.mobs[Number(el.dataset.mob)].roundModifiers[Number(el.dataset.mod)].addAbilities.push({ type: 'ACCELERATE', trigger: 'DAMAGE', radius: 0, damage: 0, durationTicks: 0, amplifier: 0, cooldownTicks: 0, count: 0, amount: 0.02, maxValue: 0.4, distance: 0, projectileType: 'SMALL_FIREBALL', projectileSpeed: 1, burstCount: 1, burstIntervalTicks: 2, setFire: false, targetMode: 'NEAREST', requireLineOfSight: true, mobId: '', effect: '', sound: '', particle: '' }); });
+    mutate(p => { p.content.mobs[Number(el.dataset.mob)].roundModifiers[Number(el.dataset.mod)].addAbilities.push({ type: 'ACCELERATE', trigger: 'DAMAGE', radius: 0, damage: 0, durationTicks: 0, amplifier: 0, cooldownTicks: 0, count: 0, amount: 0.02, maxValue: 0.4, distance: 0, projectileType: 'SMALL_FIREBALL', projectileSpeed: 1, burstCount: 1, burstIntervalTicks: 2, setFire: false, targetMode: 'NEAREST', requireLineOfSight: true, mobId: '', effect: '', sound: '', particle: '', particleColor: '', particleSize: 1.0 }); });
     return;
   }
   if (act === 'del-mod-ability') {
