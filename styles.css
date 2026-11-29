@@ -922,6 +922,38 @@ h1 span { color: var(--subtle); font-weight: 500; margin-left: 4px; font-size: 1
   font-size: 10px;
   flex-shrink: 0;
 }
+.field.field-overridden {
+  border-left: 2px solid var(--accent, #58a6ff);
+  padding-left: 8px;
+  border-radius: 4px;
+  background: rgba(88, 166, 255, 0.04);
+}
+.field-base-diff-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10.5px;
+  color: #79c0ff;
+  line-height: 1.3;
+  margin-top: 2px;
+}
+.field-base-diff-bar .base-ref {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tiny-button.restore-base-btn {
+  height: 18px;
+  padding: 0 6px;
+  font-size: 10px;
+  flex-shrink: 0;
+  border-color: rgba(88, 166, 255, 0.45);
+  color: #79c0ff;
+}
+.tiny-button.restore-base-btn:hover {
+  background: rgba(88, 166, 255, 0.16);
+}
 .tier-toolbar {
   display: flex;
   align-items: center;

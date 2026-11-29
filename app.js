@@ -212,6 +212,23 @@ function pathSet(obj, path, value) {
   cur[keys[keys.length - 1]] = value;
 }
 
+function pathDelete(obj, path) {
+  const keys = path.split('.');
+  let cur = obj;
+  for (let i = 0; i < keys.length - 1; i++) {
+    if (cur == null || typeof cur !== 'object') return;
+    cur = cur[keys[i]];
+  }
+  if (cur == null || typeof cur !== 'object') return;
+  const last = keys[keys.length - 1];
+  if (Array.isArray(cur) && /^\d+$/.test(last)) {
+    const idx = Number(last);
+    if (idx >= 0 && idx < cur.length) cur.splice(idx, 1);
+  } else {
+    delete cur[last];
+  }
+}
+
 const contentArr = key => (state.project?.content?.[key] ?? []);
 const spatialArr = key => (state.project?.spatial?.[key] ?? []);
 const ensureContentArr = key => { state.project.content[key] ??= []; return state.project.content[key]; };
@@ -589,6 +606,42 @@ function helpTip(tip) {
   return `<span class="help-tip" tabindex="0" aria-label="説明">?<span class="help-tip-bubble">${esc(tip)}</span></span>`;
 }
 
+function formatBaseDiffValue(val) {
+  if (val === undefined) return '(未設定)';
+  if (val === null) return '(null / 自動)';
+  if (typeof val === 'boolean') return val ? 'ON (true)' : 'OFF (false)';
+  if (Array.isArray(val)) return val.length ? val.join(', ') : '(空)';
+  if (typeof val === 'object') return JSON.stringify(val);
+  if (val === '') return '(空)';
+  return String(val);
+}
+
+function valuesDifferForBase(baseVal, curVal, opts = {}) {
+  if (opts.compareKind === 'bool') {
+    return !!baseVal !== !!curVal;
+  }
+  if (opts.compareKind === 'tribool') {
+    const norm = v => (v === true ? 'true' : v === false ? 'false' : 'null');
+    return norm(baseVal) !== norm(curVal);
+  }
+  if (opts.compareKind === 'text') {
+    return String(baseVal ?? opts.default ?? '') !== String(curVal ?? opts.default ?? '');
+  }
+  if (opts.compareKind === 'number') {
+    const b = baseVal === undefined || baseVal === '' ? null : baseVal;
+    const c = curVal === undefined || curVal === '' ? null : curVal;
+    return b !== c;
+  }
+  if (opts.compareKind === 'select') {
+    return String(baseVal ?? '') !== String(curVal ?? '');
+  }
+  if (opts.compareKind === 'array') {
+    const normArr = v => Array.isArray(v) ? v : (v === undefined || v === null || v === '' ? [] : [v]);
+    return JSON.stringify(normArr(baseVal)) !== JSON.stringify(normArr(curVal));
+  }
+  return diffValues(baseVal, curVal) !== undefined;
+}
+
 function fieldBox(path, title, controlHtml, opts = {}) {
   const key = opts.key || path.split('.').pop();
   const labelHtml = state.detailMode ? `${esc(title)} <code>${esc(key)}</code>` : esc(title);
@@ -602,9 +655,28 @@ function fieldBox(path, title, controlHtml, opts = {}) {
       : '';
     prevBar = `<div class="field-prev-bar"><span class="prev-ref" title="${esc(opts.prevLabel || '前段階')}: ${esc(opts.prevDisplay)}">${esc(opts.prevLabel || '前')}: ${esc(opts.prevDisplay)}</span>${restoreBtn}</div>`;
   }
-  return `<div class="field ${opts.span ? `span-${opts.span}` : ''} ${dangerClass}">
+  let baseDiffBar = '';
+  let overriddenClass = '';
+  if (
+    state.activeDifficultyId &&
+    state.baseProject &&
+    path &&
+    (path.startsWith('content.') || path.startsWith('spatial.')) &&
+    !path.startsWith('content.difficultyProfiles')
+  ) {
+    const baseVal = pathGet(state.baseProject, path);
+    const curVal = pathGet(state.project, path);
+    if (valuesDifferForBase(baseVal, curVal, opts)) {
+      overriddenClass = 'field-overridden';
+      const baseDisp = formatBaseDiffValue(baseVal);
+      const payload = baseVal === undefined ? '__UNDEFINED__' : JSON.stringify(baseVal);
+      baseDiffBar = `<div class="field-base-diff-bar"><span class="base-ref" title="ベースプロファイルの設定値: ${esc(baseDisp)}">ベース: ${esc(baseDisp)}</span><button type="button" class="tiny-button restore-base-btn" data-action="restore-base-field" data-path="${path}" data-value="${esc(payload)}" title="ベースプロファイルの値 (${esc(baseDisp)}) に戻す">↺ 戻す</button></div>`;
+    }
+  }
+  return `<div class="field ${opts.span ? `span-${opts.span}` : ''} ${dangerClass} ${overriddenClass}">
     <div class="field-label"><span class="field-title">${labelHtml}${helpTip(opts.tip)}</span>${hintHtml}</div>
     ${controlHtml}
+    ${baseDiffBar}
     ${prevBar}
     ${dangerNote}
   </div>`;
@@ -613,7 +685,7 @@ function fieldBox(path, title, controlHtml, opts = {}) {
 function textInput(path, title, opts = {}) {
   const val = pathGet(state.project, path);
   const listAttr = opts.datalist ? `list="${opts.datalist}"` : '';
-  return fieldBox(path, title, `<input class="control ${opts.mono ? 'mono' : ''}" data-path="${path}" type="text" value="${esc(val ?? opts.default ?? '')}" placeholder="${esc(opts.placeholder || '')}" ${listAttr}>`, opts);
+  return fieldBox(path, title, `<input class="control ${opts.mono ? 'mono' : ''}" data-path="${path}" type="text" value="${esc(val ?? opts.default ?? '')}" placeholder="${esc(opts.placeholder || '')}" ${listAttr}>`, { compareKind: 'text', ...opts });
 }
 
 function resolveColorPreviewHex(raw) {
@@ -638,14 +710,14 @@ function colorInput(path, title, opts = {}) {
   return fieldBox(path, title, `<div style="display:flex;gap:6px;align-items:center">
     <input type="color" data-color-picker="${path}" value="${esc(pickerHex)}" title="カラーピッカーで選択" style="width:36px;height:32px;padding:2px;border-radius:6px;border:1px solid var(--border);background:transparent;cursor:pointer;flex:0 0 auto">
     <input class="control mono" data-path="${path}" type="text" value="${esc(val)}" placeholder="${esc(opts.placeholder || '#FF5500 / RANDOM')}" list="dl-particle-colors" style="min-width:0;flex:1">
-  </div>`, { ...opts, tip });
+  </div>`, { compareKind: 'text', ...opts, tip });
 }
 
 function numberInput(path, title, opts = {}) {
   const val = pathGet(state.project, path);
   const shown = val === null || val === undefined ? '' : val;
   const nullableAttr = opts.nullable ? 'data-nullable="true"' : '';
-  return fieldBox(path, title, `<input class="control mono" data-path="${path}" ${nullableAttr} type="number" value="${esc(shown)}" placeholder="${esc(opts.placeholder ?? '')}" ${opts.step != null ? `step="${opts.step}"` : ''} ${opts.min != null ? `min="${opts.min}"` : ''} ${opts.max != null ? `max="${opts.max}"` : ''}>`, opts);
+  return fieldBox(path, title, `<input class="control mono" data-path="${path}" ${nullableAttr} type="number" value="${esc(shown)}" placeholder="${esc(opts.placeholder ?? '')}" ${opts.step != null ? `step="${opts.step}"` : ''} ${opts.min != null ? `min="${opts.min}"` : ''} ${opts.max != null ? `max="${opts.max}"` : ''}>`, { compareKind: 'number', ...opts });
 }
 
 function selectInput(path, title, choices, opts = {}) {
@@ -655,7 +727,7 @@ function selectInput(path, title, choices, opts = {}) {
     const [v, label] = Array.isArray(c) ? c : [c, c];
     return `<option value="${esc(v)}" ${String(v) === String(val ?? '') ? 'selected' : ''}>${esc(label)}</option>`;
   }).join('');
-  return fieldBox(path, title, `<select class="control" data-path="${path}" ${numAttr}>${optionsHtml}</select>`, opts);
+  return fieldBox(path, title, `<select class="control" data-path="${path}" ${numAttr}>${optionsHtml}</select>`, { compareKind: 'select', ...opts });
 }
 
 function triBoolInput(path, title, opts = {}) {
@@ -665,25 +737,25 @@ function triBoolInput(path, title, opts = {}) {
     <option value="null" ${current === 'null' ? 'selected' : ''}>自動 / デフォルト (null)</option>
     <option value="true" ${current === 'true' ? 'selected' : ''}>有効 (true)</option>
     <option value="false" ${current === 'false' ? 'selected' : ''}>無効 (false)</option>
-  </select>`, opts);
+  </select>`, { compareKind: 'tribool', ...opts });
 }
 
 function checkInput(path, title, opts = {}) {
   const val = !!pathGet(state.project, path);
   const id = `chk-${path.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
-  return fieldBox(path, title, `<div class="check-control"><input id="${id}" data-path="${path}" type="checkbox" ${val ? 'checked' : ''}><label for="${id}">${esc(opts.text || title)}</label></div>`, opts);
+  return fieldBox(path, title, `<div class="check-control"><input id="${id}" data-path="${path}" type="checkbox" ${val ? 'checked' : ''}><label for="${id}">${esc(opts.text || title)}</label></div>`, { compareKind: 'bool', ...opts });
 }
 
 function arrayInput(path, title, opts = {}) {
   const val = pathGet(state.project, path);
   const str = Array.isArray(val) ? val.join(', ') : (val ?? '');
-  return fieldBox(path, title, `<input class="control ${opts.mono ? 'mono' : ''}" data-path="${path}" data-array="true" ${opts.numeric ? 'data-array-num="true"' : ''} type="text" value="${esc(str)}" placeholder="${esc(opts.placeholder || 'カンマ区切りで入力')}">`, opts);
+  return fieldBox(path, title, `<input class="control ${opts.mono ? 'mono' : ''}" data-path="${path}" data-array="true" ${opts.numeric ? 'data-array-num="true"' : ''} type="text" value="${esc(str)}" placeholder="${esc(opts.placeholder || 'カンマ区切りで入力')}">`, { compareKind: 'array', ...opts });
 }
 
 function textareaLinesInput(path, title, opts = {}) {
   const val = pathGet(state.project, path);
   const str = Array.isArray(val) ? val.join('\n') : (val ?? '');
-  return fieldBox(path, title, `<textarea class="control" data-path="${path}" data-lines="true" rows="${opts.rows || 3}" placeholder="${esc(opts.placeholder || '1行ずつ入力')}">${esc(str)}</textarea>`, opts);
+  return fieldBox(path, title, `<textarea class="control" data-path="${path}" data-lines="true" rows="${opts.rows || 3}" placeholder="${esc(opts.placeholder || '1行ずつ入力')}">${esc(str)}</textarea>`, { compareKind: 'array', ...opts });
 }
 
 function locationEditor(prefix, title, locObj, opts = {}) {
@@ -1080,6 +1152,8 @@ function renderOverview() {
       <div class="field-grid two" style="margin-top:12px">
         ${checkInput('content.resetInventory', '開始時インベントリ初期化', { text: '開始時にインベントリを空にする', tip: '通常は ON にしてください。ゲーム開始時に元の持ち物を一時退避してアリーナ用装備に切り替え、退出・終了時に元のインベントリへ復元します。' })}
         ${checkInput('spatial.playerSpawnFallbackToWorldSpawn', 'ワールドスポーン代替', { text: '未設定時はワールドスポーンを使用', tip: '動作確認・テスト用の設定です。ON にすると、プレイヤースポーン座標やロビー座標が未設定のときにワールドの初期スポーン地点で代用します。通常のマップでは OFF にして個別の座標を設定してください。' })}
+        ${checkInput('content.playerCollision', 'プレイヤー同士のぶつかり合い', { text: 'プレイヤー同士の押し出し (Collision) を有効にする', tip: 'OFF（既定）にすると味方同士ですり抜けます。ON にすると味方同士がぶつかり合うようになります。' })}
+        ${checkInput('content.friendlyFire', 'フレンドリーファイア (FF)', { text: 'プレイヤー同士の攻撃・銃撃ダメージを有効にする', tip: 'OFF（既定）にすると味方への攻撃は無効になります。ON にすると殴りや銃撃が味方にも当たるようになります。' })}
       </div>
     `)}
 
@@ -1495,6 +1569,24 @@ function renderMobForm(m, i) {
     ${arrayInput(`${pfx}.immuneWeaponEffectsFrom`, '無効化する武器ID', { mono: true, tip: '火炎弾などの武器特殊効果を無効化する武器ID（カンマ区切り）。' })}
     ${arrayInput(`${pfx}.immunePotionEffects`, '無効化するポーション', { mono: true, tip: '氷結弾のSLOWNESS等を無効化するポーション名（カンマ区切り）。' })}
     ${arrayInput(`${pfx}.tags`, 'タグ', { mono: true, tip: '任意の識別タグ（カンマ区切り）。' })}
+  </div>
+
+  <div class="section-title"><div><h2>鳴き声・サウンド設定</h2><p>いずれか1つでもサウンドを設定するとバニラの鳴き声は自動で消音され、設定した音のみ再生されます（空欄の項目は無音）</p></div></div>
+  <div class="field-grid four">
+    ${textInput(`${pfx}.voice.ambientSound`, '普段の鳴き声 (Ambient)', { mono: true, datalist: 'dl-sounds', placeholder: '例: ENTITY_WOLF_GROWL', tip: '生存中に一定間隔で再生する Bukkit Sound 名。空欄でバニラ既定。' })}
+    ${numberInput(`${pfx}.voice.ambientVolume`, '鳴き声音量', { min: 0, step: 0.05, default: 1 })}
+    ${numberInput(`${pfx}.voice.ambientPitch`, '鳴き声ピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05, default: 1 })}
+    ${numberInput(`${pfx}.voice.ambientPitchRandom`, 'ピッチランダム (±)', { min: 0, step: 0.05, default: 0.1 })}
+    ${numberInput(`${pfx}.voice.ambientMinIntervalTicks`, '最小間隔 (tick)', { min: 10, hint: ticks(m.voice?.ambientMinIntervalTicks ?? 60), default: 60 })}
+    ${numberInput(`${pfx}.voice.ambientMaxIntervalTicks`, '最大間隔 (tick)', { min: 10, hint: ticks(m.voice?.ambientMaxIntervalTicks ?? 140), default: 140 })}
+    ${textInput(`${pfx}.voice.hurtSound`, '被弾時の声 (Hurt)', { mono: true, datalist: 'dl-sounds', placeholder: '例: ENTITY_WOLF_HURT', tip: 'ダメージを受けた時に再生する Bukkit Sound 名。' })}
+    ${numberInput(`${pfx}.voice.hurtVolume`, '被弾音量', { min: 0, step: 0.05, default: 1 })}
+    ${numberInput(`${pfx}.voice.hurtPitch`, '被弾ピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05, default: 1 })}
+    ${numberInput(`${pfx}.voice.hurtPitchRandom`, '被弾ピッチランダム (±)', { min: 0, step: 0.05, default: 0.1 })}
+    ${textInput(`${pfx}.voice.deathSound`, '死亡時の声 (Death)', { mono: true, datalist: 'dl-sounds', placeholder: '例: ENTITY_WOLF_DEATH', tip: '倒された時に再生する Bukkit Sound 名。' })}
+    ${numberInput(`${pfx}.voice.deathVolume`, '死亡音量', { min: 0, step: 0.05, default: 1 })}
+    ${numberInput(`${pfx}.voice.deathPitch`, '死亡ピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05, default: 1 })}
+    ${numberInput(`${pfx}.voice.deathPitchRandom`, '死亡ピッチランダム (±)', { min: 0, step: 0.05, default: 0.1 })}
   </div>
 
   <div class="section-title"><div><h2>ボスバー設定</h2></div></div>
@@ -1963,38 +2055,39 @@ function renderWeaponHeldPotionEffects(pfx, effects, prevInfo = null) {
   ${rows || '<div class="muted-row">所持時ポーション効果はありません。</div>'}`;
 }
 
-function renderEffectCuesEditor(pfx, cues, title = '追加演出キュー（複数同時・継続/ランダム）', prevInfo = null) {
+function renderEffectCuesEditor(pfx, cues, title = '追加演出キュー（複数同時・継続/ランダム）', prevInfo = null, cueKey = 'effectCues') {
   const list = cues || [];
   const prevList = prevInfo?.list || [];
+  const cuePath = `${pfx}.${cueKey}`;
   const rows = list.map((c, ci) => {
     const prevItem = prevList[ci] || null;
     const f = k => nestedPrevFieldOpts(prevItem, c, k, prevInfo?.label);
     const labelParts = [c.particle, c.sound].filter(Boolean).join(' + ') || '未設定';
     return `<div class="subcard">
-      <div class="subcard-head"><strong>演出 #${ci + 1}: ${esc(labelParts)}</strong><div class="inline-actions">${nestedItemRestoreBtn(`${pfx}.effectCues.${ci}`, c, prevItem, prevInfo?.label)}<button class="tiny-button danger" data-action="del-nested-arr" data-path="${pfx}.effectCues" data-index="${ci}">×</button></div></div>
+      <div class="subcard-head"><strong>演出 #${ci + 1}: ${esc(labelParts)}</strong><div class="inline-actions">${nestedItemRestoreBtn(`${cuePath}.${ci}`, c, prevItem, prevInfo?.label)}<button class="tiny-button danger" data-action="del-nested-arr" data-path="${cuePath}" data-index="${ci}">×</button></div></div>
       <div class="field-grid four">
-        ${numberInput(`${pfx}.effectCues.${ci}.delayTicks`, '開始遅延 (経過時間)', { min: 0, hint: ticks(c.delayTicks), tip: '発動から鳴り始める（発生し始める）までの待機tick（20tick=1秒）。', ...f('delayTicks') })}
-        ${numberInput(`${pfx}.effectCues.${ci}.durationTicks`, '継続時間 (0=1回)', { min: 0, hint: ticks(c.durationTicks), tip: '0で1回のみ発生。1以上にするとこのtick数の間、設定間隔で繰り返し発生します。', ...f('durationTicks') })}
-        ${numberInput(`${pfx}.effectCues.${ci}.intervalTicks`, '発生間隔', { min: 1, hint: ticks(c.intervalTicks), tip: '継続時間中に何tickごとに発生させるか。', ...f('intervalTicks') })}
-        ${numberInput(`${pfx}.effectCues.${ci}.intervalRandomTicks`, '間隔ランダム (±tick)', { min: 0, tip: '毎回の発生間隔に ±指定tick のランダムなゆらぎを加えます。', ...f('intervalRandomTicks') })}
-        ${numberInput(`${pfx}.effectCues.${ci}.chance`, '発生確率 (0.0-1.0)', { min: 0, max: 1, step: 0.05, tip: '各タイミングで実際に発生する確率（1.0=毎回、0.5=50%）。', ...f('chance') })}
-        ${textInput(`${pfx}.effectCues.${ci}.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds', tip: '再生する Bukkit Sound 名（空欄で音なし）。', ...f('sound') })}
-        ${numberInput(`${pfx}.effectCues.${ci}.soundVolume`, '音量', { min: 0, step: 0.05, ...f('soundVolume') })}
-        ${numberInput(`${pfx}.effectCues.${ci}.soundVolumeRandom`, '音量ランダム (±)', { min: 0, step: 0.05, tip: '音量に ± のランダム幅を加えます。', ...f('soundVolumeRandom') })}
-        ${numberInput(`${pfx}.effectCues.${ci}.soundPitch`, 'ピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05, ...f('soundPitch') })}
-        ${numberInput(`${pfx}.effectCues.${ci}.soundPitchRandom`, 'ピッチランダム (±)', { min: 0, step: 0.05, tip: '音程に ± のランダム幅を加えます。', ...f('soundPitchRandom') })}
-        ${textInput(`${pfx}.effectCues.${ci}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: '発生させる Bukkit Particle 名（空欄でパーティクルなし）。色付きにする場合は DUST 等を指定してください。', ...f('particle') })}
-        ${colorInput(`${pfx}.effectCues.${ci}.particleColor`, 'パーティクル色', f('particleColor'))}
-        ${numberInput(`${pfx}.effectCues.${ci}.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, step: 0.1, default: 1, ...f('particleSize') })}
-        ${numberInput(`${pfx}.effectCues.${ci}.particleCount`, '粒子数', { min: 1, ...f('particleCount') })}
-        ${numberInput(`${pfx}.effectCues.${ci}.particleOffsetX`, '拡散 X', { min: 0, step: 0.1, ...f('particleOffsetX') })}
-        ${numberInput(`${pfx}.effectCues.${ci}.particleOffsetY`, '拡散 Y', { min: 0, step: 0.1, ...f('particleOffsetY') })}
-        ${numberInput(`${pfx}.effectCues.${ci}.particleOffsetZ`, '拡散 Z', { min: 0, step: 0.1, ...f('particleOffsetZ') })}
-        ${numberInput(`${pfx}.effectCues.${ci}.particleSpeed`, '粒子速度', { min: 0, step: 0.02, ...f('particleSpeed') })}
+        ${numberInput(`${cuePath}.${ci}.delayTicks`, '開始遅延 (経過時間)', { min: 0, hint: ticks(c.delayTicks), tip: '発動から鳴り始める（発生し始める）までの待機tick（20tick=1秒）。', ...f('delayTicks') })}
+        ${numberInput(`${cuePath}.${ci}.durationTicks`, '継続時間 (0=1回)', { min: 0, hint: ticks(c.durationTicks), tip: '0で1回のみ発生。1以上にするとこのtick数の間、設定間隔で繰り返し発生します。', ...f('durationTicks') })}
+        ${numberInput(`${cuePath}.${ci}.intervalTicks`, '発生間隔', { min: 1, hint: ticks(c.intervalTicks), tip: '継続時間中に何tickごとに発生させるか。', ...f('intervalTicks') })}
+        ${numberInput(`${cuePath}.${ci}.intervalRandomTicks`, '間隔ランダム (±tick)', { min: 0, tip: '毎回の発生間隔に ±指定tick のランダムなゆらぎを加えます。', ...f('intervalRandomTicks') })}
+        ${numberInput(`${cuePath}.${ci}.chance`, '発生確率 (0.0-1.0)', { min: 0, max: 1, step: 0.05, tip: '各タイミングで実際に発生する確率（1.0=毎回、0.5=50%）。', ...f('chance') })}
+        ${textInput(`${cuePath}.${ci}.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds', tip: '再生する Bukkit Sound 名（空欄で音なし）。', ...f('sound') })}
+        ${numberInput(`${cuePath}.${ci}.soundVolume`, '音量', { min: 0, step: 0.05, ...f('soundVolume') })}
+        ${numberInput(`${cuePath}.${ci}.soundVolumeRandom`, '音量ランダム (±)', { min: 0, step: 0.05, tip: '音量に ± のランダム幅を加えます。', ...f('soundVolumeRandom') })}
+        ${numberInput(`${cuePath}.${ci}.soundPitch`, 'ピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05, ...f('soundPitch') })}
+        ${numberInput(`${cuePath}.${ci}.soundPitchRandom`, 'ピッチランダム (±)', { min: 0, step: 0.05, tip: '音程に ± のランダム幅を加えます。', ...f('soundPitchRandom') })}
+        ${textInput(`${cuePath}.${ci}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: '発生させる Bukkit Particle 名（空欄でパーティクルなし）。色付きにする場合は DUST 等を指定してください。', ...f('particle') })}
+        ${colorInput(`${cuePath}.${ci}.particleColor`, 'パーティクル色', f('particleColor'))}
+        ${numberInput(`${cuePath}.${ci}.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, step: 0.1, default: 1, ...f('particleSize') })}
+        ${numberInput(`${cuePath}.${ci}.particleCount`, '粒子数', { min: 1, ...f('particleCount') })}
+        ${numberInput(`${cuePath}.${ci}.particleOffsetX`, '拡散 X', { min: 0, step: 0.1, ...f('particleOffsetX') })}
+        ${numberInput(`${cuePath}.${ci}.particleOffsetY`, '拡散 Y', { min: 0, step: 0.1, ...f('particleOffsetY') })}
+        ${numberInput(`${cuePath}.${ci}.particleOffsetZ`, '拡散 Z', { min: 0, step: 0.1, ...f('particleOffsetZ') })}
+        ${numberInput(`${cuePath}.${ci}.particleSpeed`, '粒子速度', { min: 0, step: 0.02, ...f('particleSpeed') })}
       </div>
     </div>`;
   }).join('');
-  return `<div class="section-title"><div><h2>${esc(title)} (${list.length})</h2><p>複数の音・パーティクルを同時に、開始遅延・継続時間・間隔・ランダムさ付きで再生できます</p></div><div class="inline-actions">${nestedArrayRestoreBtn(`${pfx}.effectCues`, list, prevInfo)}${btn('add-nested-arr', '＋ 演出追加', 'secondary small', `data-path="${pfx}.effectCues" data-kind="effectCue"`)}</div></div>
+  return `<div class="section-title"><div><h2>${esc(title)} (${list.length})</h2><p>複数の音・パーティクルを同時に、開始遅延・継続時間・間隔・ランダムさ付きで再生できます</p></div><div class="inline-actions">${nestedArrayRestoreBtn(cuePath, list, prevInfo)}${btn('add-nested-arr', '＋ 演出追加', 'secondary small', `data-path="${cuePath}" data-kind="effectCue"`)}</div></div>
   ${rows || '<div class="muted-row">追加演出キューはありません。</div>'}`;
 }
 
@@ -2248,7 +2341,22 @@ function renderWeaponForm(w, i) {
     ${numberInput(`${pfx}.emptySoundVolume`, '空撃ち音量', { min: 0, step: 0.05 })}
     ${numberInput(`${pfx}.emptySoundPitch`, '空撃ちピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05 })}
   </div>
-  ${renderEffectCuesEditor(pfx, w.effectCues, '追加演出キュー（射撃時）')}`;
+  ${renderEffectCuesEditor(pfx, w.effectCues, '追加演出キュー（射撃時）')}
+
+  <div class="section-title"><div><h2>ヒット時演出・サウンド</h2><p>銃弾が敵に命中したときの音（撃った本人に再生／ヒット場所で周囲に再生）とパーティクルを設定します</p></div></div>
+  <div class="field-grid three">
+    ${textInput(`${pfx}.hitSelfSound`, 'ヒット音（自分に再生）', { mono: true, datalist: 'dl-sounds', placeholder: '空欄=既定 / NONE=無音', tip: '撃ったプレイヤー本人にのみ聞こえるヒット音。空欄でグローバル設定（ヒット/HS音）、NONE で無音になります。' })}
+    ${numberInput(`${pfx}.hitSelfSoundVolume`, '自分ヒット音量', { min: 0, step: 0.05, default: 1 })}
+    ${numberInput(`${pfx}.hitSelfSoundPitch`, '自分ヒットピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05, default: 1 })}
+    ${textInput(`${pfx}.hitWorldSound`, 'ヒット音（ヒット場所で再生）', { mono: true, datalist: 'dl-sounds', placeholder: '空欄でなし', tip: '命中した地点で周囲のプレイヤーにも聞こえるサウンド（空欄で再生しません）。' })}
+    ${numberInput(`${pfx}.hitWorldSoundVolume`, '場所ヒット音量', { min: 0, step: 0.05, default: 1 })}
+    ${numberInput(`${pfx}.hitWorldSoundPitch`, '場所ヒットピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05, default: 1 })}
+    ${textInput(`${pfx}.hitParticle`, 'ヒットパーティクル', { mono: true, datalist: 'dl-particles', placeholder: '空欄でなし', tip: '命中地点で発生させる Bukkit Particle 名。' })}
+    ${colorInput(`${pfx}.hitParticleColor`, 'ヒットパーティクル色')}
+    ${numberInput(`${pfx}.hitParticleSize`, 'ヒット粒子サイズ (DUST用)', { min: 0.1, step: 0.1, default: 1 })}
+    ${numberInput(`${pfx}.hitParticleCount`, 'ヒット粒子数', { min: 1, default: 5 })}
+  </div>
+  ${renderEffectCuesEditor(pfx, w.hitEffectCues, 'ヒット時追加演出キュー（ヒット場所）', null, 'hitEffectCues')}`;
 }
 
 function resolveUltimateStats(baseWeapon, u) {
@@ -2812,7 +2920,22 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
     ${numberInput(`${pfx}.soundVolume`, '射撃音量 (-1で継承)', { min: -1, step: 0.05, tip: '射撃サウンドの音量（-1で元武器から継承）。', ...fOpts('soundVolume') })}
     ${numberInput(`${pfx}.soundPitch`, '射撃ピッチ (-1で継承)', { min: -1, max: 2, step: 0.05, tip: '射撃サウンドの音程 0.5〜2.0（-1で元武器から継承）。', ...fOpts('soundPitch') })}
   </div>
-  ${renderEffectCuesEditor(pfx, u.effectCues, '追加演出キュー（射撃時・空で元武器継承）', prevArrInfo('effectCues'))}`;
+  ${renderEffectCuesEditor(pfx, u.effectCues, '追加演出キュー（射撃時・空で元武器継承）', prevArrInfo('effectCues'))}
+
+  <div class="section-title"><div><h2>ヒット時演出・サウンド（空欄 / -1 で元武器継承）</h2></div></div>
+  <div class="field-grid three">
+    ${textInput(`${pfx}.hitSelfSound`, 'ヒット音（自分に再生）', { mono: true, datalist: 'dl-sounds', placeholder: '空欄で継承 / NONE=無音', ...fOpts('hitSelfSound') })}
+    ${numberInput(`${pfx}.hitSelfSoundVolume`, '自分ヒット音量 (-1で継承)', { min: -1, step: 0.05, ...fOpts('hitSelfSoundVolume') })}
+    ${numberInput(`${pfx}.hitSelfSoundPitch`, '自分ヒットピッチ (-1で継承)', { min: -1, max: 2, step: 0.05, ...fOpts('hitSelfSoundPitch') })}
+    ${textInput(`${pfx}.hitWorldSound`, 'ヒット音（ヒット場所で再生）', { mono: true, datalist: 'dl-sounds', placeholder: '空欄で継承', ...fOpts('hitWorldSound') })}
+    ${numberInput(`${pfx}.hitWorldSoundVolume`, '場所ヒット音量 (-1で継承)', { min: -1, step: 0.05, ...fOpts('hitWorldSoundVolume') })}
+    ${numberInput(`${pfx}.hitWorldSoundPitch`, '場所ヒットピッチ (-1で継承)', { min: -1, max: 2, step: 0.05, ...fOpts('hitWorldSoundPitch') })}
+    ${textInput(`${pfx}.hitParticle`, 'ヒットパーティクル', { mono: true, datalist: 'dl-particles', ...fOpts('hitParticle') })}
+    ${colorInput(`${pfx}.hitParticleColor`, 'ヒットパーティクル色', fOpts('hitParticleColor'))}
+    ${numberInput(`${pfx}.hitParticleSize`, 'ヒット粒子サイズ (-1で継承)', { min: -1, step: 0.1, ...fOpts('hitParticleSize') })}
+    ${numberInput(`${pfx}.hitParticleCount`, 'ヒット粒子数 (-1で継承)', { min: -1, ...fOpts('hitParticleCount') })}
+  </div>
+  ${renderEffectCuesEditor(pfx, u.hitEffectCues, 'ヒット時追加演出キュー（ヒット場所・空で元武器継承）', prevArrInfo('hitEffectCues'), 'hitEffectCues')}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -4737,7 +4860,7 @@ document.addEventListener('drop', e => {
 });
 
 document.addEventListener('mousedown', e => {
-  const restoreBtn = e.target.closest('[data-action="restore-field"], [data-action="restore-fields"]');
+  const restoreBtn = e.target.closest('[data-action="restore-field"], [data-action="restore-fields"], [data-action="restore-base-field"]');
   if (restoreBtn) e.preventDefault();
 });
 
@@ -4905,6 +5028,19 @@ document.addEventListener('click', e => {
     state.selected['content.ultimates.weapon'] = el.dataset.weaponId ?? '';
     delete state.selected['content.ultimates.idx'];
     render();
+    return;
+  }
+  if (act === 'restore-base-field') {
+    const path = el.dataset.path;
+    const raw = el.dataset.value;
+    if (!path || raw === undefined) return;
+    if (raw === '__UNDEFINED__') {
+      mutate(() => pathDelete(state.project, path));
+      return;
+    }
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch { return; }
+    mutate(() => pathSet(state.project, path, clone(parsed)));
     return;
   }
   if (act === 'restore-field') {
