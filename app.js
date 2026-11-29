@@ -156,7 +156,7 @@ const ENUMS = {
   lbClickAction: [['period', '期間切替 (period)'], ['difficulty', '難易度切替 (difficulty)']],
   equipSlots: ['mainhand', 'offhand'],
   armorSlots: ['helmet', 'chestplate', 'leggings', 'boots'],
-  entityTypes: ['ZOMBIE', 'HUSK', 'DROWNED', 'ZOMBIFIED_PIGLIN', 'SKELETON', 'STRAY', 'WITHER_SKELETON', 'SPIDER', 'CAVE_SPIDER', 'WOLF', 'BLAZE', 'MAGMA_CUBE', 'SLIME', 'ENDERMAN', 'ENDERMITE', 'GUARDIAN', 'ELDER_GUARDIAN', 'SILVERFISH', 'CREEPER', 'VINDICATOR', 'PILLAGER', 'RAVAGER', 'IRON_GOLEM', 'WITHER']
+  entityTypes: ['ZOMBIE', 'HUSK', 'DROWNED', 'ZOMBIFIED_PIGLIN', 'SKELETON', 'STRAY', 'WITHER_SKELETON', 'SPIDER', 'CAVE_SPIDER', 'WOLF', 'BLAZE', 'MAGMA_CUBE', 'SLIME', 'ENDERMAN', 'ENDERMITE', 'GUARDIAN', 'ELDER_GUARDIAN', 'SILVERFISH', 'CREEPER', 'VINDICATOR', 'PILLAGER', 'RAVAGER', 'IRON_GOLEM', 'WITHER', 'MANNEQUIN']
 };
 
 const SUGGESTIONS = {
@@ -1530,7 +1530,8 @@ function renderMobForm(m, i) {
   <div class="field-grid three">
     ${textInput(`${pfx}.mobId`, 'モブID', { mono: true, tip: 'ウェーブや召喚で参照する一意ID。' })}
     ${textInput(`${pfx}.displayName`, '表示名', { tip: '頭上名・メッセージ等に使う名前（&色コード可）。' })}
-    ${textInput(`${pfx}.entityType`, 'EntityType', { mono: true, datalist: 'dl-entities', tip: 'スポーンする生存EntityType（ZOMBIE, HUSK, WOLF, BLAZE等）。' })}
+    ${textInput(`${pfx}.entityType`, 'EntityType', { mono: true, datalist: 'dl-entities', tip: 'スポーンする生存EntityType（ZOMBIE, HUSK, WOLF, BLAZE, MANNEQUIN等）。MANNEQUIN を指定するとプレイヤー見た目でゾンビAIとして動きます。' })}
+    ${(String(m.entityType || '').toUpperCase() === 'MANNEQUIN' || m.skinUuid) ? textInput(`${pfx}.skinUuid`, 'マネキンスキン (プレイヤーUUID)', { mono: true, placeholder: '例: 069a79f4-44e9-4726-a5be-fca90e38aaf5', tip: 'entityType が MANNEQUIN のときに適用するプレイヤースキンのUUID（プレイヤー名も可）。空欄時はデフォルトスキン。' }) : ''}
     ${numberInput(`${pfx}.maxHealth`, '最大体力', { min: 0.5, step: 1, tip: '初期HP。20がプレイヤーと同じハート10個分。' })}
     ${numberInput(`${pfx}.movementSpeed`, '移動速度', { min: 0, step: 0.01, tip: '通常ゾンビは0.23程度。' })}
     ${numberInput(`${pfx}.attackDamage`, '攻撃力', { min: 0, step: 0.5, tip: '近接攻撃ダメージ（ハート0.5個=1.0）。' })}
@@ -1965,6 +1966,7 @@ function renderMeleeForm(m) {
   ${renderWeaponPotionEffects(pfx, m.onHitPotionEffects)}
   ${renderWeaponItemAttributes(pfx, m.itemAttributes)}
   ${renderWeaponHeldPotionEffects(pfx, m.heldPotionEffects)}
+  ${renderWeaponHeldSounds(pfx, m.heldSounds)}
 
   <div class="section-title"><div><h2>耐久値・修理制限</h2><p>0 にすると耐久値なし（無限）になります</p></div></div>
   <div class="field-grid three">
@@ -2053,6 +2055,31 @@ function renderWeaponHeldPotionEffects(pfx, effects, prevInfo = null) {
   }).join('');
   return `<div class="section-title"><div><h2>所持時ポーション効果 (${list.length})</h2><p>この武器を手に持っている間だけプレイヤーに付与される効果</p></div><div class="inline-actions">${nestedArrayRestoreBtn(`${pfx}.heldPotionEffects`, list, prevInfo)}${btn('add-nested-arr', '＋ 所持効果追加', 'secondary small', `data-path="${pfx}.heldPotionEffects" data-kind="heldPotion"`)}</div></div>
   ${rows || '<div class="muted-row">所持時ポーション効果はありません。</div>'}`;
+}
+
+function renderWeaponHeldSounds(pfx, sounds, prevInfo = null) {
+  const list = sounds || [];
+  const prevList = prevInfo?.list || [];
+  const rows = list.map((hs, si) => {
+    const prevItem = prevList[si] || null;
+    const f = k => nestedPrevFieldOpts(prevItem, hs, k, prevInfo?.label);
+    return `<div class="subcard">
+      <div class="subcard-head"><strong>所持時サウンド #${si + 1}: ${esc(hs.sound || '未設定')}</strong><div class="inline-actions">${nestedItemRestoreBtn(`${pfx}.heldSounds.${si}`, hs, prevItem, prevInfo?.label)}<button class="tiny-button danger" data-action="del-nested-arr" data-path="${pfx}.heldSounds" data-index="${si}">×</button></div></div>
+      <div class="field-grid four">
+        ${textInput(`${pfx}.heldSounds.${si}.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds', tip: '手に持っている間、設定間隔で鳴らす Bukkit Sound 名。', ...f('sound') })}
+        ${numberInput(`${pfx}.heldSounds.${si}.intervalTicks`, '再生間隔 (tick)', { min: 1, hint: ticks(hs.intervalTicks ?? 20), tip: '何tickごとに鳴らすか（20tick=1秒）。', ...f('intervalTicks') })}
+        ${numberInput(`${pfx}.heldSounds.${si}.intervalRandomTicks`, '間隔ランダム (±tick)', { min: 0, tip: '再生間隔に ±指定tick のゆらぎを加えます。', ...f('intervalRandomTicks') })}
+        ${numberInput(`${pfx}.heldSounds.${si}.chance`, '再生確率 (0.0-1.0)', { min: 0, max: 1, step: 0.05, tip: '各タイミングで鳴る確率（1.0=毎回）。', ...f('chance') })}
+        ${numberInput(`${pfx}.heldSounds.${si}.volume`, '音量', { min: 0, step: 0.05, ...f('volume') })}
+        ${numberInput(`${pfx}.heldSounds.${si}.volumeRandom`, '音量ランダム (±)', { min: 0, step: 0.05, tip: '音量に ± のランダム幅を加えます。', ...f('volumeRandom') })}
+        ${numberInput(`${pfx}.heldSounds.${si}.pitch`, 'ピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05, ...f('pitch') })}
+        ${numberInput(`${pfx}.heldSounds.${si}.pitchRandom`, 'ピッチランダム (±)', { min: 0, step: 0.05, tip: 'ピッチに ± のランダム幅を加えます。', ...f('pitchRandom') })}
+        ${checkInput(`${pfx}.heldSounds.${si}.selfOnly`, '本人のみに再生', { text: '所持者本人にだけ聞こえる', tip: 'ONにすると所持者本人のみに再生され、OFFにすると周囲にも聞こえます。', ...f('selfOnly') })}
+      </div>
+    </div>`;
+  }).join('');
+  return `<div class="section-title"><div><h2>所持時サウンド (${list.length})</h2><p>この武器を手に持っている間、設定した間隔・ランダム性で音を鳴らします</p></div><div class="inline-actions">${nestedArrayRestoreBtn(`${pfx}.heldSounds`, list, prevInfo)}${btn('add-nested-arr', '＋ 所持サウンド追加', 'secondary small', `data-path="${pfx}.heldSounds" data-kind="heldSound"`)}</div></div>
+  ${rows || '<div class="muted-row">所持時サウンドはありません。</div>'}`;
 }
 
 function renderEffectCuesEditor(pfx, cues, title = '追加演出キュー（複数同時・継続/ランダム）', prevInfo = null, cueKey = 'effectCues') {
@@ -2319,6 +2346,7 @@ function renderWeaponForm(w, i) {
   ${renderWeaponPotionEffects(pfx, w.onHitPotionEffects)}
   ${renderWeaponItemAttributes(pfx, w.itemAttributes)}
   ${renderWeaponHeldPotionEffects(pfx, w.heldPotionEffects)}
+  ${renderWeaponHeldSounds(pfx, w.heldSounds)}
   <div class="section-title"><div><h2>耐久値・修理制限</h2><p>0 にすると耐久値なし（無限）になります</p></div></div>
   <div class="field-grid three">
     ${numberInput(`${pfx}.maxDurability`, '最大耐久値 (0=無制限)', { min: 0, tip: '0より大きくするとプラグイン管理の耐久値が有効になります（銃のリロードバーとは別でLoreに表示）。' })}
@@ -2356,7 +2384,22 @@ function renderWeaponForm(w, i) {
     ${numberInput(`${pfx}.hitParticleSize`, 'ヒット粒子サイズ (DUST用)', { min: 0.1, step: 0.1, default: 1 })}
     ${numberInput(`${pfx}.hitParticleCount`, 'ヒット粒子数', { min: 1, default: 5 })}
   </div>
-  ${renderEffectCuesEditor(pfx, w.hitEffectCues, 'ヒット時追加演出キュー（ヒット場所）', null, 'hitEffectCues')}`;
+  ${renderEffectCuesEditor(pfx, w.hitEffectCues, 'ヒット時追加演出キュー（ヒット場所）', null, 'hitEffectCues')}
+
+  <div class="section-title"><div><h2>クリティカル（HS）ヒット時演出・サウンド</h2><p>ヘッドショット命中時の演出です。空欄の項目は上の通常ヒット設定をそのまま引き継ぎます（NONE で無音/非表示）</p></div></div>
+  <div class="field-grid three">
+    ${textInput(`${pfx}.criticalHitSelfSound`, 'HSヒット音（自分に再生）', { mono: true, datalist: 'dl-sounds', placeholder: '空欄=通常ヒット継承 / NONE=無音', tip: 'ヘッドショット時に撃った本人にのみ聞こえる音。空欄なら上の通常ヒット設定（またはグローバルHS音）、NONE で無音になります。' })}
+    ${numberInput(`${pfx}.criticalHitSelfSoundVolume`, 'HS自分ヒット音量', { min: 0, step: 0.05, default: 1 })}
+    ${numberInput(`${pfx}.criticalHitSelfSoundPitch`, 'HS自分ヒットピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05, default: 1 })}
+    ${textInput(`${pfx}.criticalHitWorldSound`, 'HSヒット音（ヒット場所で再生）', { mono: true, datalist: 'dl-sounds', placeholder: '空欄=通常ヒット継承 / NONE=無音', tip: 'ヘッドショット時に命中地点で周囲に聞こえるサウンド。' })}
+    ${numberInput(`${pfx}.criticalHitWorldSoundVolume`, 'HS場所ヒット音量', { min: 0, step: 0.05, default: 1 })}
+    ${numberInput(`${pfx}.criticalHitWorldSoundPitch`, 'HS場所ヒットピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05, default: 1 })}
+    ${textInput(`${pfx}.criticalHitParticle`, 'HSヒットパーティクル', { mono: true, datalist: 'dl-particles', placeholder: '空欄=通常ヒット継承 / NONE=なし' })}
+    ${colorInput(`${pfx}.criticalHitParticleColor`, 'HSヒットパーティクル色')}
+    ${numberInput(`${pfx}.criticalHitParticleSize`, 'HSヒット粒子サイズ (DUST用)', { min: 0.1, step: 0.1, default: 1 })}
+    ${numberInput(`${pfx}.criticalHitParticleCount`, 'HSヒット粒子数', { min: 1, default: 5 })}
+  </div>
+  ${renderEffectCuesEditor(pfx, w.criticalHitEffectCues, 'HSヒット時追加演出キュー（空で通常ヒット継承）', null, 'criticalHitEffectCues')}`;
 }
 
 function resolveUltimateStats(baseWeapon, u) {
@@ -2911,6 +2954,7 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
   ${renderWeaponPotionEffects(pfx, u.onHitPotionEffects, '空の場合は元武器の効果を継承します。', prevArrInfo('onHitPotionEffects'))}
   ${renderWeaponItemAttributes(pfx, u.itemAttributes, prevArrInfo('itemAttributes'))}
   ${renderWeaponHeldPotionEffects(pfx, u.heldPotionEffects, prevArrInfo('heldPotionEffects'))}
+  ${renderWeaponHeldSounds(pfx, u.heldSounds, prevArrInfo('heldSounds'))}
   <div class="section-title"><div><h2>演出・サウンド</h2></div>${restoreSoundBtn}</div>
   <div class="field-grid three">
     ${textInput(`${pfx}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: '銃弾トレイルや命中時に表示する Bukkit Particle 名。色付きにする場合は DUST 等を指定してください。', ...fOpts('particle') })}
@@ -2935,7 +2979,22 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
     ${numberInput(`${pfx}.hitParticleSize`, 'ヒット粒子サイズ (-1で継承)', { min: -1, step: 0.1, ...fOpts('hitParticleSize') })}
     ${numberInput(`${pfx}.hitParticleCount`, 'ヒット粒子数 (-1で継承)', { min: -1, ...fOpts('hitParticleCount') })}
   </div>
-  ${renderEffectCuesEditor(pfx, u.hitEffectCues, 'ヒット時追加演出キュー（ヒット場所・空で元武器継承）', prevArrInfo('hitEffectCues'), 'hitEffectCues')}`;
+  ${renderEffectCuesEditor(pfx, u.hitEffectCues, 'ヒット時追加演出キュー（ヒット場所・空で元武器継承）', prevArrInfo('hitEffectCues'), 'hitEffectCues')}
+
+  <div class="section-title"><div><h2>クリティカル（HS）ヒット時演出・サウンド（空欄 / -1 で元武器継承）</h2></div></div>
+  <div class="field-grid three">
+    ${textInput(`${pfx}.criticalHitSelfSound`, 'HSヒット音（自分に再生）', { mono: true, datalist: 'dl-sounds', placeholder: '空欄で継承 / NONE=無音', ...fOpts('criticalHitSelfSound') })}
+    ${numberInput(`${pfx}.criticalHitSelfSoundVolume`, 'HS自分ヒット音量 (-1で継承)', { min: -1, step: 0.05, ...fOpts('criticalHitSelfSoundVolume') })}
+    ${numberInput(`${pfx}.criticalHitSelfSoundPitch`, 'HS自分ヒットピッチ (-1で継承)', { min: -1, max: 2, step: 0.05, ...fOpts('criticalHitSelfSoundPitch') })}
+    ${textInput(`${pfx}.criticalHitWorldSound`, 'HSヒット音（ヒット場所で再生）', { mono: true, datalist: 'dl-sounds', placeholder: '空欄で継承 / NONE=無音', ...fOpts('criticalHitWorldSound') })}
+    ${numberInput(`${pfx}.criticalHitWorldSoundVolume`, 'HS場所ヒット音量 (-1で継承)', { min: -1, step: 0.05, ...fOpts('criticalHitWorldSoundVolume') })}
+    ${numberInput(`${pfx}.criticalHitWorldSoundPitch`, 'HS場所ヒットピッチ (-1で継承)', { min: -1, max: 2, step: 0.05, ...fOpts('criticalHitWorldSoundPitch') })}
+    ${textInput(`${pfx}.criticalHitParticle`, 'HSヒットパーティクル', { mono: true, datalist: 'dl-particles', ...fOpts('criticalHitParticle') })}
+    ${colorInput(`${pfx}.criticalHitParticleColor`, 'HSヒットパーティクル色', fOpts('criticalHitParticleColor'))}
+    ${numberInput(`${pfx}.criticalHitParticleSize`, 'HSヒット粒子サイズ (-1で継承)', { min: -1, step: 0.1, ...fOpts('criticalHitParticleSize') })}
+    ${numberInput(`${pfx}.criticalHitParticleCount`, 'HSヒット粒子数 (-1で継承)', { min: -1, ...fOpts('criticalHitParticleCount') })}
+  </div>
+  ${renderEffectCuesEditor(pfx, u.criticalHitEffectCues, 'HSヒット時追加演出キュー（空で元武器継承）', prevArrInfo('criticalHitEffectCues'), 'criticalHitEffectCues')}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -4561,6 +4620,7 @@ function makeDefaultObject(kind) {
     effectCue: () => ({ particle: 'CRIT', particleColor: '', particleSize: 1.0, particleCount: 5, particleOffsetX: 0.2, particleOffsetY: 0.2, particleOffsetZ: 0.2, particleSpeed: 0.02, sound: '', soundVolume: 1.0, soundPitch: 1.0, soundVolumeRandom: 0.0, soundPitchRandom: 0.0, delayTicks: 0, durationTicks: 0, intervalTicks: 2, intervalRandomTicks: 0, chance: 1.0 }),
     itemAttribute: () => ({ attribute: 'MOVEMENT_SPEED', amount: 0.0, operation: 'ADD_NUMBER', slot: 'MAINHAND' }),
     heldPotion: () => ({ type: 'SPEED', amplifier: 0, ambient: true, particles: false, icon: true }),
+    heldSound: () => ({ sound: 'BLOCK_NOTE_BLOCK_HAT', volume: 0.5, pitch: 1.0, volumeRandom: 0.0, pitchRandom: 0.0, intervalTicks: 20, intervalRandomTicks: 0, chance: 1.0, selfOnly: false }),
     skillEffect: () => ({ type: 'POTION_EFFECT', target: 'SELF', range: -1, amount: 1.0, allyAmount: -1, durationTicks: 100, amplifier: 0, potionType: 'SPEED', knockback: 0, fireTicks: 0, targetWeaponIds: [], targetFireModes: [], targetMobIds: [] }),
     powerUpEffect: () => ({ type: 'POTION_EFFECT', target: 'TEAM', range: -1, amount: 1.0, durationTicks: 200, amplifier: 0, potionType: 'SPEED', knockback: 0, fireTicks: 0, targetWeaponIds: [], targetFireModes: [], targetMobIds: [] }),
     teamOption: () => ({ optionId: 'opt', displayName: 'New Option', type: 'AMMO_SUPPLY', material: 'NETHER_STAR', slot: 13, price: 1000, priceIncreasePerUse: 0, delayTicks: 0, cooldownTicks: 0, range: 0, damage: 0, lore: [], effects: [], presetIds: [], sound: '', soundVolume: 1, soundPitch: 1.5 }),
