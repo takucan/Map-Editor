@@ -67,7 +67,7 @@ const ENUMS = {
   ],
   bossBarColor: ['PINK', 'BLUE', 'RED', 'GREEN', 'YELLOW', 'PURPLE', 'WHITE'],
   bossBarStyle: ['SOLID', 'SEGMENTED_6', 'SEGMENTED_10', 'SEGMENTED_12', 'SEGMENTED_20'],
-  abilityType: ['EXPLOSION', 'DAMAGE_AREA', 'SPAWN_MOBS', 'SPAWN_AT_TARGET', 'IGNITE_TARGET', 'POTION_EFFECT', 'BEAM', 'GUN_SHOT', 'PROJECTILE_BURST', 'TELEPORT_TO_TARGET', 'FIRE_TRAIL', 'ACCELERATE', 'DISGUISE_PLAYERS_AS_ZOMBIE'],
+  abilityType: ['EXPLOSION', 'DAMAGE_AREA', 'SPAWN_MOBS', 'SPAWN_AT_TARGET', 'SUMMON_DECOYS', 'IGNITE_TARGET', 'POTION_EFFECT', 'BEAM', 'GUN_SHOT', 'PROJECTILE_BURST', 'TELEPORT_TO_TARGET', 'FIRE_TRAIL', 'ACCELERATE', 'DISGUISE_PLAYERS_AS_ZOMBIE'],
   abilityTrigger: ['DEATH', 'TICK', 'ATTACK', 'DAMAGE', 'PROJECTILE_HIT'],
   legacyMobHooks: ['FIRE_IMMUNE', 'EXPLODE_ON_DEATH', 'IGNITE_TARGET'],
   shopType: ['WEAPON', 'AMMO', 'ARMOR', 'PERK', 'SKILL', 'REPAIR'],
@@ -250,7 +250,7 @@ function defaultWeapon(weaponId = 'pistol') {
     goldPerHit: 10, headshotGold: -1, headshotDamageMultiplier: 1, headshotKnockbackMultiplier: 1,
     particle: 'CRIT', sound: 'ENTITY_FIREWORK_ROCKET_BLAST', soundVolume: 0.5, soundPitch: 1.4,
     autoReloadOnEmpty: true, emptySound: 'BLOCK_NOTE_BLOCK_HAT', emptySoundVolume: 0.45, emptySoundPitch: 1.8,
-    headshotArmorPierce: true, pelletCount: 1, spreadDegrees: 0, burstCount: 1, burstIntervalTicks: 2,
+    headshotArmorPierce: true, canHitPlayersDisguisedAsZombies: false, pelletCount: 1, spreadDegrees: 0, burstCount: 1, burstIntervalTicks: 2,
     chainTargets: 0, chainRadius: 0, chainDamageMultiplier: 1, chainDamage: -1, chainKnockback: -1, chainGold: false,
     fireTicks: 0, targetMobIds: [], targetMultiplier: 1, explosionRadius: 0, explosionDamage: 0,
     specialRadius: 0, specialMaxTargets: 0, specialCooldownTicks: 100, specialKnockback: 2,
@@ -1498,36 +1498,72 @@ function renderMobItemEditor(prefix, title, slotMap, slots, subtitle = '', mobId
   return `<div class="section-title"><div><h2>${esc(title)}</h2>${subtitle ? `<p>${esc(subtitle)}</p>` : ''}</div></div>${rows}`;
 }
 
+const ABILITY_CARD_META = {
+  EXPLOSION: { title: '爆発', triggers: ['DEATH', 'TICK'], tip: '爆発を起こして範囲ダメージを与えます。' },
+  DAMAGE_AREA: { title: '範囲ダメージ', triggers: ['DEATH', 'TICK', 'DAMAGE'], tip: '範囲内の生存プレイヤーにダメージを与えます。' },
+  SPAWN_MOBS: { title: '定期召喚', triggers: ['TICK', 'DEATH', 'DAMAGE'], tip: '自身の周囲に指定モブを召喚します。' },
+  SPAWN_AT_TARGET: { title: '着弾時 / 足元召喚', triggers: ['PROJECTILE_HIT', 'DEATH'], tip: 'ターゲットの足元に指定モブを召喚します。' },
+  SUMMON_DECOYS: { title: '偽物召喚 (イリュージョナー)', triggers: ['TICK', 'DAMAGE', 'ATTACK'], tip: '自身の周囲に見た目そっくりの偽物（攻撃力0・HP1・ウェーブ非加算）を召喚します。' },
+  IGNITE_TARGET: { title: '攻撃時 / 反撃炎上', triggers: ['ATTACK', 'DAMAGE'], tip: '対象プレイヤーを炎上させます。' },
+  POTION_EFFECT: { title: 'ポーション付与', triggers: ['ATTACK', 'DAMAGE', 'TICK'], tip: '対象プレイヤーへポーション効果を付与します。' },
+  BEAM: { title: 'ビーム攻撃', triggers: ['TICK'], tip: 'ターゲットへビーム演出＋ダメージを発射します。' },
+  GUN_SHOT: { title: '銃撃', triggers: ['TICK'], tip: '銃弾や特殊弾を発射して攻撃します。' },
+  PROJECTILE_BURST: { title: '飛翔体連射', triggers: ['TICK'], tip: '矢や火球などの飛翔体を連続発射します。' },
+  TELEPORT_TO_TARGET: { title: 'テレポート', triggers: ['TICK', 'DAMAGE'], tip: 'ターゲットの近くへ瞬間移動します。' },
+  FIRE_TRAIL: { title: '炎の足跡', triggers: ['TICK'], tip: '移動した足元に炎を残します。' },
+  ACCELERATE: { title: '被弾加速', triggers: ['DAMAGE'], tip: 'ダメージを受けると移動速度が一時上昇します。' },
+  DISGUISE_PLAYERS_AS_ZOMBIE: { title: 'ゾンビ擬態', triggers: ['TICK', 'ATTACK', 'DAMAGE'], tip: '対象プレイヤーを他プレイヤーからゾンビ見た目にします。' }
+};
+
+function abilityTargetChoices(type, trigger) {
+  if (['BEAM', 'GUN_SHOT'].includes(type)) {
+    return [['NEAREST', '最寄り1人 (NEAREST)'], ['ALL', '範囲内の全員 (ALL)']];
+  }
+  if (['IGNITE_TARGET', 'POTION_EFFECT', 'DISGUISE_PLAYERS_AS_ZOMBIE'].includes(type)) {
+    if (trigger === 'ATTACK') {
+      return [['ATTACK_TARGET', '攻撃対象 (殴った相手)'], ['ALL', '範囲内の全員 (ALL)'], ['NEAREST', '最寄り1人 (NEAREST)']];
+    }
+    if (trigger === 'DAMAGE') {
+      return [['ATTACKER', '攻撃者 (攻撃してきた相手)'], ['ALL', '範囲内の全員 (ALL)'], ['NEAREST', '最寄り1人 (NEAREST)']];
+    }
+    return [['ALL', '範囲内の全員 (ALL)'], ['NEAREST', '最寄り1人 (NEAREST)'], ['ATTACK_TARGET', '現在のターゲット']];
+  }
+  return null;
+}
+
 function renderAbilityCard(ab, prefix, onDeleteAttr) {
   const t = (ab.type || 'EXPLOSION').toUpperCase();
+  const meta = ABILITY_CARD_META[t] || { title: t, triggers: ENUMS.abilityTrigger, tip: '' };
+  const trig = (ab.trigger || meta.triggers[0] || 'TICK').toUpperCase();
+  const triggerChoices = meta.triggers.includes(trig) ? meta.triggers : [trig, ...meta.triggers];
+  const triggerControl = triggerChoices.length > 1
+    ? selectInput(`${prefix}.trigger`, '発動タイミング', triggerChoices, { tip: 'この能力が発動するタイミングです。' })
+    : fieldBox(`${prefix}.trigger`, '発動タイミング', `<div class="control" style="background:transparent;border-color:transparent;padding-left:0"><strong>${esc(trig)}</strong></div>`, { tip: 'この能力の固定発動タイミングです。' });
+  const isTick = trig === 'TICK';
+  const targetChoices = abilityTargetChoices(t, trig);
+  const currentTargetMode = (ab.targetMode || (trig === 'ATTACK' ? 'ATTACK_TARGET' : trig === 'DAMAGE' ? 'ATTACKER' : 'NEAREST')).toUpperCase();
+  const showRadius = ['EXPLOSION', 'DAMAGE_AREA', 'SUMMON_DECOYS'].includes(t) ||
+    (['POTION_EFFECT', 'IGNITE_TARGET', 'DISGUISE_PLAYERS_AS_ZOMBIE'].includes(t) && ['ALL', 'NEAREST'].includes(currentTargetMode));
+
   return `<div class="subcard">
-    <div class="subcard-head"><strong>能力: ${esc(t)} (${esc(ab.trigger || 'TICK')})</strong><button class="tiny-button danger" ${onDeleteAttr}>×</button></div>
+    <div class="subcard-head">
+      <strong>${esc(meta.title)} ${meta.tip ? helpTip(meta.tip) : ''}</strong>
+      <button class="tiny-button danger" ${onDeleteAttr}>×</button>
+    </div>
     <div class="field-grid three">
-      ${selectInput(`${prefix}.type`, '能力タイプ', ENUMS.abilityType, { tip: [
-        'モブが発動する特殊能力の種類一覧（スクロール可）:',
-        '• EXPLOSION: 爆発を起こして範囲ダメージ（DEATH / TICK）。',
-        '• DAMAGE_AREA: 範囲内のプレイヤーにダメージ・ノックバック等（DEATH / TICK）。',
-        '• SPAWN_MOBS: 自身の周囲に指定モブを召喚（DEATH / TICK）。',
-        '• SPAWN_AT_TARGET: ターゲットの足元に指定モブを召喚（DEATH / TICK / PROJECTILE_HIT）。',
-        '• IGNITE_TARGET: 攻撃対象を炎上させる（ATTACK）。',
-        '• POTION_EFFECT: 攻撃対象にポーション効果を付与（ATTACK）。',
-        '• BEAM: ターゲットへビーム演出＋ダメージを発射（TICK）。',
-        '• GUN_SHOT: 銃弾や特殊弾を発射して攻撃（TICK）。',
-        '• PROJECTILE_BURST: 複数発の飛翔体を連続発射（TICK）。',
-        '• TELEPORT_TO_TARGET: ターゲットの近くへ瞬間移動（TICK）。',
-        '• FIRE_TRAIL: 移動した足元に炎を残す（TICK）。',
-        '• ACCELERATE: ダメージを受けると移動速度が一時上昇（DAMAGE）。',
-        '• DISGUISE_PLAYERS_AS_ZOMBIE: 周囲（または攻撃対象）のプレイヤーを他プレイヤーからゾンビ見た目にする（TICK / ATTACK）。'
-      ].join('\n') })}
-      ${selectInput(`${prefix}.trigger`, '発動トリガー', ENUMS.abilityTrigger, { tip: '特殊能力が発動するタイミングです（能力タイプごとに対応が異なります）。\n・DEATH (死亡時): 爆発 / 範囲ダメージ / モブ召喚 / ターゲット位置召喚\n・TICK (定期): 爆発 / 範囲ダメージ / 召喚 / ビーム / 火の跡 / 連射 / テレポート / プレイヤーゾンビ擬態\n・ATTACK (攻撃命中時): 炎上 / ポーション付与 / プレイヤーゾンビ擬態\n・DAMAGE (被弾時): 加速\n・PROJECTILE_HIT (弾命中時): ターゲット位置召喚' })}
-      ${numberInput(`${prefix}.cooldownTicks`, 'クールダウン', { min: 0, hint: ticks(ab.cooldownTicks), tip: '再発動までの間隔（tick）。' })}
-      ${['EXPLOSION', 'DAMAGE_AREA', 'DISGUISE_PLAYERS_AS_ZOMBIE'].includes(t) ? numberInput(`${prefix}.radius`, '範囲半径', { min: 0, step: 0.5, tip: '効果範囲の半径（ブロック）。' }) : ''}
+      ${triggerControl}
+      ${numberInput(`${prefix}.chance`, '発動確率 (0.0〜1.0)', { min: 0, max: 1, step: 0.05, default: 1.0, tip: 'トリガー発生後に実際に発動する確率（1.0 = 100%、0.25 = 25%）。' })}
+      ${isTick ? numberInput(`${prefix}.cooldownTicks`, '発動間隔 (tick)', { min: 0, hint: ticks(ab.cooldownTicks), tip: '再発動までの基本間隔（tick）。' }) : ''}
+      ${isTick ? numberInput(`${prefix}.cooldownRandomTicks`, '間隔ランダム幅 (tick)', { min: 0, hint: ticks(ab.cooldownRandomTicks), tip: '基本間隔に 0〜指定値 tick のランダムな揺らぎを加えます。' }) : ''}
+      ${targetChoices ? selectInput(`${prefix}.targetMode`, '対象プレイヤー', targetChoices, { tip: 'この能力を適用するプレイヤー対象を選びます。' }) : ''}
+      ${showRadius ? numberInput(`${prefix}.radius`, t === 'SUMMON_DECOYS' ? '出現半径' : '範囲半径', { min: 0, step: 0.5, tip: t === 'SUMMON_DECOYS' ? '偽物を周囲に散らす半径（ブロック）。' : '効果範囲の半径（ブロック）。' }) : ''}
       ${['EXPLOSION', 'DAMAGE_AREA', 'BEAM', 'GUN_SHOT', 'FIRE_TRAIL', 'PROJECTILE_BURST'].includes(t) ? numberInput(`${prefix}.damage`, 'ダメージ', { min: -1, step: 0.5, tip: '与えるダメージ量（GUN_SHOT時は -1 で銃の設定を使用）。' }) : ''}
-      ${['IGNITE_TARGET', 'POTION_EFFECT', 'FIRE_TRAIL', 'ACCELERATE', 'DISGUISE_PLAYERS_AS_ZOMBIE'].includes(t) ? numberInput(`${prefix}.durationTicks`, '持続時間', { min: 0, hint: ticks(ab.durationTicks), tip: '炎上やポーション効果・ゾンビ擬態の持続tick。' }) : ''}
-      ${['POTION_EFFECT'].includes(t) ? textInput(`${prefix}.effect`, 'ポーション効果', { mono: true, datalist: 'dl-potions', tip: 'PotionEffectType名。' }) : ''}
-      ${['POTION_EFFECT'].includes(t) ? numberInput(`${prefix}.amplifier`, '増幅レベル', { min: 0, tip: 'ポーション効果の強さ（レベル）です。0 が Lv1、1 が Lv2 になります。' }) : ''}
-      ${['SPAWN_MOBS', 'SPAWN_AT_TARGET'].includes(t) ? selectInput(`${prefix}.mobId`, '召喚モブID', mobChoices(true), { tip: '召喚するモブのID。' }) : ''}
-      ${['SPAWN_MOBS', 'SPAWN_AT_TARGET'].includes(t) ? numberInput(`${prefix}.count`, '召喚数', { min: 1, tip: '1回で召喚する数。' }) : ''}
+      ${['IGNITE_TARGET', 'POTION_EFFECT', 'FIRE_TRAIL', 'ACCELERATE', 'DISGUISE_PLAYERS_AS_ZOMBIE', 'SUMMON_DECOYS'].includes(t) ? numberInput(`${prefix}.durationTicks`, t === 'SUMMON_DECOYS' ? '偽物の持続時間' : '持続時間', { min: 0, hint: ticks(ab.durationTicks), tip: t === 'SUMMON_DECOYS' ? '偽物が自動で消滅するまでの時間（tick）。' : '効果の持続時間（tick）。' }) : ''}
+      ${t === 'DISGUISE_PLAYERS_AS_ZOMBIE' ? checkInput(`${prefix}.persistAfterDeath`, '撃破後も持続', { text: '発動元ゾンビが倒されても維持する', tip: 'ON（既定）でゾンビが倒されても効果時間終了まで擬態が持続します。OFFにすると発動元ゾンビの撃破時に即解除されます。' }) : ''}
+      ${t === 'POTION_EFFECT' ? textInput(`${prefix}.effect`, 'ポーション効果', { mono: true, datalist: 'dl-potions', tip: 'PotionEffectType名（例: SLOWNESS, BLINDNESS）。' }) : ''}
+      ${t === 'POTION_EFFECT' ? numberInput(`${prefix}.amplifier`, '増幅レベル', { min: 0, tip: 'ポーション効果の強さ（0 が Lv1、1 が Lv2）。' }) : ''}
+      ${['SPAWN_MOBS', 'SPAWN_AT_TARGET', 'SUMMON_DECOYS'].includes(t) ? selectInput(`${prefix}.mobId`, t === 'SUMMON_DECOYS' ? '偽物モブID (空で自身と同種)' : '召喚モブID', t === 'SUMMON_DECOYS' ? [['', '-- 発動元モブと同じ見た目 --'], ...mobChoices(true)] : mobChoices(true), { tip: t === 'SUMMON_DECOYS' ? '空欄で発動元と同じ見た目・装備の偽物を召喚します。' : '召喚するモブのID。' }) : ''}
+      ${['SPAWN_MOBS', 'SPAWN_AT_TARGET', 'SUMMON_DECOYS'].includes(t) ? numberInput(`${prefix}.count`, '召喚数', { min: 1, tip: '1回で召喚する数。' }) : ''}
       ${t === 'GUN_SHOT' ? selectInput(`${prefix}.weaponId`, '使用する銃', [['', '-- カスタム (銃IDなし) --'], ...weaponChoices(true)], { tip: '選択した銃の弾・バースト・拡散・音・パーティクル等を使用します。' }) : ''}
       ${t === 'GUN_SHOT' ? numberInput(`${prefix}.spreadDegrees`, '拡散ブレ角度 (-1で銃の設定)', { min: -1, step: 0.5, tip: '弾のばらつき角度。-1で銃の設定を継承。' }) : ''}
       ${t === 'GUN_SHOT' ? numberInput(`${prefix}.pelletCount`, 'ペレット数 (-1で銃の設定)', { min: -1, tip: '1射撃あたりの弾数（散弾）。-1で銃の設定を継承。' }) : ''}
@@ -1542,17 +1578,16 @@ function renderAbilityCard(ab, prefix, onDeleteAttr) {
       ${t === 'ACCELERATE' ? numberInput(`${prefix}.amount`, '速度加算量', { step: 0.01, tip: '被弾ごとに加算される移動速度。' }) : ''}
       ${t === 'ACCELERATE' ? numberInput(`${prefix}.maxValue`, '最大速度上限', { step: 0.01, tip: '加速後の移動速度の上限。' }) : ''}
       ${['BEAM', 'GUN_SHOT', 'TELEPORT_TO_TARGET'].includes(t) ? numberInput(`${prefix}.distance`, '有効距離', { min: -1, step: 1, tip: '射程やテレポート反応距離（GUN_SHOT時は -1 で銃の射程）。' }) : ''}
-      ${['BEAM', 'GUN_SHOT'].includes(t) ? selectInput(`${prefix}.targetMode`, 'ターゲット方式', ['NEAREST', 'ALL'], { tip: 'NEAREST=最寄り1体, ALL=範囲内の全員。' }) : ''}
       ${['BEAM', 'GUN_SHOT'].includes(t) ? checkInput(`${prefix}.requireLineOfSight`, '視線判定', { text: '視線が通る時のみ', tip: '壁越しに照射/射撃しない場合はON。' }) : ''}
       ${t === 'PROJECTILE_BURST' ? textInput(`${prefix}.projectileType`, '弾種 EntityType', { mono: true, placeholder: 'SMALL_FIREBALL', tip: 'Projectileエンティティ種別（例: SMALL_FIREBALL, ARROW, SNOWBALL）。' }) : ''}
       ${t === 'PROJECTILE_BURST' ? numberInput(`${prefix}.projectileSpeed`, '弾速', { min: 0.1, step: 0.1, tip: '弾の飛行速度。' }) : ''}
       ${t === 'PROJECTILE_BURST' ? numberInput(`${prefix}.burstCount`, '連射数', { min: 1, tip: '1回のバーストで撃つ弾数。' }) : ''}
       ${t === 'PROJECTILE_BURST' ? numberInput(`${prefix}.burstIntervalTicks`, '連射間隔', { min: 0, hint: ticks(ab.burstIntervalTicks), tip: '弾ごとの間隔tick。' }) : ''}
-      ${textInput(`${prefix}.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds', tip: '任意のBukkit Sound名。' })}
-      ${textInput(`${prefix}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: '任意のBukkit Particle名。色付きにする場合は DUST 等を指定してください。' })}
+      ${textInput(`${prefix}.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds', tip: '発動時のBukkit Sound名。' })}
+      ${textInput(`${prefix}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: '発動時のBukkit Particle名（DUST等で色指定可）。' })}
       ${colorInput(`${prefix}.particleColor`, 'パーティクル色')}
       ${numberInput(`${prefix}.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, step: 0.1, default: 1 })}
-      ${checkInput(`${prefix}.setFire`, '炎上付与', { text: '攻撃時に相手を燃やす', tip: 'アビリティ発動時にターゲットへ炎上を付与します。' })}
+      ${['DAMAGE_AREA', 'BEAM', 'PROJECTILE_BURST'].includes(t) ? checkInput(`${prefix}.setFire`, '炎上付与', { text: '命中時に相手を燃やす', tip: '発動時にターゲットへ炎上を付与します。' }) : ''}
     </div>
     ${t === 'GUN_SHOT' ? renderWeaponPotionEffects(prefix, ab.onHitPotionEffects, '命中時ポーション効果はありません（空欄時は銃の設定を継承）。') : ''}
     ${renderEffectCuesEditor(prefix, ab.effectCues, '追加演出キュー')}
@@ -1788,6 +1823,18 @@ function renderMobForm(m, i) {
         </div>
       </div>`);
     }
+    const abilityPresetButtons = [
+      ['DAMAGE_AREA', '範囲ダメージ', '周囲のプレイヤーに定期的または死亡時にダメージを与えます'],
+      ['POTION_EFFECT', 'ポーション付与', '近接攻撃命中時にターゲットへポーション効果を付与します'],
+      ['PROJECTILE_BURST', '飛翔体連射', 'ターゲットに向けて矢や火球などの飛翔体を連続発射します'],
+      ['TELEPORT_TO_TARGET', 'テレポート', 'ターゲットの近くへ一定間隔で瞬間移動します'],
+      ['ACCELERATE', '被弾加速', 'ダメージを受けるたびに移動速度を一時的に上昇させます'],
+      ['DISGUISE_PLAYERS_AS_ZOMBIE', 'ゾンビ擬態', '対象プレイヤーを他プレイヤーからゾンビ見た目にします'],
+      ['SUMMON_DECOYS', '偽物召喚', 'イリュージョナーのように自身の周囲へ偽物を複数体召喚します'],
+      ['SPAWN_MOBS_TICK', '定期召喚', '生存中に一定間隔で周囲に別モブを召喚します'],
+      ['SPAWN_AT_TARGET', '着弾時召喚', '弾命中時や死亡時にターゲットの足元へ別モブを召喚します']
+    ].map(([presetKey, label, tipText]) => btn('add-mob-ability-preset', `＋ ${label}`, 'secondary small', `data-mob="${i}" data-preset="${presetKey}" title="${esc(tipText)}"`))
+     .join('');
     const addMobModuleButtons = [
       ['explosion', '爆発', '死亡時または一定間隔で爆発ダメージを与えます'],
       ['beam', 'ビーム', '周期的にビーム攻撃を行います'],
@@ -1798,7 +1845,7 @@ function renderMobForm(m, i) {
       ['powerUpDrop', 'パワーアップドロップ', 'このモブを倒した時のパワーアップドロップ確率や種類を設定します']
     ].filter(([k]) => !m[k])
      .map(([k, label, tipText]) => btn('toggle-mob-sub', `＋ ${label}`, 'secondary small', `data-mob="${i}" data-field="${k}" title="${esc(tipText)}"`))
-     .join('') + btn('add-mob-ability', '＋ 詳細アビリティ', 'secondary small', `data-mob="${i}" title="汎用アビリティ（ポーション付与・テレポート・弾連射・範囲ダメージ等）を追加します"`);
+     .join('') + abilityPresetButtons;
     const abilityCards = (m.abilityConfigs || []).map((ab, ai) =>
       renderAbilityCard(ab, `${pfx}.abilityConfigs.${ai}`, `data-action="del-mob-ability" data-mob="${i}" data-ab="${ai}"`)
     );
@@ -2016,6 +2063,7 @@ function renderMeleeForm(m) {
   </div>
   <div class="field-grid three" style="margin-top:10px">
     ${checkInput(`${pfx}.headshotArmorPierce`, 'HS防具貫通', { text: 'HS時に防具無視', tip: 'ヘッドショット時に敵の防御を貫通します。' })}
+    ${checkInput(`${pfx}.canHitPlayersDisguisedAsZombies`, 'ゾンビ姿プレイヤー攻撃', { text: 'ゾンビ姿のプレイヤーへ攻撃可能', tip: 'ONにすると、ゾンビ擬態中の味方プレイヤーもこの近接武器で攻撃できるようになります（friendlyFireがOFFでも有効）。' })}
   </div>
   <div class="field-grid" style="margin-top:10px">
     ${textareaLinesInput(`${pfx}.lore`, '武器Lore（任意・1行ごと）', { span: 2, rows: 2, placeholder: '空欄可（&色コード可）。耐久値表示の上に追加されます。' })}
@@ -2417,6 +2465,7 @@ function renderWeaponForm(w, i) {
     ${checkInput(`${pfx}.infiniteAmmo`, '無限弾薬', { text: '弾薬を消費しない', tip: '予備弾が減らなくなります。' })}
     ${checkInput(`${pfx}.autoReloadOnEmpty`, '自動リロード', { text: '弾切れ時に自動リロード', tip: 'マガジン0になった瞬間に自動でリロード開始します。' })}
     ${checkInput(`${pfx}.headshotArmorPierce`, 'HS防具貫通', { text: 'HS時に防具無視', tip: 'ヘッドショット時に敵の防御を貫通します。' })}
+    ${checkInput(`${pfx}.canHitPlayersDisguisedAsZombies`, 'ゾンビ姿プレイヤー攻撃', { text: 'ゾンビ姿のプレイヤーを撃てるようにする', tip: 'ONにすると、ゾンビ擬態中の味方プレイヤーにも弾が当たりダメージを与えられるようになります（friendlyFireがOFFでも有効）。' })}
   </div>
   <div class="field-grid" style="margin-top:10px">
     ${textareaLinesInput(`${pfx}.lore`, '武器Lore（任意・1行ごと）', { span: 2, rows: 2, placeholder: '空欄可（&色コード可）。下の自動ステータス行の上に表示されます。' })}
@@ -2763,7 +2812,7 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
   const inheritSentinels = {
     fireMode: '', deliveryMode: '', projectileVisualMaterial: '',
     lore: [], targetMobIds: [],
-    infiniteAmmo: null, autoReloadOnEmpty: null, headshotArmorPierce: null, chainGold: null,
+    infiniteAmmo: null, autoReloadOnEmpty: null, headshotArmorPierce: null, canHitPlayersDisguisedAsZombies: null, chainGold: null,
     recoilYaw: null, recoilPitch: null, recoilPushForward: null, recoilPushRight: null, recoilPushUp: null,
     pierceCount: -2, headshotGold: -2, chainDamage: -2, chainKnockback: -2,
     knockback: -1, headshotDamageMultiplier: -1, headshotKnockbackMultiplier: -1,
@@ -2987,7 +3036,7 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
     ? `<div class="callout error" style="margin-bottom:12px"><strong>⚠ 下位段階（${esc(prevLabel)}）より低性能な項目が ${dgList.length} 件あります:</strong> ${dgList.map(d => esc(d.label)).join(' / ')}</div>`
     : '';
 
-  const basicKeys = ['fireMode', 'deliveryMode', 'damage', 'magazineSize', 'reserveAmmo', 'fireCooldownTicks', 'reloadTicks', 'range', 'pierceCount', 'knockback', 'goldPerHit', 'headshotGold', 'headshotDamageMultiplier', 'headshotKnockbackMultiplier', 'infiniteAmmo', 'autoReloadOnEmpty', 'headshotArmorPierce', 'lore'];
+  const basicKeys = ['fireMode', 'deliveryMode', 'damage', 'magazineSize', 'reserveAmmo', 'fireCooldownTicks', 'reloadTicks', 'range', 'pierceCount', 'knockback', 'goldPerHit', 'headshotGold', 'headshotDamageMultiplier', 'headshotKnockbackMultiplier', 'infiniteAmmo', 'autoReloadOnEmpty', 'headshotArmorPierce', 'canHitPlayersDisguisedAsZombies', 'lore'];
   const basicPatch = buildRestorePatch(basicKeys);
   const restoreBasicBtn = basicPatch
     ? `<button type="button" class="button secondary small" data-action="restore-fields" data-path="${pfx}" data-values="${esc(JSON.stringify(basicPatch))}">↺ 基本性能を${esc(prevLabel || '前段階')}に復元</button>`
@@ -3025,6 +3074,7 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
     ${triBoolInput(`${pfx}.infiniteAmmo`, '無限弾薬 (nullで継承)', { tip: 'trueにすると予備弾が減らなくなります（nullで元武器から継承）。', ...fOpts('infiniteAmmo') })}
     ${triBoolInput(`${pfx}.autoReloadOnEmpty`, '自動リロード (nullで継承)', { tip: 'trueにするとマガジン0で自動リロードを開始します（nullで元武器から継承）。', ...fOpts('autoReloadOnEmpty') })}
     ${triBoolInput(`${pfx}.headshotArmorPierce`, 'HS防具貫通 (nullで継承)', { tip: 'trueにするとヘッドショット時に敵の防具を貫通します（nullで元武器から継承）。', ...fOpts('headshotArmorPierce') })}
+    ${triBoolInput(`${pfx}.canHitPlayersDisguisedAsZombies`, 'ゾンビ姿プレイヤー攻撃 (nullで継承)', { tip: 'trueにするとゾンビ擬態中の味方プレイヤーにも弾が当たりダメージを与えられます（nullで元武器から継承）。', ...fOpts('canHitPlayersDisguisedAsZombies') })}
   </div>
   <div class="field-grid" style="margin-top:10px">
     ${textareaLinesInput(`${pfx}.lore`, '強化後Lore（空で元武器から継承）', { span: 2, rows: 2, placeholder: '空欄で元武器のLoreを継承します。', ...fOpts('lore') })}
@@ -4682,7 +4732,7 @@ function makeDefaultObject(kind) {
     alwaysActivePotionEffects: () => ({ type: 'SPEED', amplifier: 0 }),
     mobs: () => defaultMob(nextId('mob', contentArr('mobs').map(x => x.mobId))),
     weapons: () => defaultWeapon(nextId('weapon', contentArr('weapons').map(x => x.weaponId))),
-    ultimates: () => ({ weaponId: weapon0, level: 1, displayName: 'Ultimate Weapon', lore: [], fireMode: '', deliveryMode: '', magazineSize: 15, reserveAmmo: 120, infiniteAmmo: null, damage: 10, fireCooldownTicks: 8, reloadTicks: 25, range: 50, pierceCount: -2, knockback: -1, goldPerHit: 10, headshotGold: -2, headshotDamageMultiplier: -1, headshotKnockbackMultiplier: -1, autoReloadOnEmpty: null, headshotArmorPierce: null, particle: 'CRIT', particleColor: '', particleSize: -1, sound: 'ENTITY_FIREWORK_ROCKET_BLAST', soundVolume: -1, soundPitch: -1, pelletCount: -1, spreadDegrees: -1, centerYawSpread: -1, centerPitchSpread: -1, sneakSpreadMultiplier: -1, burstCount: -1, burstIntervalTicks: -1, chainTargets: -1, chainRadius: -1, chainDamageMultiplier: -1, chainDamage: -2, chainKnockback: -2, chainGold: null, fireTicks: -1, targetMobIds: [], targetMultiplier: -1, explosionRadius: -1, explosionDamage: -1, specialRadius: -1, specialMaxTargets: -1, specialCooldownTicks: -1, specialKnockback: -1, recoilYaw: null, recoilPitch: null, recoilYawSpread: -1, recoilPitchSpread: -1, recoilPushForward: null, recoilPushRight: null, recoilPushUp: null, projectileVisualMaterial: '', projectileSpeed: -1, onHitPotionEffects: [], itemAttributes: [], heldPotionEffects: [], effectCues: [] }),
+    ultimates: () => ({ weaponId: weapon0, level: 1, displayName: 'Ultimate Weapon', lore: [], fireMode: '', deliveryMode: '', magazineSize: 15, reserveAmmo: 120, infiniteAmmo: null, damage: 10, fireCooldownTicks: 8, reloadTicks: 25, range: 50, pierceCount: -2, knockback: -1, goldPerHit: 10, headshotGold: -2, headshotDamageMultiplier: -1, headshotKnockbackMultiplier: -1, autoReloadOnEmpty: null, headshotArmorPierce: null, canHitPlayersDisguisedAsZombies: null, particle: 'CRIT', particleColor: '', particleSize: -1, sound: 'ENTITY_FIREWORK_ROCKET_BLAST', soundVolume: -1, soundPitch: -1, pelletCount: -1, spreadDegrees: -1, centerYawSpread: -1, centerPitchSpread: -1, sneakSpreadMultiplier: -1, burstCount: -1, burstIntervalTicks: -1, chainTargets: -1, chainRadius: -1, chainDamageMultiplier: -1, chainDamage: -2, chainKnockback: -2, chainGold: null, fireTicks: -1, targetMobIds: [], targetMultiplier: -1, explosionRadius: -1, explosionDamage: -1, specialRadius: -1, specialMaxTargets: -1, specialCooldownTicks: -1, specialKnockback: -1, recoilYaw: null, recoilPitch: null, recoilYawSpread: -1, recoilPitchSpread: -1, recoilPushForward: null, recoilPushRight: null, recoilPushUp: null, projectileVisualMaterial: '', projectileSpeed: -1, onHitPotionEffects: [], itemAttributes: [], heldPotionEffects: [], effectCues: [] }),
     armorTiers: () => ({ tier: (contentArr('armorTiers').reduce((m, t) => Math.max(m, t.tier || 0), 0) + 1), price: 1000, armorPieces: { helmet: 'IRON_HELMET', chestplate: 'IRON_CHESTPLATE', leggings: 'IRON_LEGGINGS', boots: 'IRON_BOOTS' } }),
     perks: () => ({ perkId: nextId('perk', contentArr('perks').map(x => x.perkId)), displayName: '新しいパーク', icon: 'NETHER_STAR', effects: [], presetIds: [], price: 1000, enabled: true, requiresPower: false, maxLevel: 1, maxUses: 0, consumeOnTrigger: false }),
     skills: () => ({ skillId: nextId('skill', contentArr('skills').map(x => x.skillId)), displayName: '新しいスキル', icon: 'BLAZE_POWDER', type: 'HEAL', price: 1000, cooldownTicks: 400, range: 5, healAmount: 16, allyHealAmount: 8, damage: 0, enabled: true, requiresPower: false, effects: [], presetIds: [], maxUses: 0, consumeOnUse: false, sound: '', soundVolume: 1, soundPitch: 1 }),
@@ -5240,7 +5290,7 @@ document.addEventListener('click', e => {
             'fireMode', 'deliveryMode', 'magazineSize', 'reserveAmmo', 'infiniteAmmo', 'damage',
             'fireCooldownTicks', 'reloadTicks', 'range', 'pierceCount', 'knockback',
             'goldPerHit', 'headshotGold', 'headshotDamageMultiplier', 'headshotKnockbackMultiplier',
-            'autoReloadOnEmpty', 'headshotArmorPierce', 'particle', 'particleColor', 'particleSize', 'sound', 'soundVolume', 'soundPitch'
+            'autoReloadOnEmpty', 'headshotArmorPierce', 'canHitPlayersDisguisedAsZombies', 'particle', 'particleColor', 'particleSize', 'sound', 'soundVolume', 'soundPitch'
           ];
           copyKeys.forEach(k => {
             if (baseWeapon[k] !== undefined) obj[k] = baseWeapon[k];
@@ -5471,8 +5521,31 @@ document.addEventListener('click', e => {
     mutate(p => { p.content.mobs[mi][f] = p.content.mobs[mi][f] ? null : defs[f]; });
     return;
   }
-  if (act === 'add-mob-ability') {
-    mutate(p => { p.content.mobs[Number(el.dataset.mob)].abilityConfigs.push({ type: 'EXPLOSION', trigger: 'DEATH', radius: 3, damage: 6, durationTicks: 0, amplifier: 0, cooldownTicks: 0, count: 1, amount: 0, maxValue: 0, distance: 16, projectileType: 'SMALL_FIREBALL', projectileSpeed: 1, burstCount: 1, burstIntervalTicks: 2, setFire: false, targetMode: 'NEAREST', requireLineOfSight: true, mobId: '', weaponId: '', spreadDegrees: -1, knockback: -1, pelletCount: -1, fireTicks: -1, explosionRadius: -1, explosionDamage: -1, soundVolume: -1, soundPitch: -1, onHitPotionEffects: [], effect: '', sound: '', particle: '', particleColor: '', particleSize: 1.0, effectCues: [] }); });
+  if (act === 'add-mob-ability' || act === 'add-mob-ability-preset') {
+    const baseAbility = (overrides = {}) => ({
+      type: 'EXPLOSION', trigger: 'DEATH', radius: 3, damage: 6, durationTicks: 0, amplifier: 0,
+      cooldownTicks: 0, cooldownRandomTicks: 0, chance: 1.0, persistAfterDeath: true,
+      count: 1, amount: 0, maxValue: 0, distance: 16, projectileType: 'SMALL_FIREBALL',
+      projectileSpeed: 1, burstCount: 1, burstIntervalTicks: 2, setFire: false, targetMode: 'NEAREST',
+      requireLineOfSight: true, mobId: allMobs()[0]?.mobId || '', weaponId: '', spreadDegrees: -1,
+      knockback: -1, pelletCount: -1, fireTicks: -1, explosionRadius: -1, explosionDamage: -1,
+      soundVolume: -1, soundPitch: -1, onHitPotionEffects: [], effect: '', sound: '', particle: '',
+      particleColor: '', particleSize: 1.0, effectCues: [],
+      ...overrides
+    });
+    const presets = {
+      DAMAGE_AREA: { type: 'DAMAGE_AREA', trigger: 'TICK', radius: 4, damage: 4, cooldownTicks: 60 },
+      POTION_EFFECT: { type: 'POTION_EFFECT', trigger: 'ATTACK', targetMode: 'ATTACK_TARGET', effect: 'SLOWNESS', durationTicks: 60, amplifier: 0 },
+      PROJECTILE_BURST: { type: 'PROJECTILE_BURST', trigger: 'TICK', damage: 4, projectileType: 'SMALL_FIREBALL', projectileSpeed: 1, burstCount: 3, burstIntervalTicks: 4, cooldownTicks: 80 },
+      TELEPORT_TO_TARGET: { type: 'TELEPORT_TO_TARGET', trigger: 'TICK', distance: 16, cooldownTicks: 100 },
+      ACCELERATE: { type: 'ACCELERATE', trigger: 'DAMAGE', amount: 0.02, maxValue: 0.4 },
+      DISGUISE_PLAYERS_AS_ZOMBIE: { type: 'DISGUISE_PLAYERS_AS_ZOMBIE', trigger: 'TICK', targetMode: 'ALL', radius: 8, durationTicks: 100, cooldownTicks: 40, persistAfterDeath: true },
+      SUMMON_DECOYS: { type: 'SUMMON_DECOYS', trigger: 'TICK', mobId: '', radius: 4, count: 3, durationTicks: 200, cooldownTicks: 160, particle: 'CLOUD' },
+      SPAWN_MOBS_TICK: { type: 'SPAWN_MOBS', trigger: 'TICK', count: 1, cooldownTicks: 200 },
+      SPAWN_AT_TARGET: { type: 'SPAWN_AT_TARGET', trigger: 'PROJECTILE_HIT', count: 1 }
+    };
+    const overrides = act === 'add-mob-ability-preset' ? (presets[el.dataset.preset] || {}) : {};
+    mutate(p => { p.content.mobs[Number(el.dataset.mob)].abilityConfigs.push(baseAbility(overrides)); });
     return;
   }
   if (act === 'del-mob-ability') {
@@ -5488,7 +5561,7 @@ document.addEventListener('click', e => {
     return;
   }
   if (act === 'add-mod-ability') {
-    mutate(p => { p.content.mobs[Number(el.dataset.mob)].roundModifiers[Number(el.dataset.mod)].addAbilities.push({ type: 'ACCELERATE', trigger: 'DAMAGE', radius: 0, damage: 0, durationTicks: 0, amplifier: 0, cooldownTicks: 0, count: 0, amount: 0.02, maxValue: 0.4, distance: 0, projectileType: 'SMALL_FIREBALL', projectileSpeed: 1, burstCount: 1, burstIntervalTicks: 2, setFire: false, targetMode: 'NEAREST', requireLineOfSight: true, mobId: '', weaponId: '', spreadDegrees: -1, knockback: -1, pelletCount: -1, fireTicks: -1, explosionRadius: -1, explosionDamage: -1, soundVolume: -1, soundPitch: -1, onHitPotionEffects: [], effect: '', sound: '', particle: '', particleColor: '', particleSize: 1.0, effectCues: [] }); });
+    mutate(p => { p.content.mobs[Number(el.dataset.mob)].roundModifiers[Number(el.dataset.mod)].addAbilities.push({ type: 'ACCELERATE', trigger: 'DAMAGE', radius: 0, damage: 0, durationTicks: 0, amplifier: 0, cooldownTicks: 0, cooldownRandomTicks: 0, chance: 1.0, persistAfterDeath: true, count: 0, amount: 0.02, maxValue: 0.4, distance: 0, projectileType: 'SMALL_FIREBALL', projectileSpeed: 1, burstCount: 1, burstIntervalTicks: 2, setFire: false, targetMode: 'NEAREST', requireLineOfSight: true, mobId: '', weaponId: '', spreadDegrees: -1, knockback: -1, pelletCount: -1, fireTicks: -1, explosionRadius: -1, explosionDamage: -1, soundVolume: -1, soundPitch: -1, onHitPotionEffects: [], effect: '', sound: '', particle: '', particleColor: '', particleSize: 1.0, effectCues: [] }); });
     return;
   }
   if (act === 'del-mod-ability') {
