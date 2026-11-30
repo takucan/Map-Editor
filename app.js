@@ -262,7 +262,7 @@ function defaultWeapon(weaponId = 'pistol') {
 function defaultMob(mobId = 'normal_zombie') {
   return {
     mobId, displayName: mobId === 'normal_zombie' ? 'Normal Zombie' : '新しいモブ',
-    spawnMessage: '', deathMessage: '', entityType: 'ZOMBIE', maxHealth: 20, movementSpeed: 0.23,
+    spawnMessage: '', deathMessage: '', messageRateLimitTicks: 0, stackMessages: false, entityType: 'ZOMBIE', maxHealth: 20, movementSpeed: 0.23,
     attackDamage: 3, size: -1, baby: false, silent: false, glowing: false, persistentFire: false,
     scale: 1, awardsHitGold: true, immuneWeaponEffectsFrom: [], immunePotionEffects: [],
     immuneToInstaKill: null, goldReward: 10, equipment: {}, armor: {}, equipmentItems: {}, armorItems: {},
@@ -1052,6 +1052,8 @@ function renderOverview() {
           <strong>難易度: ${esc(d.difficultyId || '未設定')}${d.advanced ? ` <span class="badge blue">アドバンスド (${ovCount}項目上書き)</span>` : ''}</strong>
           <div class="inline-actions">
             ${d.advanced && d.difficultyId ? btn('switch-difficulty-scope', '⚡ この難易度を編集', 'primary small', `data-difficulty="${esc(d.difficultyId)}"`) : ''}
+            <button class="tiny-button" data-action="move-arr" data-root="content" data-key="difficultyProfiles" data-index="${i}" data-dir="-1" title="上へ"${i === 0 ? ' disabled' : ''}>↑</button>
+            <button class="tiny-button" data-action="move-arr" data-root="content" data-key="difficultyProfiles" data-index="${i}" data-dir="1" title="下へ"${i === diffProfiles.length - 1 ? ' disabled' : ''}>↓</button>
             <button class="tiny-button danger" data-action="del-arr" data-root="content" data-key="difficultyProfiles" data-index="${i}">×</button>
           </div>
         </div>
@@ -1551,6 +1553,8 @@ function renderMobForm(m, i) {
   <div class="field-grid two" style="margin-top:10px">
     ${textInput(`${pfx}.spawnMessage`, '出現チャットメッセージ', { tip: '出現時にアリーナ内全員へ送るメッセージ（空欄でなし）。' })}
     ${textInput(`${pfx}.deathMessage`, '撃破チャットメッセージ', { tip: '撃破時にアリーナ内全員へ送るメッセージ（空欄でなし）。' })}
+    ${numberInput(`${pfx}.messageRateLimitTicks`, '出力レート制限 (tick)', { min: 0, hint: ticks(m.messageRateLimitTicks), tip: '0で無制限。指定時間（tick）内に同じ種別のメッセージが複数発生した場合、後続を出力しません。' })}
+    ${checkInput(`${pfx}.stackMessages`, '同時出力スタック', { text: '同時に複数発生したら x3 のようにまとめる', tip: 'ONにすると、同じタイミングで複数体が出現・撃破された場合に「メッセージ x3」のように1行にまとめて出力します。' })}
   </div>
 
   <div class="section-title"><div><h2>フラグ・耐性・ボス設定</h2></div></div>
