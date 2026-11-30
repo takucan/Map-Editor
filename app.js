@@ -724,7 +724,9 @@ const DEFAULT_TIPS_BY_KEY = {
   rangeBonus: 'この条件枝が一致した時に効果範囲(range)へ加算する値（空または0で加算なし）。',
   cooldownTicksMultiplier: '条件一致時に連射間隔(cooldownTicks)へ掛ける倍率（例: 0.7で連射速度UP）。',
   fireTicksBonus: '条件一致時に炎上時間(fireTicks)へ加算するtick数。',
-  knockbackBonus: '条件一致時にノックバック強度へ加算する値。'
+  knockbackBonus: '条件一致時にノックバック強度へ加算する値。',
+  lockInitialTargets: 'ONで発動時に範囲内にいた対象だけに与え続けます。OFFにすると持続時間中に新しく範囲内へ入った対象にも適用します。',
+  followCaster: 'ONで範囲の中心（およびノックバックの押し出し基準）をプレイヤーの現在位置に追従させます。OFFにすると発動時の座標に固定します。'
 };
 
 function resolveFieldTip(key, title, opts = {}) {
@@ -834,7 +836,8 @@ function triBoolInput(path, title, opts = {}) {
 }
 
 function checkInput(path, title, opts = {}) {
-  const val = !!pathGet(state.project, path);
+  const raw = pathGet(state.project, path);
+  const val = raw === undefined ? !!opts.default : !!raw;
   const id = `chk-${path.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
   return fieldBox(path, title, `<div class="check-control"><input id="${id}" data-path="${path}" type="checkbox" ${val ? 'checked' : ''}><label for="${id}">${esc(opts.text || title)}</label></div>`, { compareKind: 'bool', ...opts });
 }
@@ -3770,6 +3773,7 @@ function renderSkillEffectList(listPath, list, kind = 'skillEffect') {
     const needsMobControls = ['LIGHTNING', 'AOE_DAMAGE', 'EXPLOSION', 'IGNITE', 'DAMAGE_OVER_TIME', 'KNOCKBACK', 'POTION_EFFECT', 'NUKE'].includes(t);
     const needsKnockback = ['AOE_DAMAGE', 'EXPLOSION', 'KNOCKBACK', 'DASH'].includes(t);
     const needsFireTicks = ['AOE_DAMAGE', 'EXPLOSION'].includes(t);
+    const needsOverTimeOptions = t === 'DAMAGE_OVER_TIME' || (t === 'KNOCKBACK' && Number(e.durationTicks || 0) > 0);
     return `<div class="subcard">
       <div class="subcard-head"><strong>効果 #${ei + 1}: ${esc(e.type || '未設定')}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${listPath}" data-index="${ei}">×</button></div>
       <div class="field-grid four">
@@ -3785,6 +3789,8 @@ function renderSkillEffectList(listPath, list, kind = 'skillEffect') {
         ${needsMobControls ? numberInput(`${listPath}.${ei}.maxTargets`, '最大対象数 (0で無制限)', { min: 0, tip: '範囲内モブへの最大適用数。0で無制限。' }) : ''}
         ${needsKnockback ? numberInput(`${listPath}.${ei}.knockback`, 'ノックバック', { min: 0, step: 0.1 }) : ''}
         ${needsFireTicks ? numberInput(`${listPath}.${ei}.fireTicks`, '炎上時間 (tick)', { min: 0 }) : ''}
+        ${needsOverTimeOptions ? checkInput(`${listPath}.${ei}.lockInitialTargets`, '対象固定', { default: true, text: '発動時の範囲内対象のみに固定（OFFで途中進入も対象）' }) : ''}
+        ${needsOverTimeOptions ? checkInput(`${listPath}.${ei}.followCaster`, '範囲追従', { default: true, text: '範囲・基準位置をプレイヤーに追従（OFFで発動地点に固定）' }) : ''}
         ${isWeaponBuff ? arrayInput(`${listPath}.${ei}.targetWeaponIds`, '対象武器ID (空で全武器)', { mono: true }) : ''}
         ${isWeaponBuff ? arrayInput(`${listPath}.${ei}.targetFireModes`, '対象fireMode (空で全種)', { mono: true }) : ''}
         ${needsMobControls ? arrayInput(`${listPath}.${ei}.targetMobIds`, '対象モブID (空で全モブ)', { mono: true }) : ''}
@@ -5240,8 +5246,8 @@ function makeDefaultObject(kind) {
     itemAttribute: () => ({ attribute: 'MOVEMENT_SPEED', amount: 0.0, operation: 'ADD_NUMBER', slot: 'MAINHAND' }),
     heldPotion: () => ({ type: 'SPEED', amplifier: 0, ambient: true, particles: false, icon: true }),
     heldSound: () => ({ sound: 'BLOCK_NOTE_BLOCK_HAT', volume: 0.5, pitch: 1.0, volumeRandom: 0.0, pitchRandom: 0.0, intervalTicks: 20, intervalRandomTicks: 0, chance: 1.0, selfOnly: false }),
-    skillEffect: () => ({ type: 'POTION_EFFECT', target: 'SELF', range: -1, amount: 1.0, allyAmount: -1, durationTicks: 100, intervalTicks: 20, amplifier: 0, potionType: 'SPEED', maxTargets: 0, knockback: 0, fireTicks: 0, targetWeaponIds: [], targetFireModes: [], targetMobIds: [], conditionMode: 'GATE', conditionalAmountMultiplier: 1.0, conditionalAmountBonus: 0, conditionalDurationMultiplier: 1.0, conditionalRangeBonus: 0, condition: null }),
-    powerUpEffect: () => ({ type: 'POTION_EFFECT', target: 'TEAM', range: -1, amount: 1.0, durationTicks: 200, intervalTicks: 20, amplifier: 0, potionType: 'SPEED', maxTargets: 0, knockback: 0, fireTicks: 0, targetWeaponIds: [], targetFireModes: [], targetMobIds: [], conditionMode: 'GATE', conditionalAmountMultiplier: 1.0, conditionalAmountBonus: 0, conditionalDurationMultiplier: 1.0, conditionalRangeBonus: 0, condition: null }),
+    skillEffect: () => ({ type: 'POTION_EFFECT', target: 'SELF', range: -1, amount: 1.0, allyAmount: -1, durationTicks: 100, intervalTicks: 20, amplifier: 0, potionType: 'SPEED', maxTargets: 0, knockback: 0, fireTicks: 0, lockInitialTargets: true, followCaster: true, targetWeaponIds: [], targetFireModes: [], targetMobIds: [], conditionMode: 'GATE', conditionalAmountMultiplier: 1.0, conditionalAmountBonus: 0, conditionalDurationMultiplier: 1.0, conditionalRangeBonus: 0, condition: null }),
+    powerUpEffect: () => ({ type: 'POTION_EFFECT', target: 'TEAM', range: -1, amount: 1.0, durationTicks: 200, intervalTicks: 20, amplifier: 0, potionType: 'SPEED', maxTargets: 0, knockback: 0, fireTicks: 0, lockInitialTargets: true, followCaster: true, targetWeaponIds: [], targetFireModes: [], targetMobIds: [], conditionMode: 'GATE', conditionalAmountMultiplier: 1.0, conditionalAmountBonus: 0, conditionalDurationMultiplier: 1.0, conditionalRangeBonus: 0, condition: null }),
     teamOption: () => ({ optionId: 'opt', displayName: 'New Option', type: 'AMMO_SUPPLY', material: 'NETHER_STAR', slot: 13, price: 1000, priceIncreasePerUse: 0, delayTicks: 0, cooldownTicks: 0, range: 0, damage: 0, lore: [], effects: [], presetIds: [], sound: '', soundVolume: 1, soundPitch: 1.5 }),
     chestWeapon: () => ({ weaponId: weapon0, weight: 1 }),
     scriptedAction: () => ({ type: 'MESSAGE', delayTicks: 0, message: '', amount: 0, minAmount: 0, maxAmount: 0, effect: 'SPEED', durationTicks: 100, amplifier: 0, destination: defaultLocation(world), sound: 'ENTITY_EXPERIENCE_ORB_PICKUP', title: '', subtitle: '' }),
