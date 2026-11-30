@@ -282,7 +282,7 @@ function createEmptyProject(mapId = 'new_map', displayName = '新しいマップ
     contentRevision: 0,
     spatialRevision: 0,
     content: {
-      schemaVersion: 2, maxRounds: 1, barricadeTickIntervalTicks: 20, windowBreakPower: 100,
+      schemaVersion: 2, maxRounds: 1, barricadeTickIntervalTicks: 20, windowBreakPower: 100, windowBreakRange: 2.0,
       windowEscapeTicks: 300, interruptRepairWhenMobNearBarricade: true, repairIntervalTicks: 20,
       repairGold: 10, barricadeMaterial: 'OAK_SLAB', mobSpawnRange: 50, requiredPlayers: 1, maxPlayers: 4, lobbyCountdownSeconds: 90,
       defaultDifficulty: 'normal', difficultyProfiles: [], mobAttackDamageMode: 'CONFIGURED_ONLY',
@@ -1347,11 +1347,11 @@ function renderMobGunEditor(gunPath, gun) {
     <div class="section-title" style="margin-top:12px"><div><h2>射撃パラメータ (-1 で銃の設定を継承)</h2></div></div>
     <div class="field-grid four">
       ${numberInput(`${gunPath}.cooldownTicks`, '射撃間隔 (tick)', { min: -1, hint: (g.cooldownTicks ?? -1) >= 0 ? ticks(g.cooldownTicks) : '銃の設定を使用' })}
-      ${numberInput(`${gunPath}.distance`, '射程距離 (ブロック)', { min: -1, step: 1 })}
+      ${numberInput(`${gunPath}.distance`, '射程距離', { min: -1, step: 1 })}
       ${numberInput(`${gunPath}.damage`, 'ダメージ', { min: -1, step: 0.5 })}
       ${numberInput(`${gunPath}.knockback`, 'ノックバック (-1でなし)', { min: -1, step: 0.1 })}
       ${numberInput(`${gunPath}.pelletCount`, 'ペレット数 (散弾)', { min: -1 })}
-      ${numberInput(`${gunPath}.spreadDegrees`, '拡散ブレ角度 (度)', { min: -1, step: 0.5, tip: '大きくすると弾がばらけて当たりにくくなります。' })}
+      ${numberInput(`${gunPath}.spreadDegrees`, '拡散ブレ角度', { min: -1, step: 0.5, tip: '大きくすると弾がばらけて当たりにくくなります。' })}
       ${numberInput(`${gunPath}.burstCount`, 'バースト連射数', { min: -1 })}
       ${numberInput(`${gunPath}.burstIntervalTicks`, 'バースト間隔 (tick)', { min: -1, hint: (g.burstIntervalTicks ?? -1) > 0 ? ticks(g.burstIntervalTicks) : '銃の設定を使用' })}
     </div>
@@ -1864,9 +1864,9 @@ function renderMeleeForm(m) {
     moduleCards.push(`<div class="subcard">
       <div class="subcard-head"><strong>リコイル（視点跳ね） ${helpTip('攻撃ごとにプレイヤーの視点を跳ね上げます。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="recoil" data-enable="false">×</button></div>
       <div class="field-grid two">
-        ${numberInput(`${pfx}.recoilYaw`, 'Yaw基準 (度)', { step: 0.5 })}
+        ${numberInput(`${pfx}.recoilYaw`, 'Yaw基準', { step: 0.5 })}
         ${numberInput(`${pfx}.recoilYawSpread`, 'Yawランダム幅 (度)', { min: 0, step: 0.5 })}
-        ${numberInput(`${pfx}.recoilPitch`, 'Pitch基準 (度)', { step: 0.5 })}
+        ${numberInput(`${pfx}.recoilPitch`, 'Pitch基準', { step: 0.5 })}
         ${numberInput(`${pfx}.recoilPitchSpread`, 'Pitchランダム幅 (度)', { min: 0, step: 0.5 })}
       </div>
     </div>`);
@@ -2276,9 +2276,9 @@ function renderWeaponForm(w, i) {
     moduleCards.push(`<div class="subcard">
       <div class="subcard-head"><strong>リコイル（視点跳ね） ${helpTip('発射ごとにプレイヤーの視点を跳ね上げます。ランダム幅を指定すると散弾のようにブレます。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="recoil" data-enable="false">×</button></div>
       <div class="field-grid two">
-        ${numberInput(`${pfx}.recoilYaw`, 'Yaw基準 (度)', { step: 0.5, tip: '発射ごとの左右角度変化（正で右、負で左）。' })}
+        ${numberInput(`${pfx}.recoilYaw`, 'Yaw基準', { step: 0.5, tip: '発射ごとの左右角度変化（正で右、負で左）。' })}
         ${numberInput(`${pfx}.recoilYawSpread`, 'Yawランダム幅 (度)', { min: 0, step: 0.5, tip: '散弾と同じく ±(幅/2) の範囲で左右にランダムブレを加えます。' })}
-        ${numberInput(`${pfx}.recoilPitch`, 'Pitch基準 (度)', { step: 0.5, tip: '発射ごとの上下角度変化（正で上向き）。' })}
+        ${numberInput(`${pfx}.recoilPitch`, 'Pitch基準', { step: 0.5, tip: '発射ごとの上下角度変化（正で上向き）。' })}
         ${numberInput(`${pfx}.recoilPitchSpread`, 'Pitchランダム幅 (度)', { min: 0, step: 0.5, tip: '散弾と同じく ±(幅/2) の範囲で上下にランダムブレを加えます。' })}
       </div>
     </div>`);
@@ -3956,14 +3956,14 @@ function renderHeadshotFields(prefix, hs, isOverride = false, fixedEntityType = 
       : checkInput(`${prefix}.upwardAimAlwaysHeadshot`, '上向き即ヘッドショット', { text: '上向きエイムは無条件HS', tip: 'プレイヤーが上向き（direction.y > 最小角度）で撃つと無条件でヘッドショット扱いにします。' })}
     ${numberInput(`${prefix}.upwardAimMinDirectionY`, '上向き判定の最小Y方向', numOpts('継承', { step: 0.05, min: -1, max: 1, tip: 'プレイヤーの視点direction.yがこの値より大きいと上向き即HSになります（0.0=水平より上）。' }))}
     ${(!modeVal || modeVal === 'RELATIVE_Y') ? numberInput(`${prefix}.minRelativeY`, '最小相対高さ (0.0〜1.0)', numOpts('継承 (0.84)', { step: 0.02, min: 0, max: 1.5, tip: 'RELATIVE_Yモード時、足元(0.0)〜頭頂(1.0)のどの高さ以上を頭とみなすか（標準 0.84）。' })) : ''}
-    ${(!modeVal || modeVal === 'EYE_DISTANCE') ? numberInput(`${prefix}.eyeHeightTolerance`, '高さ許容誤差 (ブロック)', numOpts('継承 (0.35)', { step: 0.05, min: 0, tip: 'EYE_DISTANCEモード時、基準点Yからの上下許容幅（±ブロック数）。' })) : ''}
+    ${(!modeVal || modeVal === 'EYE_DISTANCE') ? numberInput(`${prefix}.eyeHeightTolerance`, '高さ許容誤差', numOpts('継承 (0.35)', { step: 0.05, min: 0, tip: 'EYE_DISTANCEモード時、基準点Yからの上下許容幅（±ブロック数）。' })) : ''}
     ${(!modeVal || modeVal === 'EYE_DISTANCE' || modeVal === 'SPHERE') ? selectInput(`${prefix}.anchor`, '基準点 (anchor)', anchorChoices, { tip: 'オフセット計算の基準点:\n• EYE: モブの目の高さ\n• FEET: モブの足元' }) : ''}
     ${(!modeVal || modeVal === 'EYE_DISTANCE' || modeVal === 'SPHERE') ? numberInput(`${prefix}.offsetUp`, '上下オフセット (Y)', numOpts('継承 (0)', { step: 0.05, tip: '基準点からの上下位置調整（＋で上、−で下）。' })) : ''}
     ${(!modeVal || modeVal === 'SPHERE') ? numberInput(`${prefix}.offsetForward`, '前方オフセット (向き基準)', numOpts('継承 (0)', { step: 0.05, tip: 'モブの向き（視線方向）を前として弱点球を前後にずらします（＋で前、−で後ろ）。四足歩行・ボス等に便利。' })) : ''}
     ${(!modeVal || modeVal === 'SPHERE') ? numberInput(`${prefix}.offsetRight`, '右オフセット (向き基準)', numOpts('継承 (0)', { step: 0.05, tip: 'モブの向きを基準に弱点球を左右にずらします（＋で右、−で左）。' })) : ''}
-    ${(!modeVal || modeVal === 'SPHERE') ? numberInput(`${prefix}.radius`, '弱点球の半径 (ブロック)', numOpts('継承 (0.45)', { step: 0.05, min: 0, tip: 'SPHEREモード時、弱点中心からこの半径以内にヒットするとヘッドショットになります。' })) : ''}
+    ${(!modeVal || modeVal === 'SPHERE') ? numberInput(`${prefix}.radius`, '弱点球の半径', numOpts('継承 (0.45)', { step: 0.05, min: 0, tip: 'SPHEREモード時、弱点中心からこの半径以内にヒットするとヘッドショットになります。' })) : ''}
     ${numberInput(`${prefix}.maxFacingAngleDegrees`, '許容角度 (度, <=0で全方位)', numOpts('継承 (-1)', { step: 5, min: -1, max: 180, tip: 'モブの向き（＋相対角度オフセット）からこの角度以内の攻撃だけヘッドショットを許可します。0以下または-1で360度全方位有効。' }))}
-    ${numberInput(`${prefix}.facingAngleOffsetDegrees`, '許容角度オフセット (度)', numOpts('継承 (0)', { step: 15, min: -180, max: 180, tip: 'モブの正面(0度)からの相対角度。例: 180にすると「背後からの攻撃のみヘッドショット」、90で右側面。' }))}
+    ${numberInput(`${prefix}.facingAngleOffsetDegrees`, '許容角度オフセット', numOpts('継承 (0)', { step: 15, min: -180, max: 180, tip: 'モブの正面(0度)からの相対角度。例: 180にすると「背後からの攻撃のみヘッドショット」、90で右側面。' }))}
   </div>
   ${renderHeadshotPreview(prefix, hs, isOverride, fixedEntityType)}`;
 }
@@ -3976,6 +3976,7 @@ function renderRulesView() {
       <div class="field-grid three">
         ${numberInput('content.barricadeTickIntervalTicks', 'バリケード処理間隔', { min: 1, hint: ticks(c.barricadeTickIntervalTicks), tip: 'ゾンビがバリケードを破壊する判定を行う間隔tick（20tick=1秒）。' })}
         ${numberInput('content.windowBreakPower', '1回の破壊ブロック数', { min: 1, tip: '1回の破壊行動で壊れるバリケードブロック数。' })}
+        ${numberInput('content.windowBreakRange', '破壊可能距離', { min: 0.5, step: 0.1, default: 2.0, tip: 'モブがこの距離（ブロック）以内のバリケードブロックを破壊できます（既定: 2.0）。' })}
         ${numberInput('content.windowEscapeTicks', '窓脱出待機時間', { min: 0, hint: ticks(c.windowEscapeTicks), tip: 'バリケードを壊し切ったゾンビが着地点へ移動するまでの時間。' })}
         ${numberInput('content.repairIntervalTicks', '修復間隔', { min: 1, hint: ticks(c.repairIntervalTicks), tip: 'プレイヤーがスニークで修復する間隔tick。' })}
         ${numberInput('content.repairGold', '修復Gold報酬', { min: 0, tip: '1ブロック修復するごとに付与されるGold。' })}
