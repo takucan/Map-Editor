@@ -263,7 +263,7 @@ function defaultMob(mobId = 'normal_zombie') {
   return {
     mobId, displayName: mobId === 'normal_zombie' ? 'Normal Zombie' : '新しいモブ',
     nameTag: '', showNameTag: null, nameTagAlwaysVisible: true,
-    spawnMessage: '', deathMessage: '', randomMessages: [], randomMessageMinIntervalTicks: 200, randomMessageMaxIntervalTicks: 600, randomMessageAsRandomPlayer: false,
+    spawnMessage: '', deathMessage: '', randomMessages: [], randomMessageMinIntervalTicks: 200, randomMessageMaxIntervalTicks: 600, randomMessageAsRandomPlayer: false, randomMessageSharedByType: false,
     messageRateLimitTicks: 0, stackMessages: false, entityType: 'ZOMBIE', skinUuid: '', mimicRandomPlayer: false, belowName: '', maxHealth: 20, movementSpeed: 0.23,
     attackDamage: 3, size: -1, baby: false, silent: false, glowing: false, persistentFire: false,
     scale: 1, awardsHitGold: true, immuneWeaponEffectsFrom: [], immunePotionEffects: [],
@@ -880,10 +880,51 @@ function armorTierChoices() {
 // ---------------------------------------------------------------------------
 // Views
 // ---------------------------------------------------------------------------
+let lastRenderedViewKey = '';
+
+function captureScrollPositions() {
+  const win = { x: window.scrollX, y: window.scrollY };
+  const elements = [];
+  const counts = new Map();
+  app.querySelectorAll('*').forEach(el => {
+    const keyBase = el.dataset?.scrollKey || el.id || (typeof el.className === 'string' ? el.className : '') || el.tagName;
+    const idx = counts.get(keyBase) || 0;
+    counts.set(keyBase, idx + 1);
+    if (el.scrollTop > 0 || el.scrollLeft > 0) {
+      elements.push({ key: `${keyBase}::${idx}`, top: el.scrollTop, left: el.scrollLeft });
+    }
+  });
+  return { win, elements };
+}
+
+function restoreScrollPositions(saved) {
+  if (!saved) return;
+  const counts = new Map();
+  const byKey = new Map();
+  app.querySelectorAll('*').forEach(el => {
+    const keyBase = el.dataset?.scrollKey || el.id || (typeof el.className === 'string' ? el.className : '') || el.tagName;
+    const idx = counts.get(keyBase) || 0;
+    counts.set(keyBase, idx + 1);
+    byKey.set(`${keyBase}::${idx}`, el);
+  });
+  saved.elements.forEach(({ key, top, left }) => {
+    const el = byKey.get(key);
+    if (el) {
+      el.scrollTop = top;
+      el.scrollLeft = left;
+    }
+  });
+  window.scrollTo(saved.win.x, saved.win.y);
+}
+
 function render() {
+  const currentViewKey = `${state.view}:${state.subtabs?.[state.view] || ''}`;
+  const sameView = state.project && currentViewKey === lastRenderedViewKey;
+  const savedScroll = sameView ? captureScrollPositions() : null;
   persistDraft();
   renderNav();
   if (!state.project) {
+    lastRenderedViewKey = '';
     app.innerHTML = renderWelcome();
     bindDynamic();
     return;
@@ -915,6 +956,12 @@ function render() {
   const mobTitle = document.querySelector('#mobileViewName');
   if (mobTitle) mobTitle.textContent = viewTitle(state.view);
   bindDynamic();
+  lastRenderedViewKey = currentViewKey;
+  if (savedScroll) {
+    restoreScrollPositions(savedScroll);
+  } else {
+    window.scrollTo(0, 0);
+  }
 }
 
 function viewTitle(view) {
@@ -1438,7 +1485,7 @@ function renderMobItemEditor(prefix, title, slotMap, slots, subtitle = '', mobId
         ${textInput(`${prefix}.${slot}.displayName`, '表示名', { tip: '任意のアイテム表示名。' })}
         ${textInput(`${prefix}.${slot}.leatherColor`, '革防具カラー (#RRGGBB)', { mono: true, placeholder: '#000000', tip: '革防具の場合の16進カラーコード。' })}
         ${numberInput(`${prefix}.${slot}.customModelData`, 'CustomModelData', { nullable: true, min: 0, tip: 'リソースパック用ID。空欄で未使用。' })}
-        ${textInput(`${prefix}.${slot}.headTexture`, 'Skullテクスチャ', { mono: true, tip: 'PLAYER_HEAD用のテクスチャURLまたはBase64値。' })}
+        ${textInput(`${prefix}.${slot}.headTexture`, 'Skullテクスチャ', { mono: true, tip: 'PLAYER_HEAD用のテクスチャ。UUID / プレイヤー名 / Base64 / textures.minecraft.net / 任意の画像直リンクURL（MineSkin自動変換）に対応。' })}
         ${checkInput(`${prefix}.${slot}.glint`, 'エンチャント輝き', { text: '光らせる', tip: 'エンチャントオーラを付与します。' })}
         ${checkInput(`${prefix}.${slot}.unbreakable`, '耐久無限', { text: '耐久減らない', tip: '通常true。' })}
       </div>
@@ -1550,7 +1597,7 @@ function renderMobForm(m, i) {
     ${triBoolInput(`${pfx}.showNameTag`, 'ネームタグ表示', { tip: '未指定(自動)ではnameTag指定時やMANNEQUINランダムプレイヤー模倣時に表示します。' })}
     ${checkInput(`${pfx}.nameTagAlwaysVisible`, 'ネームタグ常時表示', { text: '遠距離からでもネームタグを表示する', tip: 'ONで視線を合わせていなくてもネームタグが表示されます (isCustomNameVisible)。' })}
     ${textInput(`${pfx}.entityType`, 'EntityType', { mono: true, datalist: 'dl-entities', tip: 'スポーンする生存EntityType（ZOMBIE, HUSK, WOLF, BLAZE, MANNEQUIN等）。MANNEQUIN を指定するとプレイヤー見た目でゾンビAIとして動きます。' })}
-    ${(String(m.entityType || '').toUpperCase() === 'MANNEQUIN' || m.skinUuid || m.mimicRandomPlayer || m.belowName) ? textInput(`${pfx}.skinUuid`, 'マネキンスキン (プレイヤーUUID)', { mono: true, placeholder: '例: 069a79f4-44e9-4726-a5be-fca90e38aaf5 / RANDOM_PLAYER', tip: 'entityType が MANNEQUIN のときに適用するプレイヤースキンのUUID（プレイヤー名や RANDOM_PLAYER も可）。空欄時はデフォルトスキン。' }) : ''}
+    ${(String(m.entityType || '').toUpperCase() === 'MANNEQUIN' || m.skinUuid || m.mimicRandomPlayer || m.belowName) ? textInput(`${pfx}.skinUuid`, 'マネキンスキン', { mono: true, placeholder: 'UUID / 名前 / Base64 / URL / RANDOM_PLAYER', tip: 'MANNEQUIN用スキン。UUID / プレイヤー名 / Base64 / textures.minecraft.net / 任意の画像直リンクURL（MineSkin自動変換） / RANDOM_PLAYER に対応。' }) : ''}
     ${(String(m.entityType || '').toUpperCase() === 'MANNEQUIN' || m.mimicRandomPlayer) ? checkInput(`${pfx}.mimicRandomPlayer`, '参加プレイヤー模倣', { text: '参加中のランダムなプレイヤーをコピー', tip: 'ONにすると、参加中のランダムなプレイヤーのスキン・ネームタグ・belownameをマネキンに反映します。' }) : ''}
     ${(String(m.entityType || '').toUpperCase() === 'MANNEQUIN' || m.belowName) ? textInput(`${pfx}.belowName`, 'マネキン BelowName', { tip: 'MANNEQUINのネームタグ下に表示するテキスト（&色コード、{player}可）。空欄時は模倣プレイヤーのbelownameを使用。' }) : ''}
     ${numberInput(`${pfx}.maxHealth`, '最大体力', { min: 0.5, step: 1, tip: '初期HP。20がプレイヤーと同じハート10個分。' })}
@@ -1583,6 +1630,7 @@ function renderMobForm(m, i) {
     <div class="field-grid two">
       ${arrayInput(`${pfx}.randomMessages`, 'ランダムチャットメッセージ', { tip: '生存中にランダム間隔で出力するメッセージ候補（カンマ区切り、{name}/{player}/{mob}可）。' })}
       ${checkInput(`${pfx}.randomMessageAsRandomPlayer`, 'ランダムプレイヤー名義で送信', { text: '参加中のランダムなプレイヤーとして発言', tip: 'ONにすると、randomMessagesを参加中のランダムなプレイヤーのチャット発言形式で送信します。' })}
+      ${checkInput(`${pfx}.randomMessageSharedByType`, '同種モブで間隔を共有', { text: '複数体いる場合は同種からランダムな1体だけ発言', tip: 'ONにすると、同じ種類のモブが複数体いても間隔タイマーを1つだけ共有し、生存中の同種モブからランダムに1体選んで発言させます。' })}
       ${numberInput(`${pfx}.randomMessageMinIntervalTicks`, 'ランダム発言最小間隔 (tick)', { min: 10, hint: ticks(m.randomMessageMinIntervalTicks), tip: 'ランダムメッセージの最小間隔（tick）。' })}
       ${numberInput(`${pfx}.randomMessageMaxIntervalTicks`, 'ランダム発言最大間隔 (tick)', { min: 10, hint: ticks(m.randomMessageMaxIntervalTicks), tip: 'ランダムメッセージの最大間隔（tick）。' })}
     </div>
