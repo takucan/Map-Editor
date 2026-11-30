@@ -108,7 +108,7 @@ const ENUMS = {
   ],
   skillType: ['HEAL', 'LIGHTNING', 'CUSTOM'],
   skillEffectType: [
-    'HEAL', 'LIGHTNING', 'AOE_DAMAGE', 'EXPLOSION', 'POTION_EFFECT', 'DASH', 'REFILL_AMMO', 'REVIVE_NEARBY',
+    'HEAL', 'LIGHTNING', 'AOE_DAMAGE', 'EXPLOSION', 'IGNITE', 'DAMAGE_OVER_TIME', 'KNOCKBACK', 'POTION_EFFECT', 'DASH', 'REFILL_AMMO', 'REVIVE_NEARBY',
     'DAMAGE_MULTIPLIER', 'DAMAGE_BONUS', 'QUICK_FIRE', 'RELOAD_SPEED', 'ACCURACY', 'BURST_COUNT',
     'BURST_INTERVAL', 'PELLET_COUNT', 'PIERCE_COUNT', 'RANGE_MULTIPLIER', 'KNOCKBACK_MULTIPLIER',
     'HEADSHOT_DAMAGE_MULTIPLIER', 'GOLD_MULTIPLIER', 'FIRE_BULLETS', 'FROZEN_BULLETS', 'NO_AMMO_CONSUME', 'SELF_REVIVE'
@@ -124,7 +124,7 @@ const ENUMS = {
   slotFullPolicy: ['REPLACE_HELD', 'REPLACE_FIRST', 'REJECT'],
   powerUpType: ['MAX_AMMO', 'INSTA_KILL', 'DOUBLE_GOLD', 'CARPENTER', 'BONUS_GOLD', 'CUSTOM'],
   powerUpEffectType: [
-    'MAX_AMMO', 'INSTA_KILL', 'DOUBLE_GOLD', 'CARPENTER', 'BONUS_GOLD', 'HEAL', 'AOE_DAMAGE', 'NUKE',
+    'MAX_AMMO', 'INSTA_KILL', 'DOUBLE_GOLD', 'CARPENTER', 'BONUS_GOLD', 'HEAL', 'AOE_DAMAGE', 'EXPLOSION', 'IGNITE', 'DAMAGE_OVER_TIME', 'KNOCKBACK', 'NUKE',
     'REVIVE_ALL', 'POTION_EFFECT', 'DAMAGE_MULTIPLIER', 'DAMAGE_BONUS', 'QUICK_FIRE', 'RELOAD_SPEED',
     'ACCURACY', 'BURST_COUNT', 'BURST_INTERVAL', 'PELLET_COUNT', 'PIERCE_COUNT', 'RANGE_MULTIPLIER',
     'KNOCKBACK_MULTIPLIER', 'HEADSHOT_DAMAGE_MULTIPLIER', 'GOLD_MULTIPLIER', 'FIRE_BULLETS',
@@ -255,7 +255,7 @@ function defaultWeapon(weaponId = 'pistol') {
     fireTicks: 0, targetMobIds: [], targetMultiplier: 1, explosionRadius: 0, explosionDamage: 0,
     specialRadius: 0, specialMaxTargets: 0, specialCooldownTicks: 100, specialKnockback: 2,
     recoilYaw: 0, recoilPitch: 0, recoilYawSpread: 0, recoilPitchSpread: 0, recoilPushForward: 0, recoilPushRight: 0, recoilPushUp: 0,
-    projectileVisualMaterial: '', projectileSpeed: 1.5, onHitPotionEffects: [], itemAttributes: [], heldPotionEffects: [], projectile: { type: 'DEFAULT' }
+    projectileVisualMaterial: '', projectileSpeed: 1.5, onHitPotionEffects: [], itemAttributes: [], heldPotionEffects: [], heldSounds: [], maxDurability: 0, durabilityCostPerShot: 1, breakOnZeroDurability: false, repairable: true, restoreDurabilityOnRepurchase: false, repairShopIds: [], conditionalModifiers: [], projectile: { type: 'DEFAULT' }
   };
 }
 
@@ -644,12 +644,103 @@ function valuesDifferForBase(baseVal, curVal, opts = {}) {
   return diffValues(baseVal, curVal) !== undefined;
 }
 
+const DEFAULT_TIPS_BY_KEY = {
+  id: 'この項目を識別する一意のID（英数字・記号）。',
+  displayName: 'ゲーム内（ショップ・UI・チャット等）で表示される名前。',
+  name: '表示名または識別名。',
+  description: 'アイテムやショップ・メニュー等に表示される説明文。',
+  enabled: 'この機能・設定を有効にするかどうか。',
+  price: '購入・利用に必要なゴールド量。',
+  cost: '購入・発動に必要なゴールド量。',
+  material: '表示やアイテム生成に使用するMinecraftマテリアル名。',
+  iconMaterial: 'アイコンとして表示するMinecraftマテリアル名。',
+  customModelData: 'リソースパック用のCustomModelData値（0で未設定）。',
+  particle: '発生させるパーティクル種別。',
+  particleCount: '1回の演出で発生させるパーティクル数。',
+  sound: '再生するサウンド名（Minecraft Sound / キー）。',
+  soundVolume: '再生するサウンドの音量（1.0が標準）。',
+  soundPitch: '再生するサウンドの音程（1.0が標準）。',
+  color: '表示色（#RRGGBB / R,G,B / 色名）。',
+  chance: '発動・ドロップする確率（0.0〜1.0、1.0で100%）。',
+  cooldownTicks: '再使用・再発動までのクールダウン時間（tick、20tick=1秒）。',
+  cooldownSeconds: '再使用・再発動までのクールダウン時間（秒）。',
+  durationTicks: '効果の持続時間（tick、20tick=1秒）。',
+  durationSeconds: '効果の持続時間（秒）。',
+  intervalTicks: '処理や判定を繰り返す間隔（tick、20tick=1秒）。',
+  range: '効果が及ぶ範囲の半径（ブロック単位）。',
+  radius: '効果や判定の半径（ブロック単位）。',
+  amount: '効果量・回復量・ダメージ量などの数値。',
+  damage: '与えるダメージ量。',
+  damageMultiplier: 'ダメージ倍率（1.0で等倍）。',
+  damageBonus: 'ダメージへの固定加算値。',
+  knockback: 'ノックバックの強さ（0でノックバックなし）。',
+  fireTicks: '対象を炎上させる時間（tick、20tick=1秒）。',
+  level: '効果レベル・ティア（0始まりや1始まりは対象仕様に準拠）。',
+  amplifier: 'ポーション効果などの強さ（0でレベルI）。',
+  maxHealth: '最大体力（HP）。20でハート10個分。',
+  moveSpeed: '移動速度の基本値。',
+  attackDamage: '近接攻撃などで与えるダメージ量。',
+  goldReward: '撃破時などに獲得できるゴールド量。',
+  weight: '抽選時の重み（大きいほど選ばれやすい）。',
+  count: 'スポーン数・回数・個数などの数量。',
+  minCount: '最小の数量。',
+  maxCount: '最大の数量。',
+  delayTicks: '実行・出現までの待機時間（tick、20tick=1秒）。',
+  trigger: '発動するタイミング・条件トリガー。',
+  target: '効果・攻撃の対象となる相手。',
+  type: '動作や効果の種別。',
+  mode: '動作モード・判定方式。',
+  requiredPowerSwitchId: '稼働に必要となる電源スイッチID（空欄で電源不要）。',
+  requirePower: '電源ONのときのみ有効・利用可能にするかどうか。',
+  maxPurchases: '購入できる最大回数（0または負値で無制限）。',
+  ammoPrice: '弾薬補充時の価格（ゴールド）。',
+  upgradePrice: 'アップグレード時の価格（ゴールド）。',
+  maxAmmo: '所持できる最大予備弾数。',
+  magazineSize: '1マガジンあたりの装弾数。',
+  reloadTicks: 'リロード完了までにかかる時間（tick、20tick=1秒）。',
+  fireRateTicks: '次の射撃までの間隔（tick、小さいほど連射が速い）。',
+  recoilAmount: '射撃時のリコイル（反動）の強さ。',
+  recoilVertical: '射撃時の縦方向の反動。',
+  recoilHorizontal: '射撃時の横方向の反動。',
+  recoilRecovery: '反動から視点が戻る速さ。',
+  spread: '弾の拡散度（大きいほどばらける）。',
+  pellets: '1回の射撃で同時に発射する弾数（散弾数）。',
+  headshotMultiplier: 'ヘッドショット時のダメージ倍率。',
+  pierceCount: '貫通できる敵の数（0で貫通なし）。',
+  x: 'ワールドX座標。',
+  y: 'ワールドY座標。',
+  z: 'ワールドZ座標。',
+  yaw: '水平方向の向き（Yaw角）。',
+  pitch: '垂直方向の向き（Pitch角）。',
+  world: '対象のワールド名。',
+  conditionMode: '条件一致時の振る舞い（GATE=条件を満たした時のみ発動 / MODIFY=条件を満たした時に基本効果を変化）。',
+  conditionalAmountMultiplier: '条件一致時に基本効果量(amount)へ掛ける倍率（1.0で等倍）。',
+  conditionalAmountBonus: '条件一致時に基本効果量(amount)へ加算する値。',
+  conditionalDurationMultiplier: '条件一致時に持続時間(durationTicks)へ掛ける倍率（1.0で等倍）。',
+  conditionalRangeBonus: '条件一致時に効果範囲(range)へ加算する値（ブロック単位）。',
+  amountMultiplier: 'この条件枝が一致した時に基本効果量(amount)へ掛ける倍率（空または1.0で等倍）。',
+  amountBonus: 'この条件枝が一致した時に基本効果量(amount)へ加算する値（空または0で加算なし）。',
+  durationMultiplier: 'この条件枝が一致した時に持続時間(durationTicks)へ掛ける倍率（空または1.0で等倍）。',
+  rangeBonus: 'この条件枝が一致した時に効果範囲(range)へ加算する値（空または0で加算なし）。',
+  cooldownTicksMultiplier: '条件一致時に連射間隔(cooldownTicks)へ掛ける倍率（例: 0.7で連射速度UP）。',
+  fireTicksBonus: '条件一致時に炎上時間(fireTicks)へ加算するtick数。',
+  knockbackBonus: '条件一致時にノックバック強度へ加算する値。'
+};
+
+function resolveFieldTip(key, title, opts = {}) {
+  if (opts.tip) return opts.tip;
+  if (key && DEFAULT_TIPS_BY_KEY[key]) return DEFAULT_TIPS_BY_KEY[key];
+  const cleanTitle = String(title || '').replace(/\s*\([^)]*\)\s*/g, '').trim();
+  return cleanTitle ? `${cleanTitle}を設定します。` : 'この項目の設定値です。';
+}
+
 function fieldBox(path, title, controlHtml, opts = {}) {
   const key = opts.key || path.split('.').pop();
   const labelHtml = state.detailMode ? `${esc(title)} <code>${esc(key)}</code>` : esc(title);
   const hintHtml = opts.hint ? `<span class="hint">${esc(opts.hint)}</span>` : '';
   const dangerClass = opts.danger ? 'field-danger' : '';
   const dangerNote = opts.dangerText ? `<div class="field-error-note">${esc(opts.dangerText)}</div>` : '';
+  const tipText = resolveFieldTip(key, title, opts);
   let prevBar = '';
   if (opts.hasPrev) {
     const restoreBtn = opts.canRestore
@@ -676,7 +767,7 @@ function fieldBox(path, title, controlHtml, opts = {}) {
     }
   }
   return `<div class="field ${opts.span ? `span-${opts.span}` : ''} ${dangerClass} ${overriddenClass}">
-    <div class="field-label"><span class="field-title">${labelHtml}${helpTip(opts.tip)}</span>${hintHtml}</div>
+    <div class="field-label"><span class="field-title">${labelHtml}${helpTip(tipText)}</span>${hintHtml}</div>
     ${controlHtml}
     ${baseDiffBar}
     ${prevBar}
@@ -1760,6 +1851,7 @@ function renderMobForm(m, i) {
       </div>`);
     }
     if (m.fire) {
+      const fireTrigger = String(m.fire.trigger || 'ATTACK').toUpperCase();
       mobModuleCards.push(`<div class="subcard">
         <div class="subcard-head"><strong>火炎 (fire) ${helpTip('攻撃時の着火または足元の炎トレイル。')}</strong>
           <button class="tiny-button danger" data-action="toggle-mob-sub" data-mob="${i}" data-field="fire">×</button>
@@ -1767,7 +1859,7 @@ function renderMobForm(m, i) {
         <div class="field-grid four">
           ${selectInput(`${pfx}.fire.trigger`, 'トリガー', ['ATTACK', 'TICK'])}
           ${numberInput(`${pfx}.fire.durationTicks`, '炎上時間', { min: 0, hint: ticks(m.fire.durationTicks) })}
-          ${numberInput(`${pfx}.fire.cooldownTicks`, '間隔', { min: 0, hint: ticks(m.fire.cooldownTicks) })}
+          ${fireTrigger === 'TICK' ? numberInput(`${pfx}.fire.cooldownTicks`, '発生間隔 (TICK)', { min: 1, hint: ticks(m.fire.cooldownTicks) }) : ''}
           ${numberInput(`${pfx}.fire.damage`, 'ダメージ', { min: 0, step: 0.5 })}
           ${textInput(`${pfx}.fire.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles' })}
           ${colorInput(`${pfx}.fire.particleColor`, 'パーティクル色')}
@@ -2108,6 +2200,7 @@ function renderMeleeForm(m) {
     ${checkInput(`${pfx}.repairable`, '修理可能', { text: '修理ショップで修理できる' })}
     ${arrayInput(`${pfx}.repairShopIds`, '修理可能ショップID (空で全修理所)', { mono: true, tip: '特定の修理ショップ（shopId）でしか修理できないように制限したい場合に指定します。' })}
   </div>
+  ${renderWeaponConditionalModifiers(pfx, m.conditionalModifiers)}
 
   <div class="section-title"><div><h2>演出・サウンド</h2></div></div>
   <div class="field-grid three">
@@ -2146,6 +2239,330 @@ function nestedArrayRestoreBtn(path, curList, prevInfo) {
   if (!prevInfo || !Array.isArray(prevInfo.list)) return '';
   if (JSON.stringify(curList || []) === JSON.stringify(prevInfo.list)) return '';
   return `<button type="button" class="button secondary small" data-action="restore-field" data-path="${path}" data-value="${esc(JSON.stringify(prevInfo.list))}">↺ ${esc(prevInfo.label || '前段階')} (${prevInfo.list.length}件) に復元</button>`;
+}
+
+const CONDITION_TYPE_CHOICES = [
+  ['AND', '論理: AND (すべて満たす)'],
+  ['OR', '分岐: OR (上から優先・最初に一致した1つ)'],
+  ['MATCH_ALL', '並列: MATCH_ALL (一致した枝をすべて重ねる)'],
+  ['NOT', '論理: NOT (条件を反転)'],
+  ['XOR', '論理: XOR (1つだけ満たす)'],
+  ['HEALTH', '条件: 現在HP'],
+  ['MAX_HEALTH', '条件: 最大HP'],
+  ['HAS_PERK', '条件: パーク所持'],
+  ['HAS_SKILL', '条件: スキル所持'],
+  ['HAS_WEAPON', '条件: 銃所持 (インベントリ)'],
+  ['HELD_WEAPON', '条件: 手に持っている銃'],
+  ['NEARBY_MOBS', '条件: 周囲の生存モブ数'],
+  ['TOTAL_ALIVE_MOBS', '条件: 全体の生存モブ数'],
+  ['PLAYER_COUNT', '条件: プレイヤー人数'],
+  ['PLAYER_DOWN_COUNT', '条件: ダウン/死亡人数'],
+  ['POWER_ENABLED', '条件: 電源 ON/OFF'],
+  ['PLAYER_GOLD', '条件: 所持ゴールド'],
+  ['PLAYER_KILLS', '条件: 個人キル数'],
+  ['TEAM_KILLS', '条件: チーム合計キル数'],
+  ['ROUND_NUMBER', '条件: 現在ラウンド'],
+  ['IS_SNEAKING', '条件: スニーク中'],
+  ['DOOR_OPENED', '条件: ドア開放済み'],
+  ['AREA_UNLOCKED', '条件: エリア解放済み'],
+  ['POWERUP_ACTIVE', '条件: パワーアップ発動中']
+];
+
+const CONDITION_OP_CHOICES = [
+  ['>=', '以上 (>=)'],
+  ['<=', '以下 (<=)'],
+  ['>', 'より大きい (>)'],
+  ['<', '未満 (<)'],
+  ['==', '等しい (==)'],
+  ['!=', '等しくない (!=)'],
+  ['BETWEEN', '範囲内 (以上〜以下)']
+];
+
+function defaultConditionNode(type = 'HEALTH') {
+  const t = String(type || 'AND').toUpperCase();
+  return {
+    type: t,
+    children: [],
+    op: '>=',
+    value: t === 'HEALTH' ? 2 : t === 'NEARBY_MOBS' ? 2 : t === 'ROUND_NUMBER' ? 1 : 0,
+    maxValue: t === 'HEALTH' ? 3 : 0,
+    targetId: '',
+    radius: 8,
+    flag: true,
+    amountMultiplier: null,
+    amountBonus: null,
+    durationMultiplier: null,
+    rangeBonus: null
+  };
+}
+
+function hasNodeOverrides(node) {
+  if (!node) return false;
+  return node.amountMultiplier != null || node.amountBonus != null || node.durationMultiplier != null || node.rangeBonus != null;
+}
+
+function renderConditionNode(condPath, node, depth = 0, deleteBtnHtml = '', allowNodeOverrides = true) {
+  const t = String(node.type || 'AND').toUpperCase();
+  const isGate = ['AND', 'OR', 'MATCH_ALL', 'NOT', 'XOR'].includes(t);
+  const op = String(node.op || '>=').toUpperCase();
+  const children = node.children || [];
+  const depthColors = ['rgba(56,189,248,0.28)', 'rgba(167,139,250,0.28)', 'rgba(52,211,153,0.28)', 'rgba(251,191,36,0.28)'];
+  const borderCol = isGate ? depthColors[depth % depthColors.length] : 'var(--border-soft)';
+
+  let bodyHtml = '';
+  if (isGate) {
+    const childHtml = children.map((ch, ci) =>
+      renderConditionNode(
+        `${condPath}.children.${ci}`,
+        ch,
+        depth + 1,
+        `<button class="tiny-button danger" data-action="del-cond-child" data-path="${condPath}.children" data-index="${ci}" title="この条件を削除">×</button>`,
+        allowNodeOverrides
+      )
+    ).join('');
+    const canAddMore = t !== 'NOT' || children.length === 0;
+    const gateNote = t === 'NOT'
+      ? '<span class="muted-row">子条件（1つ目）が満たされないときに真になります。</span>'
+      : children.length === 0
+        ? '<span class="muted-row">子条件がありません（下のボタンから追加してください）。</span>'
+        : '';
+    bodyHtml = `
+      <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;padding-left:10px;border-left:2px solid ${borderCol}">
+        ${childHtml || gateNote}
+        ${canAddMore ? `<div class="inline-actions" style="margin-top:4px">
+          <button type="button" class="button secondary small" data-action="add-cond-child" data-path="${condPath}.children" data-type="HEALTH">＋ 条件追加</button>
+          <button type="button" class="button secondary small" data-action="add-cond-child" data-path="${condPath}.children" data-type="OR">＋ OR分岐(優先)</button>
+          <button type="button" class="button secondary small" data-action="add-cond-child" data-path="${condPath}.children" data-type="MATCH_ALL">＋ 並列(重ね掛け)</button>
+          <button type="button" class="button secondary small" data-action="add-cond-child" data-path="${condPath}.children" data-type="AND">＋ ANDグループ</button>
+          <button type="button" class="button secondary small" data-action="add-cond-child" data-path="${condPath}.children" data-type="NOT">＋ NOT反転</button>
+        </div>` : ''}
+      </div>`;
+  } else {
+    const isNumeric = ['HEALTH', 'MAX_HEALTH', 'NEARBY_MOBS', 'TOTAL_ALIVE_MOBS', 'PLAYER_COUNT', 'PLAYER_DOWN_COUNT', 'PLAYER_GOLD', 'PLAYER_KILLS', 'TEAM_KILLS', 'ROUND_NUMBER'].includes(t);
+    const fields = [];
+    if (t === 'NEARBY_MOBS') {
+      fields.push(numberInput(`${condPath}.radius`, '検索半径', { min: 0.5, step: 0.5 }));
+      fields.push(selectInput(`${condPath}.targetId`, '対象モブ (空で全モブ)', [['', '-- 全モブ --'], ...mobChoices(false)]));
+    } else if (t === 'TOTAL_ALIVE_MOBS') {
+      fields.push(selectInput(`${condPath}.targetId`, '対象モブ (空で全モブ)', [['', '-- 全モブ --'], ...mobChoices(false)]));
+    } else if (t === 'PLAYER_COUNT') {
+      fields.push(checkInput(`${condPath}.flag`, 'カウント対象', { text: '生存プレイヤーのみ (OFFで参加者全員)' }));
+    } else if (t === 'HAS_PERK') {
+      fields.push(selectInput(`${condPath}.targetId`, 'パークID', perkChoices()));
+    } else if (t === 'HAS_SKILL') {
+      fields.push(selectInput(`${condPath}.targetId`, 'スキルID', skillChoices()));
+    } else if (t === 'HAS_WEAPON' || t === 'HELD_WEAPON') {
+      fields.push(selectInput(`${condPath}.targetId`, '銃ID', weaponChoices(true)));
+    } else if (t === 'DOOR_OPENED') {
+      fields.push(selectInput(`${condPath}.targetId`, 'ドアID', conditionDoorChoices(node.targetId)));
+    } else if (t === 'AREA_UNLOCKED') {
+      fields.push(selectInput(`${condPath}.targetId`, 'エリアID', areaChoices(true)));
+    } else if (t === 'POWERUP_ACTIVE') {
+      fields.push(textInput(`${condPath}.targetId`, 'パワーアップID (空で任意)', { mono: true, placeholder: 'INSTA_KILL / DOUBLE_GOLD' }));
+    } else if (t === 'POWER_ENABLED') {
+      fields.push(checkInput(`${condPath}.flag`, '電源状態', { text: '電源が ON のとき真 (OFFなら電源OFF時)' }));
+    } else if (t === 'IS_SNEAKING') {
+      fields.push(checkInput(`${condPath}.flag`, 'スニーク状態', { text: 'スニーク中のとき真 (OFFなら非スニーク時)' }));
+    }
+
+    if (isNumeric) {
+      fields.push(selectInput(`${condPath}.op`, '比較', CONDITION_OP_CHOICES));
+      fields.push(numberInput(`${condPath}.value`, op === 'BETWEEN' ? '最小値' : '比較値', { step: ['HEALTH', 'MAX_HEALTH'].includes(t) ? 0.5 : 1 }));
+      if (op === 'BETWEEN') {
+        fields.push(numberInput(`${condPath}.maxValue`, '最大値', { step: ['HEALTH', 'MAX_HEALTH'].includes(t) ? 0.5 : 1 }));
+      }
+    }
+    bodyHtml = `<div class="field-grid four" style="margin-top:6px">${fields.join('')}</div>`;
+  }
+
+  const showOverrides = allowNodeOverrides && hasNodeOverrides(node);
+  const overrideToggleBtn = allowNodeOverrides && !showOverrides
+    ? `<button type="button" class="tiny-button" data-action="toggle-node-modifier" data-path="${condPath}" title="この条件枝が一致した時の効果変化値を設定">＋ 効果変化</button>`
+    : '';
+  const layerSummaryText = showOverrides ? summarizeConditionNode(node, true, true) : '';
+  const layerOutcomeText = showOverrides ? summarizeNodeOverrides(node) : '';
+  const overrideHtml = showOverrides ? `
+    <div style="margin-top:8px;padding:8px;border-radius:6px;background:rgba(167,139,250,0.08);border:1px solid rgba(167,139,250,0.25)">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <strong style="font-size:12px">この枝が一致した時の効果変化</strong>
+        <button type="button" class="tiny-button danger" data-action="toggle-node-modifier" data-path="${condPath}" title="この枝の効果変化設定を解除">×</button>
+      </div>
+      <div class="field-grid four">
+        ${numberInput(`${condPath}.amountMultiplier`, '効果量倍率', { nullable: true, min: 0, step: 0.05 })}
+        ${numberInput(`${condPath}.amountBonus`, '効果量加算', { nullable: true, step: 0.5 })}
+        ${numberInput(`${condPath}.durationMultiplier`, '持続倍率', { nullable: true, min: 0, step: 0.05 })}
+        ${numberInput(`${condPath}.rangeBonus`, '範囲加算', { nullable: true, step: 0.5 })}
+      </div>
+      <div style="margin-top:6px;padding:6px 8px;border-radius:6px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.22);font-size:12px;color:var(--text)">
+        <strong>📝 条件まとめ:</strong> ${esc(layerSummaryText)} のときに、${esc(layerOutcomeText ? `${layerOutcomeText} にする` : '基本効果のまま')}
+      </div>
+    </div>` : '';
+
+  return `<div class="subcard" style="margin:0;border-color:${borderCol};background:rgba(255,255,255,0.02)">
+    <div class="subcard-head">
+      <div style="display:flex;align-items:center;gap:8px;flex:1">
+        ${selectInput(`${condPath}.type`, isGate ? '論理ゲート' : '条件種別', CONDITION_TYPE_CHOICES)}
+      </div>
+      <div class="inline-actions">${overrideToggleBtn}${deleteBtnHtml}</div>
+    </div>
+    ${bodyHtml}
+    ${overrideHtml}
+  </div>`;
+}
+
+function summarizeConditionOp(op, val, maxVal) {
+  const o = String(op || '>=').toUpperCase();
+  const v = val ?? 0;
+  if (o === 'BETWEEN') return `${v}〜${maxVal ?? 0} の範囲内`;
+  if (o === '>=') return `${v} 以上`;
+  if (o === '<=') return `${v} 以下`;
+  if (o === '>') return `${v} より大きい`;
+  if (o === '<') return `${v} 未満`;
+  if (o === '==') return `${v} と等しい`;
+  if (o === '!=') return `${v} 以外`;
+  return `${o} ${v}`;
+}
+
+function summarizeNodeOverrides(node) {
+  if (!node || typeof node !== 'object') return '';
+  const parts = [];
+  if (node.amountMultiplier != null && Number(node.amountMultiplier) !== 1) parts.push(`効果量×${node.amountMultiplier}`);
+  if (node.amountBonus != null && Number(node.amountBonus) !== 0) parts.push(`効果量${Number(node.amountBonus) >= 0 ? '+' : ''}${node.amountBonus}`);
+  if (node.durationMultiplier != null && Number(node.durationMultiplier) !== 1) parts.push(`持続時間×${node.durationMultiplier}`);
+  if (node.rangeBonus != null && Number(node.rangeBonus) !== 0) parts.push(`範囲${Number(node.rangeBonus) >= 0 ? '+' : ''}${node.rangeBonus}`);
+  return parts.length ? parts.join('・') : '';
+}
+
+function summarizeConditionNode(node, isRoot = true, skipOverrides = false) {
+  if (!node || typeof node !== 'object') return '条件未設定';
+  const t = String(node.type || 'AND').toUpperCase();
+  const children = Array.isArray(node.children) ? node.children : [];
+  const ov = skipOverrides ? '' : summarizeNodeOverrides(node);
+  const ovSuffix = ov ? ` のときに ${ov} にする` : '';
+  if (t === 'AND' || t === 'OR' || t === 'MATCH_ALL' || t === 'XOR') {
+    if (!children.length) return `(${t}: 子条件なし)${ovSuffix}`;
+    const joiner = t === 'AND' ? ' かつ ' : t === 'OR' ? ' または ' : t === 'MATCH_ALL' ? ' ／ ' : ' 排他的論理和(XOR) ';
+    const inner = children.map(ch => summarizeConditionNode(ch, false, skipOverrides)).join(joiner);
+    const wrapped = t === 'MATCH_ALL'
+      ? `(${inner} のうち一致した全て)`
+      : isRoot || children.length === 1 ? inner : `(${inner})`;
+    return ov ? `(${wrapped})${ovSuffix}` : wrapped;
+  }
+  if (t === 'NOT') {
+    if (!children.length) return `(NOT: 子条件なし)${ovSuffix}`;
+    return `(${summarizeConditionNode(children[0], false, skipOverrides)})ではない${ovSuffix}`;
+  }
+  const opStr = summarizeConditionOp(node.op, node.value, node.maxValue);
+  const tid = node.targetId ? `「${node.targetId}」` : '';
+  let base = t;
+  switch (t) {
+    case 'HEALTH': base = `現在HPが ${opStr}`; break;
+    case 'MAX_HEALTH': base = `最大HPが ${opStr}`; break;
+    case 'HAS_PERK': base = `パーク${tid || '未選択'}を所持`; break;
+    case 'HAS_SKILL': base = `スキル${tid || '未選択'}を所持`; break;
+    case 'HAS_WEAPON': base = `銃${tid || '未選択'}を所持`; break;
+    case 'HELD_WEAPON': base = `銃${tid || '未選択'}を手に持っている`; break;
+    case 'NEARBY_MOBS': base = `周囲${node.radius ?? 8}mの${node.targetId ? `${tid}の` : ''}モブ数が ${opStr}`; break;
+    case 'TOTAL_ALIVE_MOBS': base = `全体の${node.targetId ? `${tid}の` : ''}生存モブ数が ${opStr}`; break;
+    case 'PLAYER_COUNT': base = `${node.flag === false ? '参加' : '生存'}プレイヤー数が ${opStr}`; break;
+    case 'PLAYER_DOWN_COUNT': base = `ダウン/死亡人数が ${opStr}`; break;
+    case 'POWER_ENABLED': base = `電源が${node.flag === false ? 'OFF' : 'ON'}`; break;
+    case 'PLAYER_GOLD': base = `所持ゴールドが ${opStr}`; break;
+    case 'PLAYER_KILLS': base = `個人キル数が ${opStr}`; break;
+    case 'TEAM_KILLS': base = `チーム合計キル数が ${opStr}`; break;
+    case 'ROUND_NUMBER': base = `現在ラウンドが ${opStr}`; break;
+    case 'IS_SNEAKING': base = node.flag === false ? 'スニークしていない' : 'スニーク中'; break;
+    case 'DOOR_OPENED': base = `ドア${tid || '未選択'}が開放済み`; break;
+    case 'AREA_UNLOCKED': base = `エリア${tid || '未選択'}が解放済み`; break;
+    case 'POWERUP_ACTIVE': base = `パワーアップ${tid || '(任意)'}が発動中`; break;
+  }
+  return ov ? `(${base}${ovSuffix})` : base;
+}
+
+function summarizeWeaponModOutcome(cm) {
+  if (!cm) return '';
+  const parts = [];
+  if (cm.damageMultiplier != null && Number(cm.damageMultiplier) !== 1) parts.push(`与ダメ×${cm.damageMultiplier}`);
+  if (cm.damageBonus) parts.push(`与ダメ${Number(cm.damageBonus) >= 0 ? '+' : ''}${cm.damageBonus}`);
+  if (cm.fireCooldownMultiplier != null && Number(cm.fireCooldownMultiplier) !== 1) parts.push(`連射間隔×${cm.fireCooldownMultiplier}`);
+  if (cm.reloadTicksMultiplier != null && Number(cm.reloadTicksMultiplier) !== 1) parts.push(`リロード時間×${cm.reloadTicksMultiplier}`);
+  if (cm.spreadMultiplier != null && Number(cm.spreadMultiplier) !== 1) parts.push(`拡散×${cm.spreadMultiplier}`);
+  if (cm.headshotDamageMultiplier != null && Number(cm.headshotDamageMultiplier) !== 1) parts.push(`HSダメ×${cm.headshotDamageMultiplier}`);
+  if (cm.knockbackMultiplier != null && Number(cm.knockbackMultiplier) !== 1) parts.push(`ノックバック×${cm.knockbackMultiplier}`);
+  if (cm.pelletBonus) parts.push(`ペレット${Number(cm.pelletBonus) >= 0 ? '+' : ''}${cm.pelletBonus}`);
+  if (cm.pierceBonus) parts.push(`貫通${Number(cm.pierceBonus) >= 0 ? '+' : ''}${cm.pierceBonus}`);
+  if (cm.rangeMultiplier != null && Number(cm.rangeMultiplier) !== 1) parts.push(`射程×${cm.rangeMultiplier}`);
+  return parts.length ? `${parts.join('、')} にする` : '補正値そのまま';
+}
+
+function hasAnyTreeOverride(node) {
+  if (!node || typeof node !== 'object') return false;
+  if (hasNodeOverrides(node)) return true;
+  return Array.isArray(node.children) && node.children.some(hasAnyTreeOverride);
+}
+
+function summarizeEffectOutcome(ef) {
+  if (!ef) return 'この効果を発動';
+  const mode = String(ef.conditionMode || 'GATE').toUpperCase();
+  if (mode !== 'MODIFY') {
+    return hasAnyTreeOverride(ef.condition) ? '各条件枝の変化を適用して発動' : 'この効果を発動';
+  }
+  const parts = [];
+  if (ef.conditionalAmountMultiplier != null && Number(ef.conditionalAmountMultiplier) !== 1) parts.push(`効果量×${ef.conditionalAmountMultiplier}`);
+  if (ef.conditionalAmountBonus) parts.push(`効果量${Number(ef.conditionalAmountBonus) >= 0 ? '+' : ''}${ef.conditionalAmountBonus}`);
+  if (ef.conditionalDurationMultiplier != null && Number(ef.conditionalDurationMultiplier) !== 1) parts.push(`持続時間×${ef.conditionalDurationMultiplier}`);
+  if (ef.conditionalRangeBonus) parts.push(`範囲${Number(ef.conditionalRangeBonus) >= 0 ? '+' : ''}${ef.conditionalRangeBonus}`);
+  if (parts.length) return `基本効果を ${parts.join('、')} にする`;
+  return hasAnyTreeOverride(ef.condition) ? '各条件枝の変化を適用する（不一致時は基本効果のまま）' : '基本効果のまま発動';
+}
+
+function renderConditionEditor(condPath, cond, label = '発動条件', outcomeText = '', allowNodeOverrides = true) {
+  if (!cond) {
+    if (!allowNodeOverrides) {
+      return `<div class="inline-actions" style="margin-top:8px">
+        <button type="button" class="button secondary small" data-action="toggle-effect-condition" data-path="${condPath}" data-type="HEALTH">＋ ${esc(label)}を追加 (単一)</button>
+        <button type="button" class="button secondary small" data-action="toggle-effect-condition" data-path="${condPath}" data-type="AND">＋ ANDグループ</button>
+        <button type="button" class="button secondary small" data-action="toggle-effect-condition" data-path="${condPath}" data-type="OR">＋ ORグループ</button>
+      </div>`;
+    }
+    return `<div class="inline-actions" style="margin-top:8px">
+      <button type="button" class="button secondary small" data-action="toggle-effect-condition" data-path="${condPath}" data-type="HEALTH">＋ 単一条件</button>
+      <button type="button" class="button secondary small" data-action="toggle-effect-condition" data-path="${condPath}" data-type="OR">＋ 分岐 (OR: 上から1つ採用)</button>
+      <button type="button" class="button secondary small" data-action="toggle-effect-condition" data-path="${condPath}" data-type="MATCH_ALL">＋ 並列 (一致分すべて重ねる)</button>
+      <button type="button" class="button secondary small" data-action="toggle-effect-condition" data-path="${condPath}" data-type="AND">＋ 全一致 (AND)</button>
+    </div>`;
+  }
+  const hasPerLayerOverrides = allowNodeOverrides && hasAnyTreeOverride(cond);
+  const summaryHtml = hasPerLayerOverrides ? '' : `
+    <div style="margin-top:6px;padding:8px 10px;border-radius:8px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.22);font-size:12px;color:var(--text)">
+      <strong>📝 条件まとめ:</strong> ${esc(summarizeConditionNode(cond, true))}${esc(outcomeText ? ` のときに、${outcomeText}` : ' のときに発動')}
+    </div>`;
+  return `<div style="margin-top:8px">
+    ${renderConditionNode(condPath, cond, 0, `<button type="button" class="tiny-button danger" data-action="toggle-effect-condition" data-path="${condPath}" title="条件を解除">×</button>`, allowNodeOverrides)}
+    ${summaryHtml}
+  </div>`;
+}
+
+function renderWeaponConditionalModifiers(pfx, list) {
+  const mods = list || [];
+  const rows = mods.map((cm, ci) => `<div class="subcard">
+    <div class="subcard-head"><strong>条件付き補正 #${ci + 1}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${pfx}.conditionalModifiers" data-index="${ci}">×</button></div>
+    ${renderConditionEditor(`${pfx}.conditionalModifiers.${ci}.condition`, cm.condition || {}, '発動条件', summarizeWeaponModOutcome(cm), false)}
+    <div class="field-grid four" style="margin-top:8px">
+      ${numberInput(`${pfx}.conditionalModifiers.${ci}.damageMultiplier`, '与ダメ倍率 (1.0=等倍)', { min: 0, step: 0.05 })}
+      ${numberInput(`${pfx}.conditionalModifiers.${ci}.damageBonus`, '与ダメ加算', { step: 0.5 })}
+      ${numberInput(`${pfx}.conditionalModifiers.${ci}.fireCooldownMultiplier`, '連射間隔倍率 (0.5=2倍速)', { min: 0.05, step: 0.05 })}
+      ${numberInput(`${pfx}.conditionalModifiers.${ci}.reloadTicksMultiplier`, 'リロード時間倍率', { min: 0.05, step: 0.05 })}
+      ${numberInput(`${pfx}.conditionalModifiers.${ci}.spreadMultiplier`, '拡散倍率', { min: 0, step: 0.05 })}
+      ${numberInput(`${pfx}.conditionalModifiers.${ci}.headshotDamageMultiplier`, 'HSダメ倍率', { min: 0, step: 0.05 })}
+      ${numberInput(`${pfx}.conditionalModifiers.${ci}.knockbackMultiplier`, 'ノックバック倍率', { min: 0, step: 0.05 })}
+      ${numberInput(`${pfx}.conditionalModifiers.${ci}.pelletBonus`, 'ペレット追加数', { step: 1 })}
+      ${numberInput(`${pfx}.conditionalModifiers.${ci}.pierceBonus`, '貫通追加数', { step: 1 })}
+      ${numberInput(`${pfx}.conditionalModifiers.${ci}.rangeMultiplier`, '射程倍率', { min: 0.1, step: 0.05 })}
+    </div>
+  </div>`).join('');
+  return `<div class="section-title"><div><h2>条件付き補正 (${mods.length}) ${helpTip('体力・所持パーク・所持スキル・周囲モブ数などの条件を満たしたときだけ武器性能を強化します。')}</h2></div>${btn('add-nested-arr', '＋ 条件付き補正追加', 'secondary small', `data-path="${pfx}.conditionalModifiers" data-kind="weaponCondMod"`)}</div>
+  ${rows || '<div class="muted-row">条件付き補正はありません。</div>'}`;
 }
 
 function renderWeaponItemAttributes(pfx, attrs, prevInfo = null) {
@@ -2485,8 +2902,10 @@ function renderWeaponForm(w, i) {
     ${numberInput(`${pfx}.durabilityCostPerShot`, '1発あたりの耐久消費', { min: 0 })}
     ${checkInput(`${pfx}.breakOnZeroDurability`, '耐久0で消滅', { text: '0になると壊れて消える（OFFなら修理まで撃てない）' })}
     ${checkInput(`${pfx}.repairable`, '修理可能', { text: '修理ショップで修理できる' })}
+    ${checkInput(`${pfx}.restoreDurabilityOnRepurchase`, '再購入で耐久値回復', { text: '銃ショップ再購入（弾補充）時に耐久も全回復', tip: 'ONにすると、同じ銃のショップを再購入したときに耐久値が最大まで復活します。' })}
     ${arrayInput(`${pfx}.repairShopIds`, '修理可能ショップID (空で全修理所)', { mono: true, tip: 'ここで指定した shopId の REPAIR ショップでのみ修理できるようになります。空欄なら全ての修理所で修理可能です。' })}
   </div>
+  ${renderWeaponConditionalModifiers(pfx, w.conditionalModifiers)}
 
   <div class="section-title"><div><h2>演出・サウンド</h2></div></div>
   <div class="field-grid three">
@@ -3225,7 +3644,10 @@ const SKILL_EFFECT_TYPE_TIP = [
   '• HEAL: 対象プレイヤーのHPを回復（amount=自分、allyAmount=味方）。',
   '• LIGHTNING: 周囲の敵モブに落雷を落としてダメージ（amount=ダメージ）。',
   '• AOE_DAMAGE: 範囲内の敵モブにダメージ・ノックバック・炎上を与える。',
-  '• EXPLOSION: 爆発演出とともに範囲内の敵モブへダメージ・強ノックバックを与える。',
+  '• EXPLOSION: 爆発演出とともに範囲内の敵モブへダメージ・ノックバック・炎上を与える（amount=0, knockback=0, fireTicks=0 で爆発パーティクル＋音のみ）。',
+  '• IGNITE: 対象に火をつける（durationTicks=炎上時間tick）。',
+  '• DAMAGE_OVER_TIME: 一定間隔で継続ダメージを与える（amount=1回ダメージ, durationTicks=持続時間, intervalTicks=間隔）。',
+  '• KNOCKBACK: 範囲内の対象にノックバックのみを与える（knockback=強度）。',
   '• POTION_EFFECT: 対象へポーション効果を付与（potionType, durationTicks, amplifier）。',
   '• DASH: 向いている方向へ高速ダッシュ（amount=前進速度、allyAmount/knockback=上昇速度）。',
   '• REFILL_AMMO: 対象プレイヤーの銃弾薬を補充（amount=補充割合 0〜1、0以下で全回復）。',
@@ -3306,30 +3728,70 @@ const PERK_EFFECT_TYPE_TIP = [
   '• SELF_REVIVE: ダウン時に1回だけ自動蘇生して消費される。'
 ].join('\n');
 
+const EFFECT_CONDITION_MODE_CHOICES = [
+  ['GATE', 'GATE: 条件一致時のみ発動'],
+  ['MODIFY', 'MODIFY: 条件一致時に基本効果を変化']
+];
+
+function renderEffectConditionSection(itemPath, item, includeRangeBonus = true) {
+  const cond = item?.condition;
+  const mode = String(item?.conditionMode || 'GATE').toUpperCase();
+  const modeFields = cond ? `<div class="field-grid four" style="margin-top:8px">
+    ${selectInput(`${itemPath}.conditionMode`, '条件適用モード', EFFECT_CONDITION_MODE_CHOICES)}
+    ${mode === 'MODIFY' ? numberInput(`${itemPath}.conditionalAmountMultiplier`, '条件時 効果量倍率', { min: 0, step: 0.05 }) : ''}
+    ${mode === 'MODIFY' ? numberInput(`${itemPath}.conditionalAmountBonus`, '条件時 効果量加算', { step: 0.5 }) : ''}
+    ${mode === 'MODIFY' ? numberInput(`${itemPath}.conditionalDurationMultiplier`, '条件時 持続倍率', { min: 0, step: 0.05 }) : ''}
+    ${mode === 'MODIFY' && includeRangeBonus ? numberInput(`${itemPath}.conditionalRangeBonus`, '条件時 範囲加算', { step: 0.5 }) : ''}
+  </div>` : '';
+  return `${modeFields}${renderConditionEditor(`${itemPath}.condition`, cond, '発動/変化条件', summarizeEffectOutcome(item))}`;
+}
+
 function renderSkillEffectList(listPath, list, kind = 'skillEffect') {
   const isPowerUp = kind === 'powerUpEffect';
   const types = isPowerUp ? ENUMS.powerUpEffectType : ENUMS.skillEffectType;
   const targets = isPowerUp ? ENUMS.powerUpEffectTarget : ENUMS.skillEffectTarget;
   const typeTip = isPowerUp ? POWERUP_EFFECT_TYPE_TIP : SKILL_EFFECT_TYPE_TIP;
-  const rows = (list || []).map((e, ei) => `<div class="subcard">
-    <div class="subcard-head"><strong>効果 #${ei + 1}: ${esc(e.type || '未設定')}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${listPath}" data-index="${ei}">×</button></div>
-    <div class="field-grid four">
-      ${selectInput(`${listPath}.${ei}.type`, '効果種別', types, { tip: typeTip })}
-      ${selectInput(`${listPath}.${ei}.target`, '対象範囲', targets)}
-      ${numberInput(`${listPath}.${ei}.range`, '効果半径 (-1で全体/親値)', { min: -1, step: 0.5 })}
-      ${numberInput(`${listPath}.${ei}.amount`, '効果量 / 倍率', { step: 0.05 })}
-      ${!isPowerUp ? numberInput(`${listPath}.${ei}.allyAmount`, '味方回復量 (-1でamountと同値)', { min: -1, step: 0.5 }) : ''}
-      ${numberInput(`${listPath}.${ei}.durationTicks`, '持続時間 (tick)', { min: 1, hint: ticks(e.durationTicks) })}
-      ${numberInput(`${listPath}.${ei}.amplifier`, 'ポーションLv (0=Lv1)', { min: 0 })}
-      ${textInput(`${listPath}.${ei}.potionType`, 'ポーション種別', { mono: true, datalist: 'dl-potions', placeholder: 'SPEED / REGENERATION' })}
-      ${!isPowerUp ? numberInput(`${listPath}.${ei}.maxTargets`, '最大対象数 (0で無制限)', { min: 0, tip: '範囲内モブへの最大適用数。0で無制限。' }) : ''}
-      ${numberInput(`${listPath}.${ei}.knockback`, 'ノックバック', { min: 0, step: 0.1 })}
-      ${numberInput(`${listPath}.${ei}.fireTicks`, '炎上時間 (tick)', { min: 0 })}
-      ${arrayInput(`${listPath}.${ei}.targetWeaponIds`, '対象武器ID (空で全武器)', { mono: true })}
-      ${arrayInput(`${listPath}.${ei}.targetFireModes`, '対象fireMode (空で全種)', { mono: true })}
-      ${arrayInput(`${listPath}.${ei}.targetMobIds`, '対象モブID (空で全モブ)', { mono: true })}
-    </div>
-  </div>`).join('');
+  const rows = (list || []).map((e, ei) => {
+    const t = String(e.type || '').toUpperCase();
+    const isWeaponBuff = [
+      'DAMAGE_MULTIPLIER', 'DAMAGE_BONUS', 'QUICK_FIRE', 'RELOAD_SPEED', 'ACCURACY',
+      'BURST_COUNT', 'BURST_INTERVAL', 'PELLET_COUNT', 'PIERCE_COUNT', 'RANGE_MULTIPLIER',
+      'KNOCKBACK_MULTIPLIER', 'HEADSHOT_DAMAGE_MULTIPLIER', 'GOLD_MULTIPLIER',
+      'FIRE_BULLETS', 'FROZEN_BULLETS', 'NO_AMMO_CONSUME', 'SELF_REVIVE'
+    ].includes(t);
+    const needsTarget = ['HEAL', 'IGNITE', 'DAMAGE_OVER_TIME', 'KNOCKBACK', 'POTION_EFFECT', 'REFILL_AMMO', 'MAX_AMMO', 'CARPENTER', 'BONUS_GOLD'].includes(t) || isWeaponBuff;
+    const needsRange = ['HEAL', 'LIGHTNING', 'AOE_DAMAGE', 'EXPLOSION', 'IGNITE', 'DAMAGE_OVER_TIME', 'KNOCKBACK', 'NUKE', 'POTION_EFFECT', 'REVIVE_NEARBY', 'REFILL_AMMO'].includes(t) || isWeaponBuff;
+    const needsAmount = !['IGNITE', 'KNOCKBACK', 'POTION_EFFECT', 'REVIVE_ALL', 'REVIVE_NEARBY', 'INSTA_KILL', 'DOUBLE_GOLD', 'MAX_AMMO', 'FIRE_BULLETS', 'FROZEN_BULLETS', 'SELF_REVIVE'].includes(t);
+    const needsAllyAmount = !isPowerUp && ['HEAL', 'DASH'].includes(t);
+    const needsDuration = ['POTION_EFFECT', 'IGNITE', 'DAMAGE_OVER_TIME', 'FIRE_BULLETS', 'FROZEN_BULLETS', 'INSTA_KILL', 'DOUBLE_GOLD'].includes(t) || isWeaponBuff;
+    const needsInterval = t === 'DAMAGE_OVER_TIME';
+    const needsAmplifier = ['POTION_EFFECT', 'FROZEN_BULLETS'].includes(t);
+    const needsPotionType = t === 'POTION_EFFECT';
+    const needsMobControls = ['LIGHTNING', 'AOE_DAMAGE', 'EXPLOSION', 'IGNITE', 'DAMAGE_OVER_TIME', 'KNOCKBACK', 'POTION_EFFECT', 'NUKE'].includes(t);
+    const needsKnockback = ['AOE_DAMAGE', 'EXPLOSION', 'KNOCKBACK', 'DASH'].includes(t);
+    const needsFireTicks = ['AOE_DAMAGE', 'EXPLOSION'].includes(t);
+    return `<div class="subcard">
+      <div class="subcard-head"><strong>効果 #${ei + 1}: ${esc(e.type || '未設定')}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${listPath}" data-index="${ei}">×</button></div>
+      <div class="field-grid four">
+        ${selectInput(`${listPath}.${ei}.type`, '効果種別', types, { tip: typeTip })}
+        ${needsTarget ? selectInput(`${listPath}.${ei}.target`, '対象範囲', targets) : ''}
+        ${needsRange ? numberInput(`${listPath}.${ei}.range`, '効果半径 (-1で全体/親値)', { min: -1, step: 0.5 }) : ''}
+        ${needsAmount ? numberInput(`${listPath}.${ei}.amount`, t === 'DAMAGE_OVER_TIME' ? '1回ダメージ量' : '効果量 / 倍率', { step: 0.05 }) : ''}
+        ${needsAllyAmount ? numberInput(`${listPath}.${ei}.allyAmount`, t === 'DASH' ? '上方向速度' : '味方回復量 (-1でamountと同値)', { min: -1, step: 0.1 }) : ''}
+        ${needsDuration ? numberInput(`${listPath}.${ei}.durationTicks`, '持続時間 (tick)', { min: 1, hint: ticks(e.durationTicks) }) : ''}
+        ${needsInterval ? numberInput(`${listPath}.${ei}.intervalTicks`, 'ダメージ間隔 (tick)', { min: 1, hint: ticks(e.intervalTicks), tip: '継続ダメージを与える間隔（20tick = 1秒）。' }) : ''}
+        ${needsAmplifier ? numberInput(`${listPath}.${ei}.amplifier`, 'ポーションLv (0=Lv1)', { min: 0 }) : ''}
+        ${needsPotionType ? textInput(`${listPath}.${ei}.potionType`, 'ポーション種別', { mono: true, datalist: 'dl-potions', placeholder: 'SPEED / REGENERATION' }) : ''}
+        ${needsMobControls ? numberInput(`${listPath}.${ei}.maxTargets`, '最大対象数 (0で無制限)', { min: 0, tip: '範囲内モブへの最大適用数。0で無制限。' }) : ''}
+        ${needsKnockback ? numberInput(`${listPath}.${ei}.knockback`, 'ノックバック', { min: 0, step: 0.1 }) : ''}
+        ${needsFireTicks ? numberInput(`${listPath}.${ei}.fireTicks`, '炎上時間 (tick)', { min: 0 }) : ''}
+        ${isWeaponBuff ? arrayInput(`${listPath}.${ei}.targetWeaponIds`, '対象武器ID (空で全武器)', { mono: true }) : ''}
+        ${isWeaponBuff ? arrayInput(`${listPath}.${ei}.targetFireModes`, '対象fireMode (空で全種)', { mono: true }) : ''}
+        ${needsMobControls ? arrayInput(`${listPath}.${ei}.targetMobIds`, '対象モブID (空で全モブ)', { mono: true }) : ''}
+      </div>
+      ${renderEffectConditionSection(`${listPath}.${ei}`, e, true)}
+    </div>`;
+  }).join('');
   return `<div class="section-title" style="margin-top:10px"><div><h2>効果リスト (${(list || []).length})</h2></div>${btn('add-nested-arr', '＋ 効果追加', 'secondary small', `data-path="${listPath}" data-kind="${kind}"`)}</div>
   ${rows || '<div class="muted-row">追加効果はありません（上の「効果追加」から自由に組み合わせられます）。</div>'}`;
 }
@@ -3558,19 +4020,33 @@ function renderProgressionView() {
       sharedList: state.shared.perks, sharedLabel: '共有パーク定義',
       renderForm: (p, i) => {
         const pfx = `content.perks.${i}`;
-        const renderEffectRows = (listPath, list) => (list || []).map((e, ei) => `<div class="subcard">
-          <div class="subcard-head"><strong>効果 #${ei + 1}: ${esc(e.type || '未設定')}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${listPath}" data-index="${ei}">×</button></div>
-          <div class="field-grid four">
-            ${selectInput(`${listPath}.${ei}.type`, '効果種別', ENUMS.perkEffectType, { tip: PERK_EFFECT_TYPE_TIP })}
-            ${numberInput(`${listPath}.${ei}.amount`, '効果量 / 倍率', { step: 0.05, tip: '効果の強さです。\n・MAX_HEALTH: 増えるHP量（2=ハート1個分）\n・QUICK_FIRE / RELOAD_SPEED: 間隔倍率（0.75なら25%短縮）\n・ACCURACY: ブレ軽減割合（0.25なら25%軽減）\n・SELF_REVIVE: 復活時HP（既定10）\n・DAMAGE_MULTIPLIER / BURST_COUNT 等: 倍率や加算数' })}
-            ${numberInput(`${listPath}.${ei}.amplifier`, 'ポーションLv (0=Lv1)', { min: 0 })}
-            ${numberInput(`${listPath}.${ei}.durationTicks`, '持続 / 無敵tick', { min: 1 })}
-            ${textInput(`${listPath}.${ei}.potionType`, 'ポーション種別 (POTION_EFFECT)', { mono: true, datalist: 'dl-potions', placeholder: 'REGENERATION' })}
-            ${arrayInput(`${listPath}.${ei}.targetWeaponIds`, '対象武器ID (空で全武器)', { mono: true })}
-            ${arrayInput(`${listPath}.${ei}.targetFireModes`, '対象fireMode (空で全種)', { mono: true })}
-            ${checkInput(`${listPath}.${ei}.consumeOnTrigger`, '発動時消費', { text: '発動したらパークを失う' })}
-          </div>
-        </div>`).join('');
+        const renderEffectRows = (listPath, list) => (list || []).map((e, ei) => {
+          const t = String(e.type || '').toUpperCase();
+          const isWeaponBuff = [
+            'DAMAGE_MULTIPLIER', 'DAMAGE_BONUS', 'QUICK_FIRE', 'RELOAD_SPEED', 'ACCURACY',
+            'BURST_COUNT', 'BURST_INTERVAL', 'PELLET_COUNT', 'PIERCE_COUNT', 'RANGE_MULTIPLIER',
+            'KNOCKBACK_MULTIPLIER', 'HEADSHOT_DAMAGE_MULTIPLIER', 'GOLD_MULTIPLIER',
+            'FIRE_BULLETS', 'FROZEN_BULLETS', 'NO_AMMO_CONSUME', 'SELF_REVIVE'
+          ].includes(t);
+          const needsAmount = !['SPEED', 'POTION_EFFECT', 'EXTRA_WEAPON', 'FIRE_BULLETS', 'FROZEN_BULLETS'].includes(t);
+          const needsAmplifier = ['SPEED', 'POTION_EFFECT', 'FROZEN_BULLETS'].includes(t);
+          const needsDuration = ['FIRE_BULLETS', 'FROZEN_BULLETS', 'SELF_REVIVE'].includes(t);
+          const needsPotionType = t === 'POTION_EFFECT';
+          return `<div class="subcard">
+            <div class="subcard-head"><strong>効果 #${ei + 1}: ${esc(e.type || '未設定')}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${listPath}" data-index="${ei}">×</button></div>
+            <div class="field-grid four">
+              ${selectInput(`${listPath}.${ei}.type`, '効果種別', ENUMS.perkEffectType, { tip: PERK_EFFECT_TYPE_TIP })}
+              ${needsAmount ? numberInput(`${listPath}.${ei}.amount`, '効果量 / 倍率', { step: 0.05, tip: '効果の強さです。\n・MAX_HEALTH: 増えるHP量（2=ハート1個分）\n・QUICK_FIRE / RELOAD_SPEED: 間隔倍率（0.75なら25%短縮）\n・ACCURACY: ブレ軽減割合（0.25なら25%軽減）\n・SELF_REVIVE: 復活時HP（既定10）\n・DAMAGE_MULTIPLIER / BURST_COUNT 等: 倍率や加算数' }) : ''}
+              ${needsAmplifier ? numberInput(`${listPath}.${ei}.amplifier`, 'ポーションLv (0=Lv1)', { min: 0 }) : ''}
+              ${needsDuration ? numberInput(`${listPath}.${ei}.durationTicks`, '持続 / 無敵tick', { min: 1 }) : ''}
+              ${needsPotionType ? textInput(`${listPath}.${ei}.potionType`, 'ポーション種別', { mono: true, datalist: 'dl-potions', placeholder: 'REGENERATION' }) : ''}
+              ${isWeaponBuff ? arrayInput(`${listPath}.${ei}.targetWeaponIds`, '対象武器ID (空で全武器)', { mono: true }) : ''}
+              ${isWeaponBuff ? arrayInput(`${listPath}.${ei}.targetFireModes`, '対象fireMode (空で全種)', { mono: true }) : ''}
+              ${checkInput(`${listPath}.${ei}.consumeOnTrigger`, '発動時消費', { text: '発動したらパークを失う' })}
+            </div>
+            ${renderEffectConditionSection(`${listPath}.${ei}`, e, false)}
+          </div>`;
+        }).join('');
         const levels = p.levels || [];
         const hasLevels = levels.length > 0;
         const levelRows = levels.map((lv, li) => `<div class="subcard">
@@ -3611,23 +4087,26 @@ function renderProgressionView() {
       sharedList: state.shared.skills, sharedLabel: '共有スキル定義',
       renderForm: (sk, i) => {
         const pfx = `content.skills.${i}`;
+        const skType = String(sk.type || 'HEAL').toUpperCase();
         return `<div class="field-grid three">
           ${textInput(`${pfx}.skillId`, 'スキルID', { mono: true })}
           ${textInput(`${pfx}.displayName`, '表示名')}
           ${selectInput(`${pfx}.type`, '種類 (effects使用時はCUSTOM)', ENUMS.skillType, { tip: 'スキルの基本動作:\n• HEAL: 自分と周囲の味方を回復（healAmount / allyHealAmount）\n• LIGHTNING: 周囲の敵に落雷ダメージ（range / damage）\n• CUSTOM: 基本効果を使わず下の効果リスト・プリセットのみを実行' })}
           ${textInput(`${pfx}.icon`, 'アイコン素材', { mono: true, datalist: 'dl-materials' })}
-          ${numberInput(`${pfx}.price`, '価格 (Gold)', { min: 0 })}
+          ${numberInput(`${pfx}.price`, '購入価格 (Gold)', { min: 0 })}
+          ${numberInput(`${pfx}.usePrice`, '使用価格 (Gold / 0=無料)', { min: 0, tip: 'スキルを発動するたびに消費するGold（0で無料）。不足時は使用できません。' })}
           ${numberInput(`${pfx}.cooldownTicks`, 'クールダウン', { min: 0, hint: ticks(sk.cooldownTicks) })}
-          ${numberInput(`${pfx}.range`, '効果範囲', { min: 0.5, step: 0.5 })}
-          ${numberInput(`${pfx}.healAmount`, '自己回復量 (HEAL)', { min: 0, step: 0.5 })}
-          ${numberInput(`${pfx}.allyHealAmount`, '味方回復量 (HEAL)', { min: 0, step: 0.5 })}
-          ${numberInput(`${pfx}.damage`, 'ダメージ (LIGHTNING)', { min: 0, step: 1 })}
+          ${skType !== 'CUSTOM' ? numberInput(`${pfx}.range`, '効果範囲', { min: 0.5, step: 0.5 }) : ''}
+          ${skType === 'HEAL' ? numberInput(`${pfx}.healAmount`, '自己回復量 (HEAL)', { min: 0, step: 0.5 }) : ''}
+          ${skType === 'HEAL' ? numberInput(`${pfx}.allyHealAmount`, '味方回復量 (HEAL)', { min: 0, step: 0.5 }) : ''}
+          ${skType === 'LIGHTNING' ? numberInput(`${pfx}.damage`, 'ダメージ (LIGHTNING)', { min: 0, step: 1 }) : ''}
           ${numberInput(`${pfx}.maxUses`, '使用回数上限 (0=無制限)', { min: 0, tip: '1以上にすると指定回数使った後にスキルが消滅します。' })}
           ${arrayInput(`${pfx}.presetIds`, '効果プリセットID', { mono: true })}
           ${textInput(`${pfx}.sound`, '発動サウンド', { mono: true, datalist: 'dl-sounds' })}
           ${numberInput(`${pfx}.soundVolume`, '音量', { min: 0, step: 0.1 })}
           ${numberInput(`${pfx}.soundPitch`, 'ピッチ', { min: 0.5, max: 2, step: 0.1 })}
           ${checkInput(`${pfx}.consumeOnUse`, '1回使い切り', { text: '1回使用で消滅' })}
+          ${checkInput(`${pfx}.restoreUsesOnRepurchase`, '再購入で回数回復', { text: '所持中の再購入で使用回数を全回復', tip: 'ON（既定）にすると、回数制限付きスキルをショップで買い直した際に残回数が最大まで復活します。OFFにすると所持中は再購入できません。' })}
           ${checkInput(`${pfx}.enabled`, '有効', { text: '有効化' })}
           ${checkInput(`${pfx}.requiresPower`, '電源条件', { text: '電源ONが必要' })}
         </div>
@@ -3711,7 +4190,11 @@ function renderProgressionView() {
     footerHtml: dropRulesCard + mobDropsCard + card('パワーアップ出現ラウンドパターン', '各パワーアップがどのラウンドでドロップするかを選択・定義します',
       patternCards || '<div class="muted-row">出現パターンが未設定です。</div>',
       btn('add-arr', '＋ 出現パターン設定追加', 'secondary small', 'data-root="content" data-key="powerUpRoundPatterns"')),
-    renderForm: (pu, i) => `<div class="field-grid three">
+    renderForm: (pu, i) => {
+      const puType = String(pu.type || 'MAX_AMMO').toUpperCase();
+      const hasTimedBase = ['INSTA_KILL', 'DOUBLE_GOLD', 'CUSTOM'].includes(puType);
+      const hasGoldAmount = ['BONUS_GOLD', 'CARPENTER'].includes(puType);
+      return `<div class="field-grid three">
       ${textInput(`content.powerUps.${i}.powerUpId`, 'パワーアップID', { mono: true })}
       ${textInput(`content.powerUps.${i}.displayName`, '表示名')}
       ${textInput(`content.powerUps.${i}.color`, '装飾色コード', { mono: true, placeholder: '&a' })}
@@ -3725,11 +4208,11 @@ function renderProgressionView() {
         '• CUSTOM: 基本効果を使わず下の効果リスト・プリセットのみを実行'
       ].join('\n') })}
       ${textInput(`content.powerUps.${i}.item`, 'ドロップアイテム素材', { mono: true, datalist: 'dl-materials' })}
-      ${numberInput(`content.powerUps.${i}.durationTicks`, '効果持続時間 (0で即時)', { min: 0, hint: ticks(pu.durationTicks) })}
-      ${numberInput(`content.powerUps.${i}.goldAmount`, 'Gold量 (BONUS_GOLD)', { min: 0 })}
+      ${hasTimedBase ? numberInput(`content.powerUps.${i}.durationTicks`, '効果持続時間 (0で即時)', { min: 0, hint: ticks(pu.durationTicks) }) : ''}
+      ${hasGoldAmount ? numberInput(`content.powerUps.${i}.goldAmount`, 'Gold量', { min: 0 }) : ''}
       ${numberInput(`content.powerUps.${i}.despawnTicks`, 'ドロップ消滅時間', { min: 1, hint: ticks(pu.despawnTicks) })}
       ${numberInput(`content.powerUps.${i}.flashTicks`, '点滅開始時間', { min: 0, hint: ticks(pu.flashTicks) })}
-      ${selectInput(`content.powerUps.${i}.bossBarColor`, 'ボスバー色 (空で既定)', [['', '-- 既定 --'], ...ENUMS.bossBarColor.map(c => [c, c])])}
+      ${hasTimedBase ? selectInput(`content.powerUps.${i}.bossBarColor`, 'ボスバー色 (空で既定)', [['', '-- 既定 --'], ...ENUMS.bossBarColor.map(c => [c, c])]) : ''}
       ${arrayInput(`content.powerUps.${i}.presetIds`, '効果プリセットID', { mono: true })}
       ${textInput(`content.powerUps.${i}.sound`, '発動サウンド', { mono: true, datalist: 'dl-sounds' })}
       ${numberInput(`content.powerUps.${i}.soundVolume`, '音量', { min: 0, step: 0.1 })}
@@ -3743,10 +4226,11 @@ function renderProgressionView() {
       ${textInput(`content.powerUps.${i}.activationTitle`, '発動タイトル')}
       ${textInput(`content.powerUps.${i}.activationSubtitle`, '発動サブタイトル')}
       ${textInput(`content.powerUps.${i}.activationMessage`, '発動チャット通知')}
-      ${textInput(`content.powerUps.${i}.expirationMessage`, '終了チャット通知')}
+      ${hasTimedBase ? textInput(`content.powerUps.${i}.expirationMessage`, '終了チャット通知') : ''}
     </div>
     ${renderEffectCuesEditor(`content.powerUps.${i}`, pu.effectCues, '追加演出キュー')}
-    ${renderSkillEffectList(`content.powerUps.${i}.effects`, pu.effects, 'powerUpEffect')}`
+    ${renderSkillEffectList(`content.powerUps.${i}.effects`, pu.effects, 'powerUpEffect')}`;
+    }
   });
 }
 
@@ -4735,7 +5219,7 @@ function makeDefaultObject(kind) {
     ultimates: () => ({ weaponId: weapon0, level: 1, displayName: 'Ultimate Weapon', lore: [], fireMode: '', deliveryMode: '', magazineSize: 15, reserveAmmo: 120, infiniteAmmo: null, damage: 10, fireCooldownTicks: 8, reloadTicks: 25, range: 50, pierceCount: -2, knockback: -1, goldPerHit: 10, headshotGold: -2, headshotDamageMultiplier: -1, headshotKnockbackMultiplier: -1, autoReloadOnEmpty: null, headshotArmorPierce: null, canHitPlayersDisguisedAsZombies: null, particle: 'CRIT', particleColor: '', particleSize: -1, sound: 'ENTITY_FIREWORK_ROCKET_BLAST', soundVolume: -1, soundPitch: -1, pelletCount: -1, spreadDegrees: -1, centerYawSpread: -1, centerPitchSpread: -1, sneakSpreadMultiplier: -1, burstCount: -1, burstIntervalTicks: -1, chainTargets: -1, chainRadius: -1, chainDamageMultiplier: -1, chainDamage: -2, chainKnockback: -2, chainGold: null, fireTicks: -1, targetMobIds: [], targetMultiplier: -1, explosionRadius: -1, explosionDamage: -1, specialRadius: -1, specialMaxTargets: -1, specialCooldownTicks: -1, specialKnockback: -1, recoilYaw: null, recoilPitch: null, recoilYawSpread: -1, recoilPitchSpread: -1, recoilPushForward: null, recoilPushRight: null, recoilPushUp: null, projectileVisualMaterial: '', projectileSpeed: -1, onHitPotionEffects: [], itemAttributes: [], heldPotionEffects: [], effectCues: [] }),
     armorTiers: () => ({ tier: (contentArr('armorTiers').reduce((m, t) => Math.max(m, t.tier || 0), 0) + 1), price: 1000, armorPieces: { helmet: 'IRON_HELMET', chestplate: 'IRON_CHESTPLATE', leggings: 'IRON_LEGGINGS', boots: 'IRON_BOOTS' } }),
     perks: () => ({ perkId: nextId('perk', contentArr('perks').map(x => x.perkId)), displayName: '新しいパーク', icon: 'NETHER_STAR', effects: [], presetIds: [], price: 1000, enabled: true, requiresPower: false, maxLevel: 1, maxUses: 0, consumeOnTrigger: false }),
-    skills: () => ({ skillId: nextId('skill', contentArr('skills').map(x => x.skillId)), displayName: '新しいスキル', icon: 'BLAZE_POWDER', type: 'HEAL', price: 1000, cooldownTicks: 400, range: 5, healAmount: 16, allyHealAmount: 8, damage: 0, enabled: true, requiresPower: false, effects: [], presetIds: [], maxUses: 0, consumeOnUse: false, sound: '', soundVolume: 1, soundPitch: 1 }),
+    skills: () => ({ skillId: nextId('skill', contentArr('skills').map(x => x.skillId)), displayName: '新しいスキル', icon: 'BLAZE_POWDER', type: 'HEAL', price: 1000, usePrice: 0, cooldownTicks: 400, range: 5, healAmount: 16, allyHealAmount: 8, damage: 0, enabled: true, requiresPower: false, effects: [], presetIds: [], maxUses: 0, consumeOnUse: false, restoreUsesOnRepurchase: true, sound: '', soundVolume: 1, soundPitch: 1 }),
     powerUps: () => ({ powerUpId: nextId('powerup', contentArr('powerUps').map(x => x.powerUpId)), displayName: '新しいパワーアップ', color: '&a', type: 'MAX_AMMO', item: 'NETHER_STAR', enabled: true, durationTicks: 0, goldAmount: 0, despawnTicks: 1200, flashTicks: 200, teamWide: true, activationTitle: '', activationSubtitle: '&a{displayName}', activationMessage: '', expirationMessage: '', bossBarColor: '', sound: '', soundVolume: 1, soundPitch: 1, effects: [], presetIds: [] }),
     effectPresets: () => ({ presetId: nextId('preset', contentArr('effectPresets').map(x => x.presetId)), effects: [] }),
     powerUpRoundPatterns: () => ({ powerUpId: allPowerUps()[0]?.powerUpId || '', patternIds: [], customPatterns: [[2, 5]] }),
@@ -4756,12 +5240,13 @@ function makeDefaultObject(kind) {
     itemAttribute: () => ({ attribute: 'MOVEMENT_SPEED', amount: 0.0, operation: 'ADD_NUMBER', slot: 'MAINHAND' }),
     heldPotion: () => ({ type: 'SPEED', amplifier: 0, ambient: true, particles: false, icon: true }),
     heldSound: () => ({ sound: 'BLOCK_NOTE_BLOCK_HAT', volume: 0.5, pitch: 1.0, volumeRandom: 0.0, pitchRandom: 0.0, intervalTicks: 20, intervalRandomTicks: 0, chance: 1.0, selfOnly: false }),
-    skillEffect: () => ({ type: 'POTION_EFFECT', target: 'SELF', range: -1, amount: 1.0, allyAmount: -1, durationTicks: 100, amplifier: 0, potionType: 'SPEED', maxTargets: 0, knockback: 0, fireTicks: 0, targetWeaponIds: [], targetFireModes: [], targetMobIds: [] }),
-    powerUpEffect: () => ({ type: 'POTION_EFFECT', target: 'TEAM', range: -1, amount: 1.0, durationTicks: 200, amplifier: 0, potionType: 'SPEED', knockback: 0, fireTicks: 0, targetWeaponIds: [], targetFireModes: [], targetMobIds: [] }),
+    skillEffect: () => ({ type: 'POTION_EFFECT', target: 'SELF', range: -1, amount: 1.0, allyAmount: -1, durationTicks: 100, intervalTicks: 20, amplifier: 0, potionType: 'SPEED', maxTargets: 0, knockback: 0, fireTicks: 0, targetWeaponIds: [], targetFireModes: [], targetMobIds: [], conditionMode: 'GATE', conditionalAmountMultiplier: 1.0, conditionalAmountBonus: 0, conditionalDurationMultiplier: 1.0, conditionalRangeBonus: 0, condition: null }),
+    powerUpEffect: () => ({ type: 'POTION_EFFECT', target: 'TEAM', range: -1, amount: 1.0, durationTicks: 200, intervalTicks: 20, amplifier: 0, potionType: 'SPEED', maxTargets: 0, knockback: 0, fireTicks: 0, targetWeaponIds: [], targetFireModes: [], targetMobIds: [], conditionMode: 'GATE', conditionalAmountMultiplier: 1.0, conditionalAmountBonus: 0, conditionalDurationMultiplier: 1.0, conditionalRangeBonus: 0, condition: null }),
     teamOption: () => ({ optionId: 'opt', displayName: 'New Option', type: 'AMMO_SUPPLY', material: 'NETHER_STAR', slot: 13, price: 1000, priceIncreasePerUse: 0, delayTicks: 0, cooldownTicks: 0, range: 0, damage: 0, lore: [], effects: [], presetIds: [], sound: '', soundVolume: 1, soundPitch: 1.5 }),
     chestWeapon: () => ({ weaponId: weapon0, weight: 1 }),
     scriptedAction: () => ({ type: 'MESSAGE', delayTicks: 0, message: '', amount: 0, minAmount: 0, maxAmount: 0, effect: 'SPEED', durationTicks: 100, amplifier: 0, destination: defaultLocation(world), sound: 'ENTITY_EXPERIENCE_ORB_PICKUP', title: '', subtitle: '' }),
-    perkEffect: () => ({ type: 'MAX_HEALTH', amount: 4, amplifier: 0, durationTicks: 40, potionType: '', targetWeaponIds: [], targetFireModes: [], consumeOnTrigger: false }),
+    perkEffect: () => ({ type: 'MAX_HEALTH', amount: 4, amplifier: 0, durationTicks: 40, potionType: '', targetWeaponIds: [], targetFireModes: [], consumeOnTrigger: false, conditionMode: 'GATE', conditionalAmountMultiplier: 1.0, conditionalAmountBonus: 0, conditionalDurationMultiplier: 1.0, condition: null }),
+    weaponCondMod: () => ({ condition: defaultConditionNode('AND'), damageMultiplier: 1.0, damageBonus: 0.0, fireCooldownMultiplier: 1.0, reloadTicksMultiplier: 1.0, spreadMultiplier: 1.0, headshotDamageMultiplier: 1.0, knockbackMultiplier: 1.0, pelletBonus: 0, pierceBonus: 0, rangeMultiplier: 1.0 }),
     perkLevel: () => ({ level: 1, price: 500, effects: [{ type: 'MAX_HEALTH', amount: 4, amplifier: 0, durationTicks: 40 }] }),
     bounds: () => ({ min: { world, x: 0, y: 64, z: 0, yaw: 0, pitch: 0 }, max: { world, x: 10, y: 70, z: 10, yaw: 0, pitch: 0 } }),
     doorRegion: () => ({ world, minX: 0, minY: 64, minZ: 0, maxX: 0, maxY: 66, maxZ: 2 }),
@@ -5459,6 +5944,56 @@ document.addEventListener('click', e => {
   }
   if (act === 'del-entry') {
     mutate(p => { p.content.rounds[Number(el.dataset.r)].waves[Number(el.dataset.w)].entries.splice(Number(el.dataset.e), 1); });
+    return;
+  }
+  if (act === 'toggle-effect-condition') {
+    const condPath = el.dataset.path;
+    const rootType = el.dataset.type || 'HEALTH';
+    mutate(() => {
+      const cur = pathGet(state.project, condPath);
+      pathSet(state.project, condPath, cur ? null : defaultConditionNode(rootType));
+    });
+    return;
+  }
+  if (act === 'add-cond-child') {
+    const arrPath = el.dataset.path;
+    const nodeType = el.dataset.type || 'HEALTH';
+    mutate(() => {
+      let arr = pathGet(state.project, arrPath);
+      if (!Array.isArray(arr)) {
+        arr = [];
+        pathSet(state.project, arrPath, arr);
+      }
+      arr.push(defaultConditionNode(nodeType));
+    });
+    return;
+  }
+  if (act === 'del-cond-child') {
+    const arrPath = el.dataset.path;
+    const idx = Number(el.dataset.index);
+    mutate(() => {
+      const arr = pathGet(state.project, arrPath);
+      if (Array.isArray(arr)) arr.splice(idx, 1);
+    });
+    return;
+  }
+  if (act === 'toggle-node-modifier') {
+    const nodePath = el.dataset.path;
+    mutate(() => {
+      const node = pathGet(state.project, nodePath);
+      if (!node) return;
+      if (hasNodeOverrides(node)) {
+        node.amountMultiplier = null;
+        node.amountBonus = null;
+        node.durationMultiplier = null;
+        node.rangeBonus = null;
+      } else {
+        node.amountMultiplier = 1.0;
+        node.amountBonus = 0;
+        node.durationMultiplier = 1.0;
+        node.rangeBonus = 0;
+      }
+    });
     return;
   }
   if (act === 'toggle-fixed-spawn') {
