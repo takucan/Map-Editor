@@ -3647,7 +3647,7 @@ const SKILL_EFFECT_TYPE_TIP = [
   '• EXPLOSION: 爆発演出とともに範囲内の敵モブへダメージ・ノックバック・炎上を与える（amount=0, knockback=0, fireTicks=0 で爆発パーティクル＋音のみ）。',
   '• IGNITE: 対象に火をつける（durationTicks=炎上時間tick）。',
   '• DAMAGE_OVER_TIME: 一定間隔で継続ダメージを与える（amount=1回ダメージ, durationTicks=持続時間, intervalTicks=間隔）。',
-  '• KNOCKBACK: 範囲内の対象にノックバックのみを与える（knockback=強度）。',
+  '• KNOCKBACK: 範囲内の対象にノックバックを与える（knockback=強さ, durationTicks=持続時間[0で単発], intervalTicks=間隔）。',
   '• POTION_EFFECT: 対象へポーション効果を付与（potionType, durationTicks, amplifier）。',
   '• DASH: 向いている方向へ高速ダッシュ（amount=前進速度、allyAmount/knockback=上昇速度）。',
   '• REFILL_AMMO: 対象プレイヤーの銃弾薬を補充（amount=補充割合 0〜1、0以下で全回復）。',
@@ -3763,8 +3763,8 @@ function renderSkillEffectList(listPath, list, kind = 'skillEffect') {
     const needsRange = ['HEAL', 'LIGHTNING', 'AOE_DAMAGE', 'EXPLOSION', 'IGNITE', 'DAMAGE_OVER_TIME', 'KNOCKBACK', 'NUKE', 'POTION_EFFECT', 'REVIVE_NEARBY', 'REFILL_AMMO'].includes(t) || isWeaponBuff;
     const needsAmount = !['IGNITE', 'KNOCKBACK', 'POTION_EFFECT', 'REVIVE_ALL', 'REVIVE_NEARBY', 'INSTA_KILL', 'DOUBLE_GOLD', 'MAX_AMMO', 'FIRE_BULLETS', 'FROZEN_BULLETS', 'SELF_REVIVE'].includes(t);
     const needsAllyAmount = !isPowerUp && ['HEAL', 'DASH'].includes(t);
-    const needsDuration = ['POTION_EFFECT', 'IGNITE', 'DAMAGE_OVER_TIME', 'FIRE_BULLETS', 'FROZEN_BULLETS', 'INSTA_KILL', 'DOUBLE_GOLD'].includes(t) || isWeaponBuff;
-    const needsInterval = t === 'DAMAGE_OVER_TIME';
+    const needsDuration = ['POTION_EFFECT', 'IGNITE', 'DAMAGE_OVER_TIME', 'KNOCKBACK', 'FIRE_BULLETS', 'FROZEN_BULLETS', 'INSTA_KILL', 'DOUBLE_GOLD'].includes(t) || isWeaponBuff;
+    const needsInterval = t === 'DAMAGE_OVER_TIME' || (t === 'KNOCKBACK' && Number(e.durationTicks || 0) > 0);
     const needsAmplifier = ['POTION_EFFECT', 'FROZEN_BULLETS'].includes(t);
     const needsPotionType = t === 'POTION_EFFECT';
     const needsMobControls = ['LIGHTNING', 'AOE_DAMAGE', 'EXPLOSION', 'IGNITE', 'DAMAGE_OVER_TIME', 'KNOCKBACK', 'POTION_EFFECT', 'NUKE'].includes(t);
@@ -3778,8 +3778,8 @@ function renderSkillEffectList(listPath, list, kind = 'skillEffect') {
         ${needsRange ? numberInput(`${listPath}.${ei}.range`, '効果半径 (-1で全体/親値)', { min: -1, step: 0.5 }) : ''}
         ${needsAmount ? numberInput(`${listPath}.${ei}.amount`, t === 'DAMAGE_OVER_TIME' ? '1回ダメージ量' : '効果量 / 倍率', { step: 0.05 }) : ''}
         ${needsAllyAmount ? numberInput(`${listPath}.${ei}.allyAmount`, t === 'DASH' ? '上方向速度' : '味方回復量 (-1でamountと同値)', { min: -1, step: 0.1 }) : ''}
-        ${needsDuration ? numberInput(`${listPath}.${ei}.durationTicks`, '持続時間 (tick)', { min: 1, hint: ticks(e.durationTicks) }) : ''}
-        ${needsInterval ? numberInput(`${listPath}.${ei}.intervalTicks`, 'ダメージ間隔 (tick)', { min: 1, hint: ticks(e.intervalTicks), tip: '継続ダメージを与える間隔（20tick = 1秒）。' }) : ''}
+        ${needsDuration ? numberInput(`${listPath}.${ei}.durationTicks`, t === 'KNOCKBACK' ? '持続時間 (tick / 0=単発)' : '持続時間 (tick)', { min: t === 'KNOCKBACK' ? 0 : 1, hint: ticks(e.durationTicks) }) : ''}
+        ${needsInterval ? numberInput(`${listPath}.${ei}.intervalTicks`, t === 'KNOCKBACK' ? 'ノックバック間隔 (tick)' : 'ダメージ間隔 (tick)', { min: 1, hint: ticks(e.intervalTicks), tip: t === 'KNOCKBACK' ? '持続ノックバックを繰り返し与える間隔（20tick = 1秒）。' : '継続ダメージを与える間隔（20tick = 1秒）。' }) : ''}
         ${needsAmplifier ? numberInput(`${listPath}.${ei}.amplifier`, 'ポーションLv (0=Lv1)', { min: 0 }) : ''}
         ${needsPotionType ? textInput(`${listPath}.${ei}.potionType`, 'ポーション種別', { mono: true, datalist: 'dl-potions', placeholder: 'SPEED / REGENERATION' }) : ''}
         ${needsMobControls ? numberInput(`${listPath}.${ei}.maxTargets`, '最大対象数 (0で無制限)', { min: 0, tip: '範囲内モブへの最大適用数。0で無制限。' }) : ''}
