@@ -293,11 +293,11 @@ function createEmptyProject(mapId = 'new_map', displayName = '新しいマップ
       armorMaterialPriority: ['LEATHER', 'COPPER', 'GOLDEN', 'CHAINMAIL', 'IRON', 'DIAMOND', 'NETHERITE'],
       initialPerkIds: [], initialSkillId: '',
       resetInventory: true, playerCollision: false, friendlyFire: false, trackStats: false, roundSetId: '', proceduralGeneratorId: '', alwaysActivePotionEffects: [], effectPresets: [],
-      meleeWeapon: { meleeId: 'knife', displayName: '&fKnife', material: 'IRON_SWORD', slot: 0, damage: 6, cooldownTicks: 10, goldPerHit: 10, knockback: 0.4, blockEnabled: true, blockDamageFactor: 0.5 },
+      meleeWeapon: { enabled: true, meleeId: 'knife', displayName: '&fKnife', material: 'IRON_SWORD', slot: 0, damage: 6, cooldownTicks: 10, goldPerHit: 10, knockback: 0.4, blockEnabled: true, blockDamageFactor: 0.5 },
       rounds: [{ roundNumber: 1, waves: [{ spawnAtTick: 40, entries: [{ mobId: 'normal_zombie', count: 5, fixedSpawn: null }] }] }],
       weapons: [defaultWeapon('pistol')],
       mobs: [defaultMob('normal_zombie')],
-      progression: { maxPerks: 3, skillSlot: 5 },
+      progression: { maxPerks: 3, skillSlot: 5, maxSkills: 1, skillSlots: [5], perkSlots: [7, 8, 9], extraGunSlot: 4, autoOverflowToInventory: true, activatePerksInInventory: true, allowSlotSwapWithoutOverflow: true },
       armorTiers: [], perks: [], skills: [], ultimates: [], powerUps: [], powerUpRoundPatterns: [],
       powerUpDropRules: { patternWaves: [], maxDropsPerWave: 0, maxDropsPerRound: 0, enableMobDrops: true, allowInBossRounds: false, dropCooldownTicks: 0, maxActiveDropsOnGround: 0 },
       ui: { scoreboardTitle: '', scoreboardLines: [], roundTitle: '&cRound {round}', roundSubtitle: '', roundSound: 'ENTITY_WITHER_SPAWN', roundSoundVolume: 1, roundSoundPitch: 0.8, victoryTitle: '&aYou Win!', victorySubtitle: '&7You made it to Round {round}!', victorySound: 'ENTITY_ENDER_DRAGON_DEATH', victorySoundVolume: 1, victorySoundPitch: 0.8, hitGoldSound: 'ENTITY_EXPERIENCE_ORB_PICKUP', hitGoldSoundVolume: 0.4, hitGoldSoundPitch: 2, criticalHitGoldSound: 'ENTITY_EXPERIENCE_ORB_PICKUP', criticalHitGoldSoundVolume: 0.4, criticalHitGoldSoundPitch: 1.5, goldHitMessage: '&6+{gold} Gold', goldCriticalHitMessage: '&6+{gold} Gold (Critical Hit)' },
@@ -726,7 +726,12 @@ const DEFAULT_TIPS_BY_KEY = {
   fireTicksBonus: '条件一致時に炎上時間(fireTicks)へ加算するtick数。',
   knockbackBonus: '条件一致時にノックバック強度へ加算する値。',
   lockInitialTargets: 'ONで発動時に範囲内にいた対象だけに与え続けます。OFFにすると持続時間中に新しく範囲内へ入った対象にも適用します。',
-  followCaster: 'ONで範囲の中心（およびノックバックの押し出し基準）をプレイヤーの現在位置に追従させます。OFFにすると発動時の座標に固定します。'
+  followCaster: 'ONで範囲の中心（およびノックバックの押し出し基準）をプレイヤーの現在位置に追従させます。OFFにすると発動時の座標に固定します。',
+  autoOverflowToInventory: 'ONでアクティブスロット（ホットバー）に空きがない場合、自動的にインベントリ側（9〜35）の空き枠へ入れます。',
+  activatePerksInInventory: 'ONでインベントリ（ホットバー外）に入っているパークの効果も発動します。OFFでホットバー内のパークのみ有効になります。',
+  allowSlotSwapWithoutOverflow: 'ONでアクティブスロットからはみ出していない時でも、インベントリクリックによるスロット入れ替えを許可します。',
+  exclusionGroup: '排他グループ名。同じグループ名を持つ武器・パーク・スキルは同時に1つしか所持できません。',
+  incompatibleIds: '同時所持できない他の武器ID・パークID・スキルIDのリスト（カンマ区切り）。双方向でブロックされます。'
 };
 
 function resolveFieldTip(key, title, opts = {}) {
@@ -1183,7 +1188,83 @@ function renderOverview() {
     ? areas.map(a => `<label class="check-pill ${initialAreasSet.has(a.areaId) ? 'checked' : ''}"><input type="checkbox" data-toggle-initial-area="${esc(a.areaId)}" ${initialAreasSet.has(a.areaId) ? 'checked' : ''}>${esc(a.displayName || a.areaId)} (${esc(a.areaId)})</label>`).join('')
     : '<span class="muted-row">エリアが未作成です（「エリア・ドア・窓・AI」で作成できます）。</span>';
 
-  const slotPills = [2, 3, 4].map(slot => `<label class="check-pill ${gunSlotsSet.has(slot) ? 'checked' : ''}"><input type="checkbox" data-toggle-gun-slot="${slot}" ${gunSlotsSet.has(slot) ? 'checked' : ''}>スロット ${slot}</label>`).join('');
+  function renderInventorySlotPreview(content) {
+    const overflowOrder = [
+      27, 28, 29, 30, 31, 32, 33, 34, 35,
+      18, 19, 20, 21, 22, 23, 24, 25, 26,
+      9, 10, 11, 12, 13, 14, 15, 16, 17,
+      0, 1, 2, 3, 4, 5, 6, 7, 8
+    ];
+    const used = new Set();
+    const map = new Array(36).fill(null);
+    const claim = (preferredZeroBased, info) => {
+      let target = (preferredZeroBased != null && preferredZeroBased >= 0 && preferredZeroBased <= 35 && !used.has(preferredZeroBased))
+        ? preferredZeroBased
+        : overflowOrder.find(s => !used.has(s));
+      if (target == null) return null;
+      used.add(target);
+      map[target] = info;
+      return target;
+    };
+    const meleeCfg = content.meleeWeapon;
+    if (meleeCfg && meleeCfg.enabled !== false && meleeCfg.slot != null && Number(meleeCfg.slot) >= 0) {
+      claim(Math.max(0, Math.min(35, Number(meleeCfg.slot))), { kind: 'melee', label: '近接', color: '#f59e0b' });
+    }
+    (content.initialGunSlots || []).forEach((oneBased, idx) => {
+      claim(Number(oneBased) - 1, { kind: 'gun', label: `銃${idx + 1}`, color: '#38bdf8' });
+    });
+    const prog = content.progression || {};
+    const skillList = Array.isArray(prog.skillSlots) && prog.skillSlots.length
+      ? prog.skillSlots
+      : (Number(prog.maxSkills ?? 1) > 0 ? [prog.skillSlot ?? 5] : []);
+    const maxSkills = Array.isArray(prog.skillSlots) && prog.skillSlots.length
+      ? prog.skillSlots.length
+      : Math.max(0, Math.min(36, Number(prog.maxSkills ?? 1)));
+    for (let i = 0; i < maxSkills; i++) {
+      claim(skillList[i] != null ? Number(skillList[i]) - 1 : null, { kind: 'skill', label: `スキル${i + 1}`, color: '#a78bfa' });
+    }
+    const perkList = Array.isArray(prog.perkSlots) && prog.perkSlots.length
+      ? prog.perkSlots.map(Number).map(x => x - 1)
+      : [6, 7, 8];
+    const maxPerks = Array.isArray(prog.perkSlots) && prog.perkSlots.length
+      ? prog.perkSlots.length
+      : Math.max(0, Math.min(36, Number(prog.maxPerks ?? 3)));
+    for (let i = 0; i < maxPerks; i++) {
+      claim(perkList[i] != null ? perkList[i] : null, { kind: 'perk', label: `パーク${i + 1}`, color: '#34d399' });
+    }
+    const extraOne = Number(prog.extraGunSlot ?? 4);
+    const extraZero = (extraOne >= 1 && extraOne <= 36 && !used.has(extraOne - 1)) ? (extraOne - 1) : overflowOrder.find(s => !used.has(s));
+    if (extraZero != null) {
+      map[extraZero] = { kind: 'extra', label: '追加銃', color: '#0284c7', dashed: true };
+    }
+    const rows = [
+      { title: '上段', range: [9, 17] },
+      { title: '中段', range: [18, 26] },
+      { title: '下段', range: [27, 35] },
+      { title: 'ホットバー', range: [0, 8] }
+    ];
+    return `<div style="margin-top:12px;padding:10px;border-radius:8px;background:rgba(255,255,255,0.02);border:1px solid var(--border-soft)">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <strong style="font-size:12px">インベントリ配置プレビュー</strong>
+      </div>
+      ${rows.map(r => {
+        const cells = [];
+        for (let s = r.range[0]; s <= r.range[1]; s++) {
+          const item = map[s];
+          const bg = item ? `${item.color}22` : 'rgba(255,255,255,0.03)';
+          const bd = item ? (item.dashed ? `1px dashed ${item.color}` : `1px solid ${item.color}88`) : '1px solid var(--border-soft)';
+          cells.push(`<div style="padding:4px 3px;border-radius:6px;background:${bg};border:${bd};text-align:center;min-height:40px;display:flex;flex-direction:column;justify-content:center">
+            <div style="font-size:10px;color:var(--muted)">${s + 1}</div>
+            <div style="font-size:11px;font-weight:600;color:${item ? item.color : 'var(--muted)'}">${item ? esc(item.label) : '空'}</div>
+          </div>`);
+        }
+        return `<div style="margin-bottom:6px">
+          <div style="font-size:10px;color:var(--muted);margin-bottom:3px">${esc(r.title)}</div>
+          <div style="display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:4px">${cells.join('')}</div>
+        </div>`;
+      }).join('')}
+    </div>`;
+  }
 
   const diffProfiles = contentArr('difficultyProfiles');
   const diffRows = state.activeDifficultyId
@@ -1265,6 +1346,16 @@ function renderOverview() {
     </div>
   ` : '';
 
+  const meleeSlot1Based = (melee && melee.enabled !== false && melee.slot != null && Number(melee.slot) >= 0)
+    ? String(Number(melee.slot) + 1)
+    : '';
+  const meleeSlotInputHtml = melee ? fieldBox(
+    'content.meleeWeapon.slot',
+    '近接スロット (1〜36 / 空でなし)',
+    `<input class="control mono" data-melee-slot-1based="true" type="number" min="1" max="36" value="${esc(meleeSlot1Based)}" placeholder="空でなし (例: 1)">`,
+    { tip: '近接武器を配置するスロット番号（1〜36、プレビュー番号と一致）。空欄にすると近接武器を付与しません。' }
+  ) : '';
+
   return pageHeader(
     'MAP OVERVIEW',
     esc(p.displayName || p.mapId || 'マップ概要'),
@@ -1303,12 +1394,26 @@ function renderOverview() {
       </div>
     `)}
 
-    ${card('初期装備・初期エリア・進行設定', 'ゲーム開始時のプレイヤー設定', `
-      <div class="field-grid">
+    ${card('初期装備・インベントリ配置・初期エリア', 'ゲーム開始時の装備とスロット配置 (全項目 1〜36 / 空でなし)', `
+      <div class="field-grid two">
         ${selectInput('content.initialArmorTier', '初期防具 Tier', armorTierChoices(), { numeric: true, tip: 'ゲーム開始時に最初から装備させる防具のTier番号です（0 で防具なし）。防具Tierを使わず、下の欄でヘルメットやチェストプレート等を1つずつ直接指定することもできます。' })}
         ${selectInput('content.initialSkillId', '初期スキル', skillChoices(), { tip: '開始時から所持するアクティブスキル。空欄でなし。' })}
-        ${numberInput('content.progression.maxPerks', 'パーク最大所持数', { min: 0, tip: 'プレイヤーが同時に持てるパーク数の上限（標準: 3）。' })}
-        ${numberInput('content.progression.skillSlot', 'スキルスロット (1-9)', { min: 1, max: 9, tip: 'アクティブスキルを配置するホットバー位置（1〜9の可視番号、標準: 5）。' })}
+      </div>
+      <div class="subcard" style="margin-top:12px">
+        <div class="subcard-head"><strong>インベントリ・スロット配置 (1〜36 / カンマ区切りで複数・空欄でなし)</strong></div>
+        <div class="field-grid three">
+          ${arrayInput('content.initialGunSlots', '銃スロット (数=所持上限)', { mono: true, numeric: true, placeholder: '例: 2, 3 (空で0個)', tip: '銃を配置するスロット番号（1〜36、カンマ区切り）。指定した個数がそのまま所持可能数になります。' })}
+          ${numberInput('content.progression.extraGunSlot', '追加銃スロット (EXTRA_WEAPON用)', { min: 1, max: 36, tip: 'EXTRA_WEAPONパーク取得時に解放される銃スロット番号（1〜36、標準: 4）。' })}
+          ${arrayInput('content.progression.skillSlots', 'スキルスロット (数=所持上限)', { mono: true, numeric: true, placeholder: '例: 5 (空で0個)', tip: 'スキルを配置するスロット番号（1〜36、カンマ区切り）。指定した個数がそのまま所持可能数になります。' })}
+          ${arrayInput('content.progression.perkSlots', 'パークスロット (数=所持上限)', { mono: true, numeric: true, placeholder: '例: 7, 8, 9 (空で0個)', tip: 'パークを配置するスロット番号（1〜36、カンマ区切り）。指定した個数がそのまま所持可能数になります。' })}
+          ${meleeSlotInputHtml}
+        </div>
+        <div class="field-grid three" style="margin-top:8px">
+          ${checkInput('content.progression.autoOverflowToInventory', 'インベントリ自動溢れ配置', { default: true, text: 'アクティブ枠満杯時は自動でインベントリへ入れる' })}
+          ${checkInput('content.progression.activatePerksInInventory', 'インベントリ内パーク有効', { default: true, text: 'アクティブ枠外のパーク効果も発動する' })}
+          ${checkInput('content.progression.allowSlotSwapWithoutOverflow', 'はみ出し無し時も入替可', { default: true, text: '9枠以内でもスロット入替を許可' })}
+        </div>
+        ${renderInventorySlotPreview(p.content)}
       </div>
       <div class="subcard" style="margin-top:12px">
         <div class="subcard-head">
@@ -1330,10 +1435,6 @@ function renderOverview() {
           ${initArmorPieces ? btn('toggle-init-armor-pieces', '解除する', 'danger small') : btn('toggle-init-armor-pieces', '＋ 直指定を使う', 'secondary small')}
         </div>
         ${initArmorPiecesBody || '<div class="muted-row">未指定（初期防具Tierのみ使用）。</div>'}
-      </div>
-      <div class="field" style="margin-top:12px">
-        <div class="field-label"><span class="field-title">初期銃スロット (2〜4) ${helpTip('初期状態で解放されている銃スロット番号（1-based、標準: 2, 3）。4はEXTRA_WEAPONパーク用です。')}</span></div>
-        <div class="check-pills">${slotPills}</div>
       </div>
       <div class="field" style="margin-top:12px">
         <div class="field-label"><span class="field-title">初期開放エリア ${helpTip('ゲーム開始時点で最初から開いているエリア。少なくとも1つ選択推奨。')}</span></div>
@@ -2143,10 +2244,11 @@ function renderMeleeForm(m) {
   return `
   <div class="section-title"><div><h2>基本性能</h2></div></div>
   <div class="field-grid three">
+    ${checkInput(`${pfx}.enabled`, '近接武器を有効化', { default: true, text: '開始時に近接武器を付与（OFFで0個）' })}
     ${textInput(`${pfx}.meleeId`, '近接ID', { mono: true, tip: '近接武器の識別ID（例: knife）。' })}
     ${textInput(`${pfx}.displayName`, '表示名', { tip: '&記号の色コードが使えます（例: &fKnife）。' })}
     ${textInput(`${pfx}.material`, '素材', { mono: true, datalist: 'dl-materials', tip: 'Bukkit Material名（例: IRON_SWORD）。' })}
-    ${numberInput(`${pfx}.slot`, 'ホットバースロット (0-8)', { min: 0, max: 8, tip: '通常0番（左端）に設定します。initialGunSlotsと重複不可。' })}
+    ${fieldBox(`${pfx}.slot`, '配置スロット (1〜36 / 空でなし)', `<input class="control mono" data-melee-slot-1based="true" type="number" min="1" max="36" value="${esc(m.enabled !== false && m.slot != null && Number(m.slot) >= 0 ? String(Number(m.slot) + 1) : '')}" placeholder="空でなし (例: 1)">`, { tip: '近接武器を配置するスロット番号（1〜36）。空欄にすると近接武器を付与しません。' })}
     ${numberInput(`${pfx}.damage`, '基礎ダメージ', { min: 0.1, step: 0.5, tip: '近接攻撃1回の基礎ダメージ。' })}
     ${numberInput(`${pfx}.cooldownTicks`, '攻撃間隔', { min: 0, hint: ticks(m.cooldownTicks), tip: '再攻撃できるまでのクールダウンtick（20tick=1秒）。' })}
     ${numberInput(`${pfx}.knockback`, 'ノックバック', { min: 0, step: 0.1, tip: '命中時にモブを押し戻す強さ。' })}
@@ -2252,9 +2354,12 @@ const CONDITION_TYPE_CHOICES = [
   ['XOR', '論理: XOR (1つだけ満たす)'],
   ['HEALTH', '条件: 現在HP'],
   ['MAX_HEALTH', '条件: 最大HP'],
-  ['HAS_PERK', '条件: パーク所持'],
-  ['HAS_SKILL', '条件: スキル所持'],
-  ['HAS_WEAPON', '条件: 銃所持 (インベントリ)'],
+  ['HAS_PERK', '条件: パーク所持 (インベントリ含む)'],
+  ['ACTIVE_PERK', '条件: パーク装備中 (アクティブスロット内)'],
+  ['HAS_SKILL', '条件: スキル所持 (インベントリ含む)'],
+  ['ACTIVE_SKILL', '条件: スキル装備中 (アクティブスロット内)'],
+  ['HAS_WEAPON', '条件: 銃所持 (インベントリ含む)'],
+  ['ACTIVE_WEAPON', '条件: 銃装備中 (アクティブスロット内)'],
   ['HELD_WEAPON', '条件: 手に持っている銃'],
   ['NEARBY_MOBS', '条件: 周囲の生存モブ数'],
   ['TOTAL_ALIVE_MOBS', '条件: 全体の生存モブ数'],
@@ -2350,11 +2455,11 @@ function renderConditionNode(condPath, node, depth = 0, deleteBtnHtml = '', allo
       fields.push(selectInput(`${condPath}.targetId`, '対象モブ (空で全モブ)', [['', '-- 全モブ --'], ...mobChoices(false)]));
     } else if (t === 'PLAYER_COUNT') {
       fields.push(checkInput(`${condPath}.flag`, 'カウント対象', { text: '生存プレイヤーのみ (OFFで参加者全員)' }));
-    } else if (t === 'HAS_PERK') {
+    } else if (t === 'HAS_PERK' || t === 'ACTIVE_PERK') {
       fields.push(selectInput(`${condPath}.targetId`, 'パークID', perkChoices()));
-    } else if (t === 'HAS_SKILL') {
+    } else if (t === 'HAS_SKILL' || t === 'ACTIVE_SKILL') {
       fields.push(selectInput(`${condPath}.targetId`, 'スキルID', skillChoices()));
-    } else if (t === 'HAS_WEAPON' || t === 'HELD_WEAPON') {
+    } else if (t === 'HAS_WEAPON' || t === 'ACTIVE_WEAPON' || t === 'HELD_WEAPON') {
       fields.push(selectInput(`${condPath}.targetId`, '銃ID', weaponChoices(true)));
     } else if (t === 'DOOR_OPENED') {
       fields.push(selectInput(`${condPath}.targetId`, 'ドアID', conditionDoorChoices(node.targetId)));
@@ -2462,8 +2567,11 @@ function summarizeConditionNode(node, isRoot = true, skipOverrides = false) {
     case 'HEALTH': base = `現在HPが ${opStr}`; break;
     case 'MAX_HEALTH': base = `最大HPが ${opStr}`; break;
     case 'HAS_PERK': base = `パーク${tid || '未選択'}を所持`; break;
+    case 'ACTIVE_PERK': base = `パーク${tid || '未選択'}がアクティブスロットにある`; break;
     case 'HAS_SKILL': base = `スキル${tid || '未選択'}を所持`; break;
+    case 'ACTIVE_SKILL': base = `スキル${tid || '未選択'}がアクティブスロットにある`; break;
     case 'HAS_WEAPON': base = `銃${tid || '未選択'}を所持`; break;
+    case 'ACTIVE_WEAPON': base = `銃${tid || '未選択'}がアクティブスロットにある`; break;
     case 'HELD_WEAPON': base = `銃${tid || '未選択'}を手に持っている`; break;
     case 'NEARBY_MOBS': base = `周囲${node.radius ?? 8}mの${node.targetId ? `${tid}の` : ''}モブ数が ${opStr}`; break;
     case 'TOTAL_ALIVE_MOBS': base = `全体の${node.targetId ? `${tid}の` : ''}生存モブ数が ${opStr}`; break;
@@ -2906,6 +3014,8 @@ function renderWeaponForm(w, i) {
     ${checkInput(`${pfx}.breakOnZeroDurability`, '耐久0で消滅', { text: '0になると壊れて消える（OFFなら修理まで撃てない）' })}
     ${checkInput(`${pfx}.repairable`, '修理可能', { text: '修理ショップで修理できる' })}
     ${checkInput(`${pfx}.restoreDurabilityOnRepurchase`, '再購入で耐久値回復', { text: '銃ショップ再購入（弾補充）時に耐久も全回復', tip: 'ONにすると、同じ銃のショップを再購入したときに耐久値が最大まで復活します。' })}
+    ${textInput(`${pfx}.exclusionGroup`, '排他グループ名', { mono: true, placeholder: '例: heavy_weapon' })}
+    ${arrayInput(`${pfx}.incompatibleIds`, '同時所持不可ID (武器/パーク/スキル)', { mono: true, placeholder: '例: rocket_launcher, minigun' })}
     ${arrayInput(`${pfx}.repairShopIds`, '修理可能ショップID (空で全修理所)', { mono: true, tip: 'ここで指定した shopId の REPAIR ショップでのみ修理できるようになります。空欄なら全ての修理所で修理可能です。' })}
   </div>
   ${renderWeaponConditionalModifiers(pfx, w.conditionalModifiers)}
@@ -3789,8 +3899,8 @@ function renderSkillEffectList(listPath, list, kind = 'skillEffect') {
         ${needsMobControls ? numberInput(`${listPath}.${ei}.maxTargets`, '最大対象数 (0で無制限)', { min: 0, tip: '範囲内モブへの最大適用数。0で無制限。' }) : ''}
         ${needsKnockback ? numberInput(`${listPath}.${ei}.knockback`, 'ノックバック', { min: 0, step: 0.1 }) : ''}
         ${needsFireTicks ? numberInput(`${listPath}.${ei}.fireTicks`, '炎上時間 (tick)', { min: 0 }) : ''}
-        ${needsOverTimeOptions ? checkInput(`${listPath}.${ei}.lockInitialTargets`, '対象固定', { default: true, text: '発動時の範囲内対象のみに固定（OFFで途中進入も対象）' }) : ''}
-        ${needsOverTimeOptions ? checkInput(`${listPath}.${ei}.followCaster`, '範囲追従', { default: true, text: '範囲・基準位置をプレイヤーに追従（OFFで発動地点に固定）' }) : ''}
+        ${needsOverTimeOptions ? checkInput(`${listPath}.${ei}.lockInitialTargets`, '対象固定', { default: true, text: '発動時のみに固定' }) : ''}
+        ${needsOverTimeOptions ? checkInput(`${listPath}.${ei}.followCaster`, '範囲追従', { default: true, text: 'プレイヤーに追従' }) : ''}
         ${isWeaponBuff ? arrayInput(`${listPath}.${ei}.targetWeaponIds`, '対象武器ID (空で全武器)', { mono: true }) : ''}
         ${isWeaponBuff ? arrayInput(`${listPath}.${ei}.targetFireModes`, '対象fireMode (空で全種)', { mono: true }) : ''}
         ${needsMobControls ? arrayInput(`${listPath}.${ei}.targetMobIds`, '対象モブID (空で全モブ)', { mono: true }) : ''}
@@ -4076,6 +4186,8 @@ function renderProgressionView() {
           ${checkInput(`${pfx}.consumeOnTrigger`, '発動時消費', { text: '1回発動で消滅' })}
           ${checkInput(`${pfx}.enabled`, '有効', { text: '有効化' })}
           ${checkInput(`${pfx}.requiresPower`, '電源条件', { text: '電源ONが必要' })}
+          ${textInput(`${pfx}.exclusionGroup`, '排他グループ名', { mono: true, placeholder: '例: jugg_group' })}
+          ${arrayInput(`${pfx}.incompatibleIds`, '同時所持不可ID (武器/パーク/スキル)', { mono: true, placeholder: '例: speed_cola' })}
         </div>
         <div class="section-title"><div><h2>レベル別設定 (${levels.length}) ${helpTip('防具Tierのように、Lv1・Lv2・Lv3ごとの価格と効果を個別に明示したい場合に追加します。\nここに指定した値がそのレベル到達時の確定スペックになります。')}</h2></div>${btn('add-nested-arr', '＋ レベル追加', 'secondary small', `data-path="${pfx}.levels" data-kind="perkLevel"`)}</div>
         ${levelRows || '<div class="muted-row">レベル別設定なし（下の基本効果をレベルごとに累積適用します）。</div>'}
@@ -4115,6 +4227,8 @@ function renderProgressionView() {
           ${checkInput(`${pfx}.restoreUsesOnRepurchase`, '再購入で回数回復', { text: '所持中の再購入で使用回数を全回復', tip: 'ON（既定）にすると、回数制限付きスキルをショップで買い直した際に残回数が最大まで復活します。OFFにすると所持中は再購入できません。' })}
           ${checkInput(`${pfx}.enabled`, '有効', { text: '有効化' })}
           ${checkInput(`${pfx}.requiresPower`, '電源条件', { text: '電源ONが必要' })}
+          ${textInput(`${pfx}.exclusionGroup`, '排他グループ名', { mono: true, placeholder: '例: support_skill' })}
+          ${arrayInput(`${pfx}.incompatibleIds`, '同時所持不可ID (武器/パーク/スキル)', { mono: true, placeholder: '例: lightning' })}
         </div>
         ${renderSkillEffectList(`${pfx}.effects`, sk.effects, 'skillEffect')}
         ${renderEffectCuesEditor(pfx, sk.effectCues, '追加演出キュー')}`;
@@ -5287,6 +5401,14 @@ function bindDynamic() {
           state.project.content.victoryCondition = buildDefaultVictoryCondition(val, state.project);
         } else if (path === 'content.defeatCondition.type') {
           state.project.content.defeatCondition = buildDefaultDefeatCondition(val, state.project);
+        } else if (path === 'content.progression.perkSlots') {
+          state.project.content.progression.maxPerks = Array.isArray(val) ? val.length : 0;
+        } else if (path === 'content.progression.skillSlots') {
+          const arr = Array.isArray(val) ? val : [];
+          state.project.content.progression.maxSkills = arr.length;
+          if (arr.length > 0) state.project.content.progression.skillSlot = arr[0];
+        } else if (path === 'content.meleeWeapon.slot') {
+          state.project.content.meleeWeapon.enabled = Number(val) >= 0;
         }
       });
     });
@@ -5297,6 +5419,23 @@ function bindDynamic() {
       if (!state.project) return;
       const path = el.dataset.colorPicker;
       mutate(() => pathSet(state.project, path, el.value.toUpperCase()));
+    });
+  });
+
+  document.querySelectorAll('[data-melee-slot-1based]').forEach(el => {
+    el.addEventListener('change', () => {
+      if (!state.project?.content?.meleeWeapon) return;
+      const raw = el.value.trim();
+      mutate(() => {
+        if (!raw) {
+          state.project.content.meleeWeapon.slot = null;
+          state.project.content.meleeWeapon.enabled = false;
+        } else {
+          const n = Math.max(1, Math.min(36, Math.round(Number(raw) || 1)));
+          state.project.content.meleeWeapon.slot = n - 1;
+          state.project.content.meleeWeapon.enabled = true;
+        }
+      });
     });
   });
 
