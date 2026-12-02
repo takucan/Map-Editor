@@ -285,7 +285,7 @@ function defaultWeapon(weaponId = 'pistol') {
     fireTicks: 0, targetMobIds: [], targetMultiplier: 1, explosionRadius: 0, explosionDamage: 0,
     specialRadius: 0, specialMaxTargets: 0, specialCooldownTicks: 100, specialKnockback: 2,
     recoilYaw: 0, recoilPitch: 0, recoilYawSpread: 0, recoilPitchSpread: 0, recoilPushForward: 0, recoilPushRight: 0, recoilPushUp: 0,
-    projectileVisualMaterial: '', projectileSpeed: 1.5, onHitPotionEffects: [], itemAttributes: [], heldPotionEffects: [], heldSounds: [], maxDurability: 0, durabilityCostPerShot: 1, breakOnZeroDurability: false, repairable: true, restoreDurabilityOnRepurchase: false, repairShopIds: [], conditionalModifiers: [], projectile: { type: 'DEFAULT' }
+    projectileVisualMaterial: '', projectileSpeed: 1.5, itemAttributes: [], heldPotionEffects: [], heldSounds: [], maxDurability: 0, durabilityCostPerShot: 1, breakOnZeroDurability: false, repairable: true, restoreDurabilityOnRepurchase: false, repairShopIds: [], conditionalModifiers: [], projectile: { type: 'DEFAULT' }
   };
 }
 
@@ -405,7 +405,43 @@ function normalizeProjectInput(raw) {
   base.content.mobs.forEach(promoteLegacyMobFields);
   base.content.weapons.forEach(w => normalizeLegacyFireMode(w, false));
   base.content.ultimates.forEach(u => normalizeLegacyFireMode(u, true));
+  migrateLegacyWeaponEffectsInContainer(base.content);
   return base;
+}
+
+function migrateLegacyWeaponEffectsInContainer(container) {
+  if (!container || typeof container !== 'object') return;
+  if (Array.isArray(container.weapons)) container.weapons.forEach(w => migrateLegacyWeaponEffects(w, 'onHitEffects'));
+  if (Array.isArray(container.ultimates)) container.ultimates.forEach(u => migrateLegacyWeaponEffects(u, 'onHitEffects'));
+  if (container.meleeWeapon && typeof container.meleeWeapon === 'object') migrateLegacyWeaponEffects(container.meleeWeapon, 'attackEffects');
+  ['difficultyProfiles', 'roleProfiles'].forEach(key => {
+    if (!Array.isArray(container[key])) return;
+    container[key].forEach(profile => {
+      if (profile && typeof profile.overrides === 'object' && profile.overrides) {
+        migrateLegacyWeaponEffectsInContainer(profile.overrides);
+      }
+    });
+  });
+}
+
+function migrateLegacyWeaponEffects(obj, targetField) {
+  if (!obj || typeof obj !== 'object') return;
+  const legacy = obj.onHitPotionEffects;
+  delete obj.onHitPotionEffects;
+  if (!Array.isArray(legacy) || legacy.length === 0) return;
+  if (!Array.isArray(obj[targetField])) obj[targetField] = [];
+  legacy.forEach(ef => {
+    if (!ef || typeof ef !== 'object') return;
+    const potionType = String(ef.type || '').trim();
+    if (!potionType) return;
+    obj[targetField].push({
+      type: 'POTION_EFFECT',
+      target: 'HIT_TARGET',
+      potionType,
+      durationTicks: ef.durationTicks ?? 100,
+      amplifier: ef.amplifier ?? 0
+    });
+  });
 }
 
 function normalizeLegacyFireMode(w, allowEmpty = false) {
@@ -476,6 +512,7 @@ function mergeSharedCatalog(shared) {
   });
   if (Array.isArray(state.shared.weapons)) state.shared.weapons.forEach(w => normalizeLegacyFireMode(w, false));
   if (Array.isArray(state.shared.ultimates)) state.shared.ultimates.forEach(u => normalizeLegacyFireMode(u, true));
+  migrateLegacyWeaponEffectsInContainer(state.shared);
 }
 
 // ---------------------------------------------------------------------------
