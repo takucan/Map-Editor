@@ -83,7 +83,7 @@ function renderSkillEffectList(listPath, list, kind = 'skillEffect', opts = {}) 
         ${isWeaponBuff ? arrayInput(`${listPath}.${ei}.targetWeaponIds`, '対象武器ID (空で全武器)', { mono: true }) : ''}
         ${isWeaponBuff ? arrayInput(`${listPath}.${ei}.targetFireModes`, '対象fireMode (空で全種)', { mono: true }) : ''}
         ${isTerrainPlace ? selectInput(`${listPath}.${ei}.terrainPlacementMode`, '配置基準', ENUMS.terrainPlacementMode, { tip: 'LOOK_AT=視線の先のブロック面 / FEET=プレイヤーの足元 / AROUND=周囲ランダム / FIXED=下の固定座標。' }) : ''}
-        ${isTerrainPlace ? numberInput(`${listPath}.${ei}.terrainMaxDistance`, '視線最大距離 (ブロック)', { min: 1, max: 32, step: 0.5, tip: 'LOOK_ATモード時に最大何ブロック先まで設置できるか。' }) : ''}
+        ${isTerrainPlace && ['LOOK_AT', 'AROUND'].includes(String(e.terrainPlacementMode || 'LOOK_AT').toUpperCase()) ? numberInput(`${listPath}.${ei}.terrainMaxDistance`, '視線最大距離 (ブロック)', { min: 1, max: 32, step: 0.5, tip: 'LOOK_ATモード時に最大何ブロック先まで設置できるか、またはAROUND時の半径。' }) : ''}
         ${isTerrainPlace && String(e.terrainPlacementMode || 'LOOK_AT').toUpperCase() === 'LOOK_AT' ? checkInput(`${listPath}.${ei}.terrainLookAtIncludeEntities`, 'エンティティも視線判定', { text: 'Mob/プレイヤーにも当てる', tip: 'ONにすると、ブロックだけでなく視線上のモブにもレイキャストが当たり、その足元に設置します。' }) : ''}
         ${needsMobControls ? arrayInput(`${listPath}.${ei}.targetMobIds`, '対象モブID (空で全モブ)', { mono: true }) : ''}
         ${opts.includeHitTarget ? checkInput(`${listPath}.${ei}.criticalOnly`, '発動条件', { text: 'クリティカルヒット（HS）時のみ適用', tip: 'ONにするとヘッドショット（クリティカルヒット）時のみ発動します。OFFなら通常命中時にも発動します。' }) : ''}

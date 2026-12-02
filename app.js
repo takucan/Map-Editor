@@ -34,6 +34,7 @@ const state = {
   sort: 'default',
   detailMode: false,
   roleMatrixDetailed: false,
+  accordionState: {},
   history: [],
   future: [],
   lastIssues: { errors: [], warnings: [] }
@@ -1101,14 +1102,19 @@ function regionEditor(prefix, title, regObj, tip) {
 }
 
 function hologramFields(prefix) {
-  return `<div class="subcard">
-    <div class="subcard-head"><strong>ホログラム表示設定 ${helpTip('ワールド上のアーマースタンドホログラムの有効化と高さ・行間隔。')}</strong></div>
-    <div class="field-grid three">
-      ${checkInput(`${prefix}.enabled`, '表示', { text: 'ホログラムを表示する', tip: 'falseにすると表示されません。' })}
-      ${numberInput(`${prefix}.yOffset`, '高さオフセット', { step: 0.05, tip: '設置基準座標からの高さ（ブロック）。標準: 1.25' })}
-      ${numberInput(`${prefix}.lineSpacing`, '行間隔', { step: 0.05, min: 0.05, tip: '複数行表示の縦間隔（ブロック）。標準: 0.25' })}
-    </div>
+  const holo = pathGet(state.project, prefix);
+  const enabled = holo?.enabled !== false;
+  const body = `<div class="field-grid three">
+    ${checkInput(`${prefix}.enabled`, '表示', { text: 'ホログラムを表示する', tip: 'falseにすると表示されません。' })}
+    ${enabled ? numberInput(`${prefix}.yOffset`, '高さオフセット', { step: 0.05, tip: '設置基準座標からの高さ（ブロック）。標準: 1.25' }) : ''}
+    ${enabled ? numberInput(`${prefix}.lineSpacing`, '行間隔', { step: 0.05, min: 0.05, tip: '複数行表示の縦間隔（ブロック）。標準: 0.25' }) : ''}
   </div>`;
+  return accordion(
+    `holo:${prefix}`,
+    `ホログラム表示設定 ${helpTip('ワールド上のアーマースタンドホログラムの有効化と高さ・行間隔。')}`,
+    body,
+    { compact: true, badge: enabled ? '表示ON' : '非表示', badgeActive: enabled, defaultOpen: false }
+  );
 }
 
 function btn(action, text, cls = 'secondary', attrs = '') {
@@ -1127,6 +1133,83 @@ function pageHeader(_kicker, title, desc, actions = '') {
     <div class="page-header-copy"><h2 class="page-title">${title}</h2>${desc ? `<p class="page-description">${desc}</p>` : ''}</div>
     ${actions ? `<div class="header-actions">${actions}</div>` : ''}
   </div>`;
+}
+
+function accordion(key, title, body, opts = {}) {
+  const {
+    subtitle = '',
+    badge = '',
+    badgeActive = false,
+    actions = '',
+    defaultOpen = false,
+    compact = false,
+    scope = ''
+  } = opts;
+  const isOpen = Object.prototype.hasOwnProperty.call(state.accordionState, key)
+    ? Boolean(state.accordionState[key])
+    : Boolean(defaultOpen);
+  return `<details class="acc-section${compact ? ' compact' : ''}" data-acc-key="${esc(key)}"${scope ? ` data-acc-scope="${esc(scope)}"` : ''}${isOpen ? ' open' : ''}>
+    <summary class="acc-summary">
+      <span class="acc-chevron" aria-hidden="true">▸</span>
+      <span class="acc-title-wrap">
+        <strong>${title}</strong>
+        ${subtitle ? `<span class="acc-subtitle">${subtitle}</span>` : ''}
+      </span>
+      ${badge ? `<span class="acc-badge ${badgeActive ? 'is-active' : 'is-muted'}">${esc(badge)}</span>` : ''}
+      ${actions ? `<span class="acc-actions">${actions}</span>` : ''}
+    </summary>
+    <div class="acc-body">${body}</div>
+  </details>`;
+}
+
+function segment(title, body, opts = {}) {
+  const { subtitle = '', actions = '' } = opts;
+  return `<div class="field-segment">
+    <div class="field-segment-head">
+      <div><span>${esc(title)}</span>${subtitle ? ` <span class="muted-note">${esc(subtitle)}</span>` : ''}</div>
+      ${actions ? `<div class="inline-actions">${actions}</div>` : ''}
+    </div>
+    ${body}
+  </div>`;
+}
+
+function accordionToolbar(scope) {
+  return `<div class="acc-toolbar">
+    <button type="button" class="tiny-button" data-action="acc-expand-all" data-scope="${esc(scope)}">▾ すべて展開</button>
+    <button type="button" class="tiny-button" data-action="acc-collapse-all" data-scope="${esc(scope)}">▸ すべて折りたたむ</button>
+  </div>`;
+}
+
+function isSoundSet(val) {
+  const v = String(val || '').trim().toUpperCase();
+  return Boolean(v && v !== 'NONE');
+}
+
+function isSoundNotNone(val) {
+  return String(val || '').trim().toUpperCase() !== 'NONE';
+}
+
+function isParticleSet(val) {
+  const v = String(val || '').trim().toUpperCase();
+  return Boolean(v && v !== 'NONE');
+}
+
+function isColorableParticle(particleVal, existingColorVal = '') {
+  if (existingColorVal) return true;
+  const p = String(particleVal || '').trim().toUpperCase();
+  if (!p) return false;
+  return ['DUST', 'DUST_COLOR_TRANSITION', 'REDSTONE', 'ENTITY_EFFECT', 'SPELL_MOB', 'TINTED_LEAVES', 'FLASH'].includes(p) || p.includes('DUST');
+}
+
+function isDustSizedParticle(particleVal) {
+  const p = String(particleVal || '').trim().toUpperCase();
+  if (!p) return false;
+  return ['DUST', 'DUST_COLOR_TRANSITION', 'REDSTONE'].includes(p) || p.includes('DUST');
+}
+
+function isSlimeSizedEntity(entityType, currentSize) {
+  const e = String(entityType || '').trim().toUpperCase();
+  return ['SLIME', 'MAGMA_CUBE', 'PHANTOM'].includes(e) || (currentSize != null && Number(currentSize) >= 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -1658,26 +1741,34 @@ function renderOverview() {
     isRoleScope ? '基本メタデータ (🔒 役職では変更不可)' : '基本メタデータ',
     isRoleScope ? 'マップ全体で共通の設定です。変更するには「ベース設定 (共通) に戻る」を押してください。' : 'マップ識別と参加人数・難易度・ワールド設定',
     `<div class="${isRoleScope ? 'role-blacklist-locked' : ''}">
-      <div class="field-grid">
-        ${textInput('mapId', 'マップID', { mono: true, tip: '半角英数字・_・- のみ使用可。コマンドの指定名になります。' })}
-        ${textInput('displayName', '表示名', { tip: 'スコアボードやタイトル等に表示される名前。' })}
-        ${textInput('spatial.world', 'ワールド名', { mono: true, tip: 'このマップが存在するMinecraftワールド名。' })}
-        ${numberInput('content.maxRounds', '最大ラウンド数', { min: 1, tip: 'このラウンドをクリアすると勝利になります。1〜maxRoundsのラウンド定義が必要です。' })}
-        ${numberInput('content.requiredPlayers', '必要人数', { min: 1, tip: '自動開始カウントダウンに必要な最小人数。' })}
-        ${numberInput('content.maxPlayers', '最大定員', { min: 1, tip: 'アリーナに参加できる最大人数（通常4人）。' })}
-        ${numberInput('content.lobbyCountdownSeconds', 'ロビー待機時間 (秒)', { min: 1, tip: '必要人数に達してからゲームが自動開始するまでの待機秒数（初期値: 90秒）。' })}
-        ${textInput('content.defaultDifficulty', '標準難易度ID', { mono: true, tip: '投票無し・同数時に適用される難易度ID（例: normal）。' })}
-        ${selectInput('content.mobAttackDamageMode', 'モブ攻撃力計算', ENUMS.mobAttackDamageMode, { tip: 'モブの攻撃ダメージの計算方法です。\n・CONFIGURED_ONLY: モブ設定の攻撃力のみを使う\n・INCLUDE_EQUIPMENT: 手に持たせた剣などの武器攻撃力も加算する' })}
-        ${selectInput('content.roundSetId', '共有ラウンドセット', roundSetChoices, { tip: '共通のラウンド構成（globals/rounds.json）を流用したい場合に指定します。マップ独自の「ラウンド」が1つも設定されていない（空の）ときだけこの共通セットが使われます。' })}
-        ${textInput('content.proceduralGeneratorId', '自動生成プロファイルID', { mono: true, tip: 'プロシージャル生成モードで使用するジェネレーターID（通常マップでは空欄）。' })}
-        ${numberInput('content.mobSpawnRange', '通常スポーン範囲', { min: 1, step: 1, tip: '生きているプレイヤーからこの距離（ブロック）以内にある窓やスポーン地点が優先して選ばれます。' })}
-      </div>
-      <div class="field-grid two" style="margin-top:12px">
-        ${checkInput('content.resetInventory', '開始時インベントリ初期化', { text: '開始時にインベントリを空にする', tip: '通常は ON にしてください。ゲーム開始時に元の持ち物を一時退避してアリーナ用装備に切り替え、退出・終了時に元のインベントリへ復元します。' })}
-        ${checkInput('spatial.playerSpawnFallbackToWorldSpawn', 'ワールドスポーン代替', { text: '未設定時はワールドスポーンを使用', tip: '動作確認・テスト用の設定です。ON にすると、プレイヤースポーン座標やロビー座標が未設定のときにワールドの初期スポーン地点で代用します。通常のマップでは OFF にして個別の座標を設定してください。' })}
-        ${checkInput('content.playerCollision', 'プレイヤー同士のぶつかり合い', { text: 'プレイヤー同士の押し出し (Collision) を有効にする', tip: 'OFF（既定）にすると味方同士ですり抜けます。ON にすると味方同士がぶつかり合うようになります。' })}
-        ${checkInput('content.friendlyFire', 'フレンドリーファイア (FF)', { text: 'プレイヤー同士の攻撃・銃撃ダメージを有効にする', tip: 'OFF（既定）にすると味方への攻撃は無効になります。ON にすると殴りや銃撃が味方にも当たるようになります。' })}
-      </div>
+      ${segment('マップ基本情報', `
+        <div class="field-grid three">
+          ${textInput('mapId', 'マップID', { mono: true, tip: '半角英数字・_・- のみ使用可。コマンドの指定名になります。' })}
+          ${textInput('displayName', '表示名', { tip: 'スコアボードやタイトル等に表示される名前。' })}
+          ${textInput('spatial.world', 'ワールド名', { mono: true, tip: 'このマップが存在するMinecraftワールド名。' })}
+        </div>
+      `)}
+      ${segment('参加人数・進行', `
+        <div class="field-grid three">
+          ${numberInput('content.maxRounds', '最大ラウンド数', { min: 1, tip: 'このラウンドをクリアすると勝利になります。1〜maxRoundsのラウンド定義が必要です。' })}
+          ${numberInput('content.requiredPlayers', '必要人数', { min: 1, tip: '自動開始カウントダウンに必要な最小人数。' })}
+          ${numberInput('content.maxPlayers', '最大定員', { min: 1, tip: 'アリーナに参加できる最大人数（通常4人）。' })}
+          ${numberInput('content.lobbyCountdownSeconds', 'ロビー待機時間 (秒)', { min: 1, tip: '必要人数に達してからゲームが自動開始するまでの待機秒数（初期値: 90秒）。' })}
+          ${textInput('content.defaultDifficulty', '標準難易度ID', { mono: true, tip: '投票無し・同数時に適用される難易度ID（例: normal）。' })}
+          ${selectInput('content.roundSetId', '共有ラウンドセット', roundSetChoices, { tip: '共通のラウンド構成（globals/rounds.json）を流用したい場合に指定します。マップ独自の「ラウンド」が1つも設定されていない（空の）ときだけこの共通セットが使われます。' })}
+          ${selectInput('content.mobAttackDamageMode', 'モブ攻撃力計算', ENUMS.mobAttackDamageMode, { tip: 'モブの攻撃ダメージの計算方法です。\n・CONFIGURED_ONLY: モブ設定の攻撃力のみを使う\n・INCLUDE_EQUIPMENT: 手に持たせた剣などの武器攻撃力も加算する' })}
+          ${numberInput('content.mobSpawnRange', '通常スポーン範囲', { min: 1, step: 1, tip: '生きているプレイヤーからこの距離（ブロック）以内にある窓やスポーン地点が優先して選ばれます。' })}
+          ${textInput('content.proceduralGeneratorId', '自動生成プロファイルID', { mono: true, tip: 'プロシージャル生成モードで使用するジェネレーターID（通常マップでは空欄）。' })}
+        </div>
+      `)}
+      ${segment('ワールド・戦闘フラグ', `
+        <div class="field-grid two">
+          ${checkInput('content.resetInventory', '開始時インベントリ初期化', { text: '開始時にインベントリを空にする', tip: '通常は ON にしてください。ゲーム開始時に元の持ち物を一時退避してアリーナ用装備に切り替え、退出・終了時に元のインベントリへ復元します。' })}
+          ${checkInput('spatial.playerSpawnFallbackToWorldSpawn', 'ワールドスポーン代替', { text: '未設定時はワールドスポーンを使用', tip: '動作確認・テスト用の設定です。ON にすると、プレイヤースポーン座標やロビー座標が未設定のときにワールドの初期スポーン地点で代用します。通常のマップでは OFF にして個別の座標を設定してください。' })}
+          ${checkInput('content.playerCollision', 'プレイヤー同士のぶつかり合い', { text: 'プレイヤー同士の押し出し (Collision) を有効にする', tip: 'OFF（既定）にすると味方同士ですり抜けます。ON にすると味方同士がぶつかり合うようになります。' })}
+          ${checkInput('content.friendlyFire', 'フレンドリーファイア (FF)', { text: 'プレイヤー同士の攻撃・銃撃ダメージを有効にする', tip: 'OFF（既定）にすると味方への攻撃は無効になります。ON にすると殴りや銃撃が味方にも当たるようになります。' })}
+        </div>
+      `)}
     </div>`
   );
 
@@ -1889,6 +1980,11 @@ function defaultMobGunAttack() {
 
 function renderMobGunEditor(gunPath, gun) {
   const g = gun || {};
+  const showBurstInterval = g.burstCount == null || Number(g.burstCount) < 0 || Number(g.burstCount) > 1;
+  const showExplosionDamage = g.explosionRadius == null || Number(g.explosionRadius) !== 0;
+  const soundOn = isSoundNotNone(g.sound);
+  const partColorable = isColorableParticle(g.particle, g.particleColor);
+  const partDustSized = isDustSizedParticle(g.particle);
   return `
     <div class="field-grid three" style="margin-top:8px">
       ${selectInput(`${gunPath}.weaponId`, '使用する銃', [['', '-- カスタム (銃IDなし) --'], ...weaponChoices(true)], { tip: '選択した銃の見た目・性能（-1/空欄の項目）を継承して撃ちます。' })}
@@ -1905,23 +2001,23 @@ function renderMobGunEditor(gunPath, gun) {
       ${numberInput(`${gunPath}.pelletCount`, 'ペレット数 (散弾)', { min: -1 })}
       ${numberInput(`${gunPath}.spreadDegrees`, '拡散ブレ角度', { min: -1, step: 0.5, tip: '大きくすると弾がばらけて当たりにくくなります。' })}
       ${numberInput(`${gunPath}.burstCount`, 'バースト連射数', { min: -1 })}
-      ${numberInput(`${gunPath}.burstIntervalTicks`, 'バースト間隔 (tick)', { min: -1, hint: (g.burstIntervalTicks ?? -1) > 0 ? ticks(g.burstIntervalTicks) : '銃の設定を使用' })}
+      ${showBurstInterval ? numberInput(`${gunPath}.burstIntervalTicks`, 'バースト間隔 (tick)', { min: -1, hint: (g.burstIntervalTicks ?? -1) > 0 ? ticks(g.burstIntervalTicks) : '銃の設定を使用' }) : ''}
     </div>
     <div class="section-title" style="margin-top:12px"><div><h2>特殊効果・爆発 (-1 で銃の設定を継承)</h2></div></div>
     <div class="field-grid three">
       ${numberInput(`${gunPath}.fireTicks`, '炎上時間 (tick)', { min: -1, hint: (g.fireTicks ?? -1) >= 0 ? ticks(g.fireTicks) : '銃の設定を使用' })}
       ${numberInput(`${gunPath}.explosionRadius`, '着弾爆発半径 (0でなし)', { min: -1, step: 0.5 })}
-      ${numberInput(`${gunPath}.explosionDamage`, '爆発ダメージ (0で通常ダメ)', { min: -1, step: 0.5 })}
+      ${showExplosionDamage ? numberInput(`${gunPath}.explosionDamage`, '爆発ダメージ (0で通常ダメ)', { min: -1, step: 0.5 }) : ''}
     </div>
     ${renderWeaponPotionEffects(gunPath, g.onHitPotionEffects, '命中時ポーション効果はありません（空欄時は銃の設定を継承）。')}
     <div class="section-title" style="margin-top:12px"><div><h2>演出・サウンド (空欄 / -1 で銃の設定を継承)</h2></div></div>
     <div class="field-grid four">
       ${textInput(`${gunPath}.particle`, '弾道パーティクル', { mono: true, datalist: 'dl-particles' })}
-      ${colorInput(`${gunPath}.particleColor`, 'パーティクル色')}
-      ${numberInput(`${gunPath}.particleSize`, '粒子サイズ (-1で継承)', { min: -1, max: 4, step: 0.1 })}
+      ${partColorable ? colorInput(`${gunPath}.particleColor`, 'パーティクル色') : ''}
+      ${partDustSized ? numberInput(`${gunPath}.particleSize`, '粒子サイズ (-1で継承)', { min: -1, max: 4, step: 0.1 }) : ''}
       ${textInput(`${gunPath}.sound`, '射撃サウンド', { mono: true, datalist: 'dl-sounds' })}
-      ${numberInput(`${gunPath}.soundVolume`, '音量', { min: -1, step: 0.05 })}
-      ${numberInput(`${gunPath}.soundPitch`, 'ピッチ (0.5-2.0)', { min: -1, max: 2, step: 0.05 })}
+      ${soundOn ? numberInput(`${gunPath}.soundVolume`, '音量', { min: -1, step: 0.05 }) : ''}
+      ${soundOn ? numberInput(`${gunPath}.soundPitch`, 'ピッチ (0.5-2.0)', { min: -1, max: 2, step: 0.05 }) : ''}
     </div>
     ${renderEffectCuesEditor(gunPath, g.effectCues, '銃撃演出キュー')}
   `;
@@ -1983,9 +2079,9 @@ function renderMobItemEditor(prefix, title, slotMap, slots, subtitle = '', mobId
       <div class="field-grid three">
         ${textInput(`${prefix}.${slot}.material`, '素材', { mono: true, datalist: 'dl-materials', tip: '装備アイテムのMaterial名。' })}
         ${textInput(`${prefix}.${slot}.displayName`, '表示名', { tip: '任意のアイテム表示名。' })}
-        ${textInput(`${prefix}.${slot}.leatherColor`, '革防具カラー (#RRGGBB)', { mono: true, placeholder: '#000000', tip: '革防具の場合の16進カラーコード。' })}
+        ${(String(item.material || '').toUpperCase().startsWith('LEATHER_') || Boolean(item.leatherColor)) ? textInput(`${prefix}.${slot}.leatherColor`, '革防具カラー (#RRGGBB)', { mono: true, placeholder: '#000000', tip: '革防具の場合の16進カラーコード。' }) : ''}
         ${numberInput(`${prefix}.${slot}.customModelData`, 'CustomModelData', { nullable: true, min: 0, tip: 'リソースパック用ID。空欄で未使用。' })}
-        ${textInput(`${prefix}.${slot}.headTexture`, 'Skullテクスチャ', { mono: true, tip: 'PLAYER_HEAD用のテクスチャ。UUID / プレイヤー名 / Base64 / textures.minecraft.net / 任意の画像直リンクURL（MineSkin自動変換）に対応。' })}
+        ${(String(item.material || '').toUpperCase() === 'PLAYER_HEAD' || Boolean(item.headTexture)) ? textInput(`${prefix}.${slot}.headTexture`, 'Skullテクスチャ', { mono: true, tip: 'PLAYER_HEAD用のテクスチャ。UUID / プレイヤー名 / Base64 / textures.minecraft.net / 任意の画像直リンクURL（MineSkin自動変換）に対応。' }) : ''}
         ${checkInput(`${prefix}.${slot}.glint`, 'エンチャント輝き', { text: '光らせる', tip: 'エンチャントオーラを付与します。' })}
         ${checkInput(`${prefix}.${slot}.unbreakable`, '耐久無限', { text: '耐久減らない', tip: '通常true。' })}
       </div>
@@ -2085,8 +2181,8 @@ function renderAbilityCard(ab, prefix, onDeleteAttr) {
       ${t === 'PROJECTILE_BURST' ? numberInput(`${prefix}.burstIntervalTicks`, '連射間隔', { min: 0, hint: ticks(ab.burstIntervalTicks), tip: '弾ごとの間隔tick。' }) : ''}
       ${textInput(`${prefix}.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds', tip: '発動時のBukkit Sound名。' })}
       ${textInput(`${prefix}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: '発動時のBukkit Particle名（DUST等で色指定可）。' })}
-      ${colorInput(`${prefix}.particleColor`, 'パーティクル色')}
-      ${numberInput(`${prefix}.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, max: 4, step: 0.1, default: 1 })}
+      ${isColorableParticle(ab.particle, ab.particleColor) ? colorInput(`${prefix}.particleColor`, 'パーティクル色') : ''}
+      ${isDustSizedParticle(ab.particle) ? numberInput(`${prefix}.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, max: 4, step: 0.1, default: 1 }) : ''}
       ${['DAMAGE_AREA', 'BEAM', 'PROJECTILE_BURST'].includes(t) ? checkInput(`${prefix}.setFire`, '炎上付与', { text: '命中時に相手を燃やす', tip: '発動時にターゲットへ炎上を付与します。' }) : ''}
     </div>
     ${t === 'GUN_SHOT' ? renderWeaponPotionEffects(prefix, ab.onHitPotionEffects, '命中時ポーション効果はありません（空欄時は銃の設定を継承）。') : ''}
@@ -2123,106 +2219,146 @@ function renderMobForm(m, i) {
     </div>
   </div>`).join('');
 
-  return `
-  <div class="section-title"><div><h2>基本ステータス</h2></div></div>
-  <div class="field-grid three">
-    ${textInput(`${pfx}.mobId`, 'モブID', { mono: true, tip: 'ウェーブや召喚で参照する一意ID。' })}
-    ${textInput(`${pfx}.displayName`, '表示名', { tip: 'ボスバー・メッセージ等に使う名前（&色コード可）。' })}
-    ${textInput(`${pfx}.nameTag`, 'ネームタグ', { tip: '頭上に表示するネームタグ（&色コード、{player}, {displayName}, {mobId}可）。空欄時はshowNameTag設定に従います。' })}
-    ${triBoolInput(`${pfx}.showNameTag`, 'ネームタグ表示', { tip: '未指定(自動)ではnameTag指定時やMANNEQUINランダムプレイヤー模倣時に表示します。' })}
-    ${checkInput(`${pfx}.nameTagAlwaysVisible`, 'ネームタグ常時表示', { text: '遠距離からでもネームタグを表示する', tip: 'ONで視線を合わせていなくてもネームタグが表示されます (isCustomNameVisible)。' })}
-    ${textInput(`${pfx}.entityType`, 'EntityType', { mono: true, datalist: 'dl-entities', tip: 'スポーンする生存EntityType（ZOMBIE, HUSK, WOLF, BLAZE, MANNEQUIN等）。MANNEQUIN を指定するとプレイヤー見た目でゾンビAIとして動きます。' })}
-    ${(String(m.entityType || '').toUpperCase() === 'MANNEQUIN' || m.skinUuid || m.mimicRandomPlayer || m.belowName) ? textInput(`${pfx}.skinUuid`, 'マネキンスキン', { mono: true, placeholder: 'UUID / 名前 / Base64 / URL / RANDOM_PLAYER', tip: 'MANNEQUIN用スキン。UUID / プレイヤー名 / Base64 / textures.minecraft.net / 任意の画像直リンクURL（MineSkin自動変換） / RANDOM_PLAYER に対応。' }) : ''}
-    ${(String(m.entityType || '').toUpperCase() === 'MANNEQUIN' || m.mimicRandomPlayer) ? checkInput(`${pfx}.mimicRandomPlayer`, '参加プレイヤー模倣', { text: '参加中のランダムなプレイヤーをコピー', tip: 'ONにすると、参加中のランダムなプレイヤーのスキン・ネームタグ・belownameをマネキンに反映します。' }) : ''}
-    ${(String(m.entityType || '').toUpperCase() === 'MANNEQUIN' || m.belowName) ? textInput(`${pfx}.belowName`, 'マネキン BelowName', { tip: 'MANNEQUINのネームタグ下に表示するテキスト（&色コード、{player}可）。空欄時は模倣プレイヤーのbelownameを使用。' }) : ''}
-    ${numberInput(`${pfx}.maxHealth`, '最大体力', { min: 0.5, step: 1, tip: '初期HP。20がプレイヤーと同じハート10個分。' })}
-    ${numberInput(`${pfx}.movementSpeed`, '移動速度', { min: 0, step: 0.01, tip: '通常ゾンビは0.23程度。' })}
-    ${numberInput(`${pfx}.attackDamage`, '攻撃力', { min: 0, step: 0.5, tip: '近接攻撃ダメージ（ハート0.5個=1.0）。' })}
-    ${numberInput(`${pfx}.goldReward`, '撃破報酬 Gold', { min: 0, tip: '倒したプレイヤーに付与されるGold。' })}
-    ${numberInput(`${pfx}.scale`, 'サイズ倍率', { min: 0.1, step: 0.1, tip: '見た目のスケール倍率（標準1.0）。' })}
-    ${numberInput(`${pfx}.size`, 'Slime系サイズ (-1で自動)', { min: -1, tip: 'スライム/マグマキューブ用サイズ。通常モブは-1。' })}
-    ${numberInput(`${pfx}.despawnTicks`, '自動消滅時間', { min: 0, hint: ticks(m.despawnTicks), tip: '0で無効。正の値で指定tick後に自動消滅。' })}
-    ${selectInput(`${pfx}.targetRule`, 'ターゲット規則', ENUMS.mobTargetRule, { tip: [
-      '生存プレイヤーのうち誰を狙うかの規則:',
-      '• NEAREST_ALIVE: 最も近い生存プレイヤーを優先。',
-      '• RANDOM_ALIVE: 生存プレイヤーからランダムに選択。',
-      '• LOWEST_HEALTH: 残りHPが最も少ない生存プレイヤーを優先。',
-      '• NONE: プレイヤーを自動ターゲットしない。'
-    ].join('\n') })}
-    ${selectInput(`${pfx}.aiType`, 'AIタイプ', ENUMS.mobAiType, { tip: 'モブの移動・行動AIの種類です。\n・VANILLA: 通常のバニラAI\n・CUSTOM_CHASE: マップのAIノード経路を辿って追跡\n・NO_AI: その場から動かず固定配置\n・BOSS: ボス用AI' })}
-  </div>
-  <div class="subcard" style="margin-top:10px">
-    <div class="subcard-head"><strong>出現・撃破チャットメッセージ</strong></div>
-    <div class="field-grid two">
-      ${textInput(`${pfx}.spawnMessage`, '出現チャットメッセージ', { tip: '出現時にアリーナ内全員へ送るメッセージ（空欄でなし）。' })}
-      ${textInput(`${pfx}.deathMessage`, '撃破チャットメッセージ', { tip: '撃破時にアリーナ内全員へ送るメッセージ（空欄でなし）。' })}
-      ${numberInput(`${pfx}.messageRateLimitTicks`, '出力レート制限 (tick)', { min: 0, hint: ticks(m.messageRateLimitTicks), tip: '0で無制限。指定時間（tick）内に同じ種別のメッセージが複数発生した場合、後続を出力しません。' })}
-      ${checkInput(`${pfx}.stackMessages`, '同時出力スタック', { text: '同時に複数発生したら x3 のようにまとめる', tip: 'ONにすると、同じタイミングで複数体が出現・撃破された場合に「メッセージ x3」のように1行にまとめて出力します。' })}
+  const isMannequin = String(m.entityType || '').toUpperCase() === 'MANNEQUIN' || m.skinUuid || m.mimicRandomPlayer || m.belowName;
+  const showSlimeSize = isSlimeSizedEntity(m.entityType, m.size);
+  const showNameTagAlways = m.showNameTag !== false;
+
+  const basicBody = `
+  ${segment('識別・見た目・ネームタグ', `
+    <div class="field-grid three">
+      ${textInput(`${pfx}.mobId`, 'モブID', { mono: true, tip: 'ウェーブや召喚で参照する一意ID。' })}
+      ${textInput(`${pfx}.displayName`, '表示名', { tip: 'ボスバー・メッセージ等に使う名前（&色コード可）。' })}
+      ${textInput(`${pfx}.entityType`, 'EntityType', { mono: true, datalist: 'dl-entities', tip: 'スポーンする生存EntityType（ZOMBIE, HUSK, WOLF, BLAZE, MANNEQUIN等）。MANNEQUIN を指定するとプレイヤー見た目でゾンビAIとして動きます。' })}
+      ${isMannequin ? textInput(`${pfx}.skinUuid`, 'マネキンスキン', { mono: true, placeholder: 'UUID / 名前 / Base64 / URL / RANDOM_PLAYER', tip: 'MANNEQUIN用スキン。UUID / プレイヤー名 / Base64 / textures.minecraft.net / 任意の画像直リンクURL（MineSkin自動変換） / RANDOM_PLAYER に対応。' }) : ''}
+      ${(String(m.entityType || '').toUpperCase() === 'MANNEQUIN' || m.mimicRandomPlayer) ? checkInput(`${pfx}.mimicRandomPlayer`, '参加プレイヤー模倣', { text: '参加中のランダムなプレイヤーをコピー', tip: 'ONにすると、参加中のランダムなプレイヤーのスキン・ネームタグ・belownameをマネキンに反映します。' }) : ''}
+      ${(String(m.entityType || '').toUpperCase() === 'MANNEQUIN' || m.belowName) ? textInput(`${pfx}.belowName`, 'マネキン BelowName', { tip: 'MANNEQUINのネームタグ下に表示するテキスト（&色コード、{player}可）。空欄時は模倣プレイヤーのbelownameを使用。' }) : ''}
+      ${numberInput(`${pfx}.scale`, 'サイズ倍率', { min: 0.1, step: 0.1, tip: '見た目のスケール倍率（標準1.0）。' })}
+      ${showSlimeSize ? numberInput(`${pfx}.size`, 'Slime系サイズ (-1で自動)', { min: -1, tip: 'スライム/マグマキューブ用サイズ。通常モブは-1。' }) : ''}
+      ${textInput(`${pfx}.nameTag`, 'ネームタグ', { tip: '頭上に表示するネームタグ（&色コード、{player}, {displayName}, {mobId}可）。空欄時はshowNameTag設定に従います。' })}
+      ${triBoolInput(`${pfx}.showNameTag`, 'ネームタグ表示', { tip: '未指定(自動)ではnameTag指定時やMANNEQUINランダムプレイヤー模倣時に表示します。' })}
+      ${showNameTagAlways ? checkInput(`${pfx}.nameTagAlwaysVisible`, 'ネームタグ常時表示', { text: '遠距離からでもネームタグを表示する', tip: 'ONで視線を合わせていなくてもネームタグが表示されます (isCustomNameVisible)。' }) : ''}
     </div>
-  </div>
-  <div class="subcard" style="margin-top:10px">
-    <div class="subcard-head"><strong>生存中ランダムチャットメッセージ</strong></div>
-    <div class="field-grid two">
-      ${arrayInput(`${pfx}.randomMessages`, 'ランダムチャットメッセージ', { tip: '生存中にランダム間隔で出力するメッセージ候補（カンマ区切り、{name}/{player}/{mob}可）。' })}
-      ${checkInput(`${pfx}.randomMessageAsRandomPlayer`, 'ランダムプレイヤー名義で送信', { text: '参加中のランダムなプレイヤーとして発言', tip: 'ONにすると、randomMessagesを参加中のランダムなプレイヤーのチャット発言形式で送信します。' })}
-      ${checkInput(`${pfx}.randomMessageSharedByType`, '同種モブで間隔を共有', { text: '複数体いる場合は同種からランダムな1体だけ発言', tip: 'ONにすると、同じ種類のモブが複数体いても間隔タイマーを1つだけ共有し、生存中の同種モブからランダムに1体選んで発言させます。' })}
-      ${numberInput(`${pfx}.randomMessageMinIntervalTicks`, 'ランダム発言最小間隔 (tick)', { min: 10, hint: ticks(m.randomMessageMinIntervalTicks), tip: 'ランダムメッセージの最小間隔（tick）。' })}
-      ${numberInput(`${pfx}.randomMessageMaxIntervalTicks`, 'ランダム発言最大間隔 (tick)', { min: 10, hint: ticks(m.randomMessageMaxIntervalTicks), tip: 'ランダムメッセージの最大間隔（tick）。' })}
+  `)}
+  ${segment('戦闘・行動・報酬', `
+    <div class="field-grid four">
+      ${numberInput(`${pfx}.maxHealth`, '最大体力', { min: 0.5, step: 1, tip: '初期HP。20がプレイヤーと同じハート10個分。' })}
+      ${numberInput(`${pfx}.movementSpeed`, '移動速度', { min: 0, step: 0.01, tip: '通常ゾンビは0.23程度。' })}
+      ${numberInput(`${pfx}.attackDamage`, '攻撃力', { min: 0, step: 0.5, tip: '近接攻撃ダメージ（ハート0.5個=1.0）。' })}
+      ${numberInput(`${pfx}.goldReward`, '撃破報酬 Gold', { min: 0, tip: '倒したプレイヤーに付与されるGold。' })}
+      ${selectInput(`${pfx}.targetRule`, 'ターゲット規則', ENUMS.mobTargetRule, { tip: [
+        '生存プレイヤーのうち誰を狙うかの規則:',
+        '• NEAREST_ALIVE: 最も近い生存プレイヤーを優先。',
+        '• RANDOM_ALIVE: 生存プレイヤーからランダムに選択。',
+        '• LOWEST_HEALTH: 残りHPが最も少ない生存プレイヤーを優先。',
+        '• NONE: プレイヤーを自動ターゲットしない。'
+      ].join('\n') })}
+      ${selectInput(`${pfx}.aiType`, 'AIタイプ', ENUMS.mobAiType, { tip: 'モブの移動・行動AIの種類です。\n・VANILLA: 通常のバニラAI\n・CUSTOM_CHASE: マップのAIノード経路を辿って追跡\n・NO_AI: その場から動かず固定配置\n・BOSS: ボス用AI' })}
+      ${numberInput(`${pfx}.despawnTicks`, '自動消滅時間', { min: 0, hint: ticks(m.despawnTicks), tip: '0で無効。正の値で指定tick後に自動消滅。' })}
     </div>
-  </div>
+  `)}`;
 
-  <div class="section-title"><div><h2>フラグ・耐性・ボス設定</h2></div></div>
-  <div class="field-grid three">
-    ${checkInput(`${pfx}.baby`, '子供', { text: '子供形態 (Baby)', tip: 'ゾンビ等を子供サイズにします。' })}
-    ${checkInput(`${pfx}.silent`, '無音', { text: '鳴き声を消す (Silent)', tip: 'モブの環境音を消します。' })}
-    ${checkInput(`${pfx}.glowing`, '発光', { text: '発光輪郭 (Glowing)', tip: '壁越しでも輪郭が光ります。' })}
-    ${checkInput(`${pfx}.persistentFire`, '常時炎上', { text: '炎をまとう', tip: '視覚的に常に燃えます。' })}
-    ${fieldBox(`${pfx}.abilities`, '火・炎上耐性', `<div class="check-control"><input id="chk-mob-fire-immune-${i}" type="checkbox" data-mob-hook="${i}:FIRE_IMMUNE" ${hookSet.has('FIRE_IMMUNE') ? 'checked' : ''}><label for="chk-mob-fire-immune-${i}">火・溶岩による炎上を無効化</label></div>`, { tip: '炎・溶岩ダメージと延焼を無効化します (FIRE_IMMUNE)。' })}
-    ${checkInput(`${pfx}.awardsHitGold`, '命中Gold付与', { text: '銃命中Goldを許可', tip: 'falseにすると撃ってもGoldが入りません。' })}
-    ${checkInput(`${pfx}.boss`, 'ボス扱い', { text: 'ボスフラグ', tip: 'ボス専用処理・デフォルト即死無効等に連動します。' })}
-    ${triBoolInput(`${pfx}.immuneToInstaKill`, 'Insta-Kill無効', { tip: 'Insta-Kill（一撃必殺）パワーアップの効果をこのモブに対して無効にするか設定します。「未指定(自動)」にすると、上の「ボス扱い」が ON のモブだけ自動で無効になります。' })}
-    ${triBoolInput(`${pfx}.disableGunKnockback`, '銃ノックバック無効', { tip: '銃で撃ったときのノックバック（押し戻し）を無効にするか設定します。「未指定(自動)」にすると、上の「ボス扱い」が ON のモブだけ自動で無効になります。' })}
-    ${checkInput(`${pfx}.ignoreArmorDefense`, '防具防御力無視', { text: '防具の防御力を考慮しない', tip: 'ONにすると、見た目として装備している防具の防御力（ARMOR / ARMOR_TOUGHNESS）を0として扱い、防具によるダメージ軽減を無効化します。' })}
-  </div>
-  <div class="field-grid three" style="margin-top:10px">
-    ${arrayInput(`${pfx}.immuneWeaponEffectsFrom`, '無効化する武器ID', { mono: true, tip: '火炎弾などの武器特殊効果を無効化する武器ID（カンマ区切り）。' })}
-    ${arrayInput(`${pfx}.immunePotionEffects`, '無効化するポーション', { mono: true, tip: '氷結弾のSLOWNESS等を無効化するポーション名（カンマ区切り）。' })}
-    ${arrayInput(`${pfx}.tags`, 'タグ', { mono: true, tip: '任意の識別タグ（カンマ区切り）。' })}
-  </div>
+  const flagCount = [m.baby, m.silent, m.glowing, m.persistentFire, hookSet.has('FIRE_IMMUNE'), m.boss, m.ignoreArmorDefense].filter(Boolean).length + (m.immuneWeaponEffectsFrom || []).length + (m.immunePotionEffects || []).length + (m.tags || []).length;
+  const flagsBody = `
+  ${segment('見た目・挙動フラグ', `
+    <div class="field-grid three">
+      ${checkInput(`${pfx}.baby`, '子供', { text: '子供形態 (Baby)', tip: 'ゾンビ等を子供サイズにします。' })}
+      ${checkInput(`${pfx}.silent`, '無音', { text: '鳴き声を消す (Silent)', tip: 'モブの環境音を消します。' })}
+      ${checkInput(`${pfx}.glowing`, '発光', { text: '発光輪郭 (Glowing)', tip: '壁越しでも輪郭が光ります。' })}
+      ${checkInput(`${pfx}.persistentFire`, '常時炎上', { text: '炎をまとう', tip: '視覚的に常に燃えます。' })}
+      ${checkInput(`${pfx}.awardsHitGold`, '命中Gold付与', { text: '銃命中Goldを許可', tip: 'falseにすると撃ってもGoldが入りません。' })}
+    </div>
+  `)}
+  ${segment('ボス・耐性', `
+    <div class="field-grid three">
+      ${checkInput(`${pfx}.boss`, 'ボス扱い', { text: 'ボスフラグ', tip: 'ボス専用処理・デフォルト即死無効等に連動します。' })}
+      ${fieldBox(`${pfx}.abilities`, '火・炎上耐性', `<div class="check-control"><input id="chk-mob-fire-immune-${i}" type="checkbox" data-mob-hook="${i}:FIRE_IMMUNE" ${hookSet.has('FIRE_IMMUNE') ? 'checked' : ''}><label for="chk-mob-fire-immune-${i}">火・溶岩による炎上を無効化</label></div>`, { tip: '炎・溶岩ダメージと延焼を無効化します (FIRE_IMMUNE)。' })}
+      ${triBoolInput(`${pfx}.immuneToInstaKill`, 'Insta-Kill無効', { tip: 'Insta-Kill（一撃必殺）パワーアップの効果をこのモブに対して無効にするか設定します。「未指定(自動)」にすると、上の「ボス扱い」が ON のモブだけ自動で無効になります。' })}
+      ${triBoolInput(`${pfx}.disableGunKnockback`, '銃ノックバック無効', { tip: '銃で撃ったときのノックバック（押し戻し）を無効にするか設定します。「未指定(自動)」にすると、上の「ボス扱い」が ON のモブだけ自動で無効になります。' })}
+      ${checkInput(`${pfx}.ignoreArmorDefense`, '防具防御力無視', { text: '防具の防御力を考慮しない', tip: 'ONにすると、見た目として装備している防具の防御力（ARMOR / ARMOR_TOUGHNESS）を0として扱い、防具によるダメージ軽減を無効化します。' })}
+    </div>
+  `)}
+  ${segment('無効化・タグ', `
+    <div class="field-grid three">
+      ${arrayInput(`${pfx}.immuneWeaponEffectsFrom`, '無効化する武器ID', { mono: true, tip: '火炎弾などの武器特殊効果を無効化する武器ID（カンマ区切り）。' })}
+      ${arrayInput(`${pfx}.immunePotionEffects`, '無効化するポーション', { mono: true, tip: '氷結弾のSLOWNESS等を無効化するポーション名（カンマ区切り）。' })}
+      ${arrayInput(`${pfx}.tags`, 'タグ', { mono: true, tip: '任意の識別タグ（カンマ区切り）。' })}
+    </div>
+  `)}`;
 
-  <div class="section-title"><div><h2>鳴き声・サウンド設定</h2><p>いずれか1つでもサウンドを設定するとバニラの鳴き声は自動で消音され、設定した音のみ再生されます（空欄の項目は無音）</p></div></div>
-  <div class="field-grid four">
-    ${textInput(`${pfx}.voice.ambientSound`, '普段の鳴き声 (Ambient)', { mono: true, datalist: 'dl-sounds', placeholder: '例: ENTITY_WOLF_GROWL', tip: '生存中に一定間隔で再生する Bukkit Sound 名。空欄でバニラ既定。' })}
-    ${numberInput(`${pfx}.voice.ambientVolume`, '鳴き声音量', { min: 0, step: 0.05, default: 1 })}
-    ${numberInput(`${pfx}.voice.ambientPitch`, '鳴き声ピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05, default: 1 })}
-    ${numberInput(`${pfx}.voice.ambientPitchRandom`, 'ピッチランダム (±)', { min: 0, step: 0.05, default: 0.1 })}
-    ${numberInput(`${pfx}.voice.ambientMinIntervalTicks`, '最小間隔 (tick)', { min: 10, hint: ticks(m.voice?.ambientMinIntervalTicks ?? 60), default: 60 })}
-    ${numberInput(`${pfx}.voice.ambientMaxIntervalTicks`, '最大間隔 (tick)', { min: 10, hint: ticks(m.voice?.ambientMaxIntervalTicks ?? 140), default: 140 })}
-    ${textInput(`${pfx}.voice.hurtSound`, '被弾時の声 (Hurt)', { mono: true, datalist: 'dl-sounds', placeholder: '例: ENTITY_WOLF_HURT', tip: 'ダメージを受けた時に再生する Bukkit Sound 名。' })}
-    ${numberInput(`${pfx}.voice.hurtVolume`, '被弾音量', { min: 0, step: 0.05, default: 1 })}
-    ${numberInput(`${pfx}.voice.hurtPitch`, '被弾ピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05, default: 1 })}
-    ${numberInput(`${pfx}.voice.hurtPitchRandom`, '被弾ピッチランダム (±)', { min: 0, step: 0.05, default: 0.1 })}
-    ${textInput(`${pfx}.voice.deathSound`, '死亡時の声 (Death)', { mono: true, datalist: 'dl-sounds', placeholder: '例: ENTITY_WOLF_DEATH', tip: '倒された時に再生する Bukkit Sound 名。' })}
-    ${numberInput(`${pfx}.voice.deathVolume`, '死亡音量', { min: 0, step: 0.05, default: 1 })}
-    ${numberInput(`${pfx}.voice.deathPitch`, '死亡ピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05, default: 1 })}
-    ${numberInput(`${pfx}.voice.deathPitchRandom`, '死亡ピッチランダム (±)', { min: 0, step: 0.05, default: 0.1 })}
-  </div>
+  const equipCount = Object.keys(m.equipmentItems || {}).filter(k => m.equipmentItems[k]).length + Object.keys(m.armorItems || {}).filter(k => m.armorItems[k]).length + (m.gunAttack ? 1 : 0);
+  const equipBody = `
+    ${renderMobItemEditor(`${pfx}.equipmentItems`, '手持ち装備 (右手・左手)', m.equipmentItems, ENUMS.equipSlots, '右手はドロップダウンで「普通のアイテム」と「銃モード（定期射撃）」を切り替えられます。', i, m)}
+    ${renderMobItemEditor(`${pfx}.armorItems`, '防具装備 (頭・胴・脚・足)', m.armorItems, ENUMS.armorSlots, '素材名のみの指定も、革防具カラー・エンチャント・頭テクスチャもここで一元設定できます。')}`;
 
-  <div class="section-title"><div><h2>ボスバー設定</h2></div></div>
-  <div class="field-grid three">
-    ${checkInput(`${pfx}.bossBar.enabled`, 'ボスバー表示', { text: 'ボスバーを有効化', tip: '有効にすると画面上部にHPバーが表示されます（bossフラグに関わらず表示）。' })}
-    ${textInput(`${pfx}.bossBar.title`, 'バータイトル', { tip: 'ボスバーに表示する名前。' })}
-    ${selectInput(`${pfx}.bossBar.color`, '色', ENUMS.bossBarColor, { tip: 'ボスバーの色。' })}
-    ${selectInput(`${pfx}.bossBar.style`, 'スタイル', ENUMS.bossBarStyle, { tip: 'バーの分割目盛り。' })}
-    ${checkInput(`${pfx}.bossBar.visibleToTeam`, 'チーム表示', { text: 'チーム全員に表示', tip: 'アリーナ参加者全員へ表示します。' })}
-  </div>
+  const hasSpawnOrDeathMsg = Boolean(String(m.spawnMessage || '').trim() || String(m.deathMessage || '').trim());
+  const hasRandomMsgs = (m.randomMessages || []).length > 0;
+  const msgCount = (m.spawnMessage ? 1 : 0) + (m.deathMessage ? 1 : 0) + (m.randomMessages || []).length;
+  const messagesBody = `
+    ${segment('出現・撃破チャットメッセージ', `
+      <div class="field-grid two">
+        ${textInput(`${pfx}.spawnMessage`, '出現チャットメッセージ', { tip: '出現時にアリーナ内全員へ送るメッセージ（空欄でなし）。' })}
+        ${textInput(`${pfx}.deathMessage`, '撃破チャットメッセージ', { tip: '撃破時にアリーナ内全員へ送るメッセージ（空欄でなし）。' })}
+        ${hasSpawnOrDeathMsg ? numberInput(`${pfx}.messageRateLimitTicks`, '出力レート制限 (tick)', { min: 0, hint: ticks(m.messageRateLimitTicks), tip: '0で無制限。指定時間（tick）内に同じ種別のメッセージが複数発生した場合、後続を出力しません。' }) : ''}
+        ${hasSpawnOrDeathMsg ? checkInput(`${pfx}.stackMessages`, '同時出力スタック', { text: '同時に複数発生したら x3 のようにまとめる', tip: 'ONにすると、同じタイミングで複数体が出現・撃破された場合に「メッセージ x3」のように1行にまとめて出力します。' }) : ''}
+      </div>
+    `)}
+    ${segment('生存中ランダムチャットメッセージ', `
+      <div class="field-grid two">
+        ${arrayInput(`${pfx}.randomMessages`, 'ランダムチャットメッセージ', { tip: '生存中にランダム間隔で出力するメッセージ候補（カンマ区切り、{name}/{player}/{mob}可）。' })}
+        ${hasRandomMsgs ? checkInput(`${pfx}.randomMessageAsRandomPlayer`, 'ランダムプレイヤー名義で送信', { text: '参加中のランダムなプレイヤーとして発言', tip: 'ONにすると、randomMessagesを参加中のランダムなプレイヤーのチャット発言形式で送信します。' }) : ''}
+        ${hasRandomMsgs ? checkInput(`${pfx}.randomMessageSharedByType`, '同種モブで間隔を共有', { text: '複数体いる場合は同種からランダムな1体だけ発言', tip: 'ONにすると、同じ種類のモブが複数体いても間隔タイマーを1つだけ共有し、生存中の同種モブからランダムに1体選んで発言させます。' }) : ''}
+        ${hasRandomMsgs ? numberInput(`${pfx}.randomMessageMinIntervalTicks`, 'ランダム発言最小間隔 (tick)', { min: 10, hint: ticks(m.randomMessageMinIntervalTicks), tip: 'ランダムメッセージの最小間隔（tick）。' }) : ''}
+        ${hasRandomMsgs ? numberInput(`${pfx}.randomMessageMaxIntervalTicks`, 'ランダム発言最大間隔 (tick)', { min: 10, hint: ticks(m.randomMessageMaxIntervalTicks), tip: 'ランダムメッセージの最大間隔（tick）。' }) : ''}
+      </div>
+    `)}`;
 
-  ${renderMobItemEditor(`${pfx}.equipmentItems`, '手持ち装備 (右手・左手)', m.equipmentItems, ENUMS.equipSlots, '右手はドロップダウンで「普通のアイテム」と「銃モード（定期射撃）」を切り替えられます。', i, m)}
-  ${renderMobItemEditor(`${pfx}.armorItems`, '防具装備 (頭・胴・脚・足)', m.armorItems, ENUMS.armorSlots, '素材名のみの指定も、革防具カラー・エンチャント・頭テクスチャもここで一元設定できます。')}
+  const ambSet = isSoundSet(m.voice?.ambientSound);
+  const hurtSet = isSoundSet(m.voice?.hurtSound);
+  const deathSet = isSoundSet(m.voice?.deathSound);
+  const voiceCount = [ambSet, hurtSet, deathSet].filter(Boolean).length;
+  const voiceBody = `
+    <p class="muted-note" style="margin:0 0 8px">いずれか1つでもサウンドを設定するとバニラの鳴き声は自動で消音され、設定した音のみ再生されます（空欄の項目は無音）。</p>
+    ${segment('普段の鳴き声 (Ambient)', `
+      <div class="field-grid three">
+        ${textInput(`${pfx}.voice.ambientSound`, 'サウンド', { mono: true, datalist: 'dl-sounds', placeholder: '例: ENTITY_WOLF_GROWL', tip: '生存中に一定間隔で再生する Bukkit Sound 名。空欄でバニラ既定。' })}
+        ${ambSet ? numberInput(`${pfx}.voice.ambientVolume`, '鳴き声音量', { min: 0, step: 0.05, default: 1 }) : ''}
+        ${ambSet ? numberInput(`${pfx}.voice.ambientPitch`, '鳴き声ピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05, default: 1 }) : ''}
+        ${ambSet ? numberInput(`${pfx}.voice.ambientPitchRandom`, 'ピッチランダム (±)', { min: 0, step: 0.05, default: 0.1 }) : ''}
+        ${ambSet ? numberInput(`${pfx}.voice.ambientMinIntervalTicks`, '最小間隔 (tick)', { min: 10, hint: ticks(m.voice?.ambientMinIntervalTicks ?? 60), default: 60 }) : ''}
+        ${ambSet ? numberInput(`${pfx}.voice.ambientMaxIntervalTicks`, '最大間隔 (tick)', { min: 10, hint: ticks(m.voice?.ambientMaxIntervalTicks ?? 140), default: 140 }) : ''}
+      </div>
+    `)}
+    ${segment('被弾時の声 (Hurt)', `
+      <div class="field-grid four">
+        ${textInput(`${pfx}.voice.hurtSound`, 'サウンド', { mono: true, datalist: 'dl-sounds', placeholder: '例: ENTITY_WOLF_HURT', tip: 'ダメージを受けた時に再生する Bukkit Sound 名。' })}
+        ${hurtSet ? numberInput(`${pfx}.voice.hurtVolume`, '被弾音量', { min: 0, step: 0.05, default: 1 }) : ''}
+        ${hurtSet ? numberInput(`${pfx}.voice.hurtPitch`, '被弾ピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05, default: 1 }) : ''}
+        ${hurtSet ? numberInput(`${pfx}.voice.hurtPitchRandom`, '被弾ピッチランダム (±)', { min: 0, step: 0.05, default: 0.1 }) : ''}
+      </div>
+    `)}
+    ${segment('死亡時の声 (Death)', `
+      <div class="field-grid four">
+        ${textInput(`${pfx}.voice.deathSound`, 'サウンド', { mono: true, datalist: 'dl-sounds', placeholder: '例: ENTITY_WOLF_DEATH', tip: '倒された時に再生する Bukkit Sound 名。' })}
+        ${deathSet ? numberInput(`${pfx}.voice.deathVolume`, '死亡音量', { min: 0, step: 0.05, default: 1 }) : ''}
+        ${deathSet ? numberInput(`${pfx}.voice.deathPitch`, '死亡ピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05, default: 1 }) : ''}
+        ${deathSet ? numberInput(`${pfx}.voice.deathPitchRandom`, '死亡ピッチランダム (±)', { min: 0, step: 0.05, default: 0.1 }) : ''}
+      </div>
+    `)}`;
 
-  ${(() => {
+  const bossBarEnabled = Boolean(m.bossBar?.enabled);
+  const bossBarBody = `
+    <div class="field-grid three">
+      ${checkInput(`${pfx}.bossBar.enabled`, 'ボスバー表示', { text: 'ボスバーを有効化', tip: '有効にすると画面上部にHPバーが表示されます（bossフラグに関わらず表示）。' })}
+      ${bossBarEnabled ? textInput(`${pfx}.bossBar.title`, 'バータイトル', { tip: 'ボスバーに表示する名前。' }) : ''}
+      ${bossBarEnabled ? selectInput(`${pfx}.bossBar.color`, '色', ENUMS.bossBarColor, { tip: 'ボスバーの色。' }) : ''}
+      ${bossBarEnabled ? selectInput(`${pfx}.bossBar.style`, 'スタイル', ENUMS.bossBarStyle, { tip: 'バーの分割目盛り。' }) : ''}
+      ${bossBarEnabled ? checkInput(`${pfx}.bossBar.visibleToTeam`, 'チーム表示', { text: 'チーム全員に表示', tip: 'アリーナ参加者全員へ表示します。' }) : ''}
+    </div>`;
+
+  const abilitiesHtml = (() => {
     const mobModuleCards = [];
     if (m.explosion) {
+      const expTrigger = String(m.explosion.trigger || 'DEATH').toUpperCase();
       mobModuleCards.push(`<div class="subcard">
         <div class="subcard-head"><strong>爆発 (explosion) ${helpTip('死亡時または一定間隔で爆発ダメージを与えます。')}</strong>
           <button class="tiny-button danger" data-action="toggle-mob-sub" data-mob="${i}" data-field="explosion">×</button>
@@ -2231,11 +2367,11 @@ function renderMobForm(m, i) {
           ${selectInput(`${pfx}.explosion.trigger`, 'トリガー', ['DEATH', 'TICK'], { tip: '爆発が発動するタイミングです。DEATH にするとモブが倒された瞬間に爆発し、TICK にすると生きている間クールダウンごとに繰り返し爆発します。' })}
           ${numberInput(`${pfx}.explosion.radius`, '半径', { min: 0, step: 0.5 })}
           ${numberInput(`${pfx}.explosion.damage`, 'ダメージ', { min: 0, step: 0.5 })}
-          ${numberInput(`${pfx}.explosion.cooldownTicks`, '間隔 (TICK)', { min: 0, hint: ticks(m.explosion.cooldownTicks) })}
+          ${expTrigger === 'TICK' ? numberInput(`${pfx}.explosion.cooldownTicks`, '間隔 (TICK)', { min: 0, hint: ticks(m.explosion.cooldownTicks) }) : ''}
           ${textInput(`${pfx}.explosion.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds' })}
           ${textInput(`${pfx}.explosion.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles' })}
-          ${colorInput(`${pfx}.explosion.particleColor`, 'パーティクル色')}
-          ${numberInput(`${pfx}.explosion.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, max: 4, step: 0.1, default: 1 })}
+          ${isColorableParticle(m.explosion.particle, m.explosion.particleColor) ? colorInput(`${pfx}.explosion.particleColor`, 'パーティクル色') : ''}
+          ${isDustSizedParticle(m.explosion.particle) ? numberInput(`${pfx}.explosion.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, max: 4, step: 0.1, default: 1 }) : ''}
         </div>
         ${renderEffectCuesEditor(`${pfx}.explosion`, m.explosion.effectCues, '爆発演出キュー')}
       </div>`);
@@ -2253,8 +2389,8 @@ function renderMobForm(m, i) {
           ${checkInput(`${pfx}.beam.requireLineOfSight`, '視線判定', { text: '視線が必要' })}
           ${textInput(`${pfx}.beam.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds' })}
           ${textInput(`${pfx}.beam.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles' })}
-          ${colorInput(`${pfx}.beam.particleColor`, 'パーティクル色')}
-          ${numberInput(`${pfx}.beam.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, max: 4, step: 0.1, default: 1 })}
+          ${isColorableParticle(m.beam.particle, m.beam.particleColor) ? colorInput(`${pfx}.beam.particleColor`, 'パーティクル色') : ''}
+          ${isDustSizedParticle(m.beam.particle) ? numberInput(`${pfx}.beam.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, max: 4, step: 0.1, default: 1 }) : ''}
         </div>
         ${renderEffectCuesEditor(`${pfx}.beam`, m.beam.effectCues, 'ビーム演出キュー')}
       </div>`);
@@ -2271,8 +2407,8 @@ function renderMobForm(m, i) {
           ${fireTrigger === 'TICK' ? numberInput(`${pfx}.fire.cooldownTicks`, '発生間隔 (TICK)', { min: 1, hint: ticks(m.fire.cooldownTicks) }) : ''}
           ${numberInput(`${pfx}.fire.damage`, 'ダメージ', { min: 0, step: 0.5 })}
           ${textInput(`${pfx}.fire.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles' })}
-          ${colorInput(`${pfx}.fire.particleColor`, 'パーティクル色')}
-          ${numberInput(`${pfx}.fire.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, max: 4, step: 0.1, default: 1 })}
+          ${isColorableParticle(m.fire.particle, m.fire.particleColor) ? colorInput(`${pfx}.fire.particleColor`, 'パーティクル色') : ''}
+          ${isDustSizedParticle(m.fire.particle) ? numberInput(`${pfx}.fire.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, max: 4, step: 0.1, default: 1 }) : ''}
         </div>
         ${renderEffectCuesEditor(`${pfx}.fire`, m.fire.effectCues, '火炎演出キュー')}
       </div>`);
@@ -2288,8 +2424,8 @@ function renderMobForm(m, i) {
           ${selectInput(`${pfx}.deathSummon.locationMode`, '召喚位置', ['SELF', 'TARGET'])}
           ${textInput(`${pfx}.deathSummon.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds' })}
           ${textInput(`${pfx}.deathSummon.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles' })}
-          ${colorInput(`${pfx}.deathSummon.particleColor`, 'パーティクル色')}
-          ${numberInput(`${pfx}.deathSummon.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, max: 4, step: 0.1, default: 1 })}
+          ${isColorableParticle(m.deathSummon.particle, m.deathSummon.particleColor) ? colorInput(`${pfx}.deathSummon.particleColor`, 'パーティクル色') : ''}
+          ${isDustSizedParticle(m.deathSummon.particle) ? numberInput(`${pfx}.deathSummon.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, max: 4, step: 0.1, default: 1 }) : ''}
         </div>
         ${renderEffectCuesEditor(`${pfx}.deathSummon`, m.deathSummon.effectCues, '召喚演出キュー')}
       </div>`);
@@ -2299,7 +2435,7 @@ function renderMobForm(m, i) {
         <div class="subcard-head"><strong>銃撃 (gunAttack) · 右手装備で設定中</strong>
           <button class="tiny-button danger" data-action="toggle-mob-sub" data-mob="${i}" data-field="gunAttack">×</button>
         </div>
-        <div class="muted-row">使用する銃: <strong>${esc(m.gunAttack.weaponId || 'カスタム')}</strong> ／ 上の「手持ち装備 (右手・左手)」の銃モードから詳細設定を編集できます。</div>
+        <div class="muted-row">使用する銃: <strong>${esc(m.gunAttack.weaponId || 'カスタム')}</strong> ／ 上の「手持ち・防具装備」の銃モードから詳細設定を編集できます。</div>
       </div>`);
     }
     if (m.headshot) {
@@ -2351,18 +2487,73 @@ function renderMobForm(m, i) {
       renderAbilityCard(ab, `${pfx}.abilityConfigs.${ai}`, `data-action="del-mob-ability" data-mob="${i}" data-ab="${ai}"`)
     );
     const allCards = [...mobModuleCards, ...abilityCards];
-    return `
-      <div class="section-title"><div><h2>能力モジュール</h2><p>必要な能力だけ追加して組み込めます</p></div></div>
-      ${allCards.length ? allCards.join('') : '<div class="muted-row">能力モジュールはありません（下のボタンから追加できます）。</div>'}
-      <div class="header-actions" style="margin-top:8px">${addMobModuleButtons}</div>
-    `;
-  })()}
+    return accordion(
+      'sec:mob:abilities',
+      '能力モジュール',
+      `${allCards.length ? allCards.join('') : '<div class="muted-row">能力モジュールはありません（下のボタンから追加できます）。</div>'}
+       <div class="header-actions" style="margin-top:4px">${addMobModuleButtons}</div>`,
+      {
+        scope: 'mob',
+        subtitle: '必要な能力だけ追加して組み込めます',
+        badge: allCards.length ? `${allCards.length}個有効` : 'なし',
+        badgeActive: allCards.length > 0,
+        defaultOpen: allCards.length > 0
+      }
+    );
+  })();
 
-  ${legacyWarnHtml}
+  const roundModsCount = (m.roundModifiers || []).length;
+  const roundModsBody = `${modRows || '<div class="muted-row">ラウンド補正なし。</div>'}`;
 
-  <div class="section-title"><div><h2>ラウンド・ウェーブ補正 (${(m.roundModifiers || []).length})</h2></div>${btn('add-mob-modifier', '＋ ラウンド補正追加', 'secondary small', `data-mob="${i}"`)}</div>
-  ${modRows || '<div class="muted-row">ラウンド補正なし。</div>'}
-  `;
+  return `
+  ${accordionToolbar('mob')}
+  <div class="section-title"><div><h2>基本ステータス</h2></div></div>
+  ${basicBody}
+  ${accordion('sec:mob:flags', 'フラグ・耐性・タグ', flagsBody, {
+    scope: 'mob',
+    subtitle: '子供/無音/発光・ボス設定・炎上/即死/ノックバック耐性・無効化',
+    badge: flagCount ? `${flagCount}件設定` : '標準',
+    badgeActive: flagCount > 0,
+    defaultOpen: false
+  })}
+  ${accordion('sec:mob:equip', '手持ち・防具装備', equipBody, {
+    scope: 'mob',
+    subtitle: '右手・左手（銃モード対応）・頭/胴/脚/足防具',
+    badge: equipCount ? `${equipCount}枠装備` : '未装備',
+    badgeActive: equipCount > 0,
+    defaultOpen: equipCount > 0
+  })}
+  ${abilitiesHtml}
+  ${accordion('sec:mob:bossbar', 'ボスバー設定', bossBarBody, {
+    scope: 'mob',
+    subtitle: '画面上部のHPバー表示',
+    badge: bossBarEnabled ? '有効' : '無効',
+    badgeActive: bossBarEnabled,
+    defaultOpen: bossBarEnabled
+  })}
+  ${accordion('sec:mob:messages', 'チャットメッセージ', messagesBody, {
+    scope: 'mob',
+    subtitle: '出現/撃破通知・生存中ランダム発言',
+    badge: msgCount ? `${msgCount}件` : 'なし',
+    badgeActive: msgCount > 0,
+    defaultOpen: false
+  })}
+  ${accordion('sec:mob:voice', '鳴き声・サウンド設定', voiceBody, {
+    scope: 'mob',
+    subtitle: '普段・被弾・死亡時のカスタムサウンド',
+    badge: voiceCount ? `${voiceCount}/3 設定` : 'バニラ既定',
+    badgeActive: voiceCount > 0,
+    defaultOpen: false
+  })}
+  ${accordion('sec:mob:roundMods', 'ラウンド・ウェーブ補正', roundModsBody, {
+    scope: 'mob',
+    subtitle: '特定ラウンド/ウェーブでのHP・速度・攻撃力・装備・能力追加',
+    badge: roundModsCount ? `${roundModsCount}件` : 'なし',
+    badgeActive: roundModsCount > 0,
+    actions: btn('add-mob-modifier', '＋ ラウンド補正追加', 'secondary small', `data-mob="${i}"`),
+    defaultOpen: roundModsCount > 0
+  })}
+  ${legacyWarnHtml}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -2454,13 +2645,14 @@ function renderMeleeForm(m) {
     </div>`);
   }
   if (activeModules.chain) {
+    const useChainFixed = (m.chainDamage ?? -1) >= 0;
     moduleCards.push(`<div class="subcard">
       <div class="subcard-head"><strong>連鎖電撃 ${helpTip('斬りつけた敵から周囲の別の敵へ電撃のように追加ヒットが連鎖します。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="chain" data-enable="false">×</button></div>
       <div class="field-grid three">
         ${numberInput(`${pfx}.chainTargets`, '連鎖数', { min: 0, tip: '初撃後に連鎖する最大敵数。' })}
         ${numberInput(`${pfx}.chainRadius`, '連鎖半径', { min: 0, step: 0.5, tip: '次の敵を探す距離（ブロック）。' })}
-        ${numberInput(`${pfx}.chainDamageMultiplier`, '連鎖ダメージ倍率', { min: 0, step: 0.1, tip: '連鎖固定ダメージが -1 のときに最終ダメージへ掛ける倍率。' })}
-        ${numberInput(`${pfx}.chainDamage`, '連鎖固定ダメージ (-1で倍率使用)', { min: -1, step: 0.5, tip: '0以上で固定ダメージを指定、-1なら上の倍率を使用。' })}
+        ${numberInput(`${pfx}.chainDamage`, '連鎖固定ダメージ (-1で倍率使用)', { min: -1, step: 0.5, tip: '0以上で固定ダメージを指定、-1なら下の倍率を使用。' })}
+        ${!useChainFixed ? numberInput(`${pfx}.chainDamageMultiplier`, '連鎖ダメージ倍率', { min: 0, step: 0.1, tip: '連鎖固定ダメージが -1 のときに最終ダメージへ掛ける倍率。' }) : ''}
         ${numberInput(`${pfx}.chainKnockback`, '連鎖ノックバック (-1で通常)', { min: -1, step: 0.1, tip: '連鎖ヒット時のノックバック。-1で近接の通常ノックバックを使用。' })}
         ${checkInput(`${pfx}.chainGold`, '連鎖Gold', { text: '連鎖ヒットでもGold付与', tip: 'ONにすると連鎖で当たった敵からも命中Goldを獲得します。' })}
       </div>
@@ -2537,7 +2729,7 @@ function renderMeleeForm(m) {
     ['recoil', 'リコイル', '攻撃ごとにプレイヤーの視点を跳ねさせます'],
     ['recoilPush', '反動吹き飛び', '攻撃時に視点基準の方向へ踏み込み・跳ね返りを与えます'],
     ['attackEffects', '命中時効果', '命中時に当たったモブや自分・周囲へ効果を発動します']
-  ].filter(([k]) => !activeModules[k])
+  ].filter(([k]) => !activeModules[k] && (k !== 'block' || rcAction === 'BLOCK'))
    .map(([k, label, titleText]) => btn('toggle-weapon-module', `＋ ${label}`, 'secondary small', `data-path="${pfx}" data-module="${k}" data-enable="true" title="${esc(titleText)}"`))
    .join('');
 
@@ -2561,86 +2753,153 @@ function renderMeleeForm(m) {
     ${numberInput(`${pfx}.rightClickRadius`, 'デフォルト効果半径', { min: 0, step: 0.5 })}
   ` : '';
 
+  const rcColorable = isColorableParticle(m.rightClickParticle, m.rightClickParticleColor);
+  const rcDustSized = isDustSizedParticle(m.rightClickParticle);
+  const rcSoundOn = isSoundSet(m.rightClickSound);
+  const hasDurability = (m.maxDurability || 0) > 0;
+  const heldCount = (m.itemAttributes || []).length + (m.heldPotionEffects || []).length + (m.heldSounds || []).length;
+  const condModCount = (m.conditionalModifiers || []).length;
+  const meleeColorable = isColorableParticle(m.particle, m.particleColor);
+  const meleeDustSized = isDustSizedParticle(m.particle);
+  const meleeSoundOn = isSoundSet(m.sound);
+  const meleeFxCount = (m.effectCues || []).length;
+
+  const basicBody = `
+  ${segment('識別・見た目', `
+    <div class="field-grid three">
+      ${checkInput(`${pfx}.enabled`, '近接武器を有効化', { default: true, text: '開始時に近接武器を付与（OFFで0個）' })}
+      ${textInput(`${pfx}.meleeId`, '近接ID', { mono: true, tip: '近接武器の識別ID（例: knife）。' })}
+      ${textInput(`${pfx}.displayName`, '表示名', { tip: '&記号の色コードが使えます（例: &fKnife）。' })}
+      ${textInput(`${pfx}.material`, '素材', { mono: true, datalist: 'dl-materials', tip: 'Bukkit Material名（例: IRON_SWORD）。' })}
+      ${fieldBox(`${pfx}.slot`, '配置スロット (1〜36 / 空でなし)', `<input class="control mono" data-melee-slot-1based="true" type="number" min="1" max="36" value="${esc(m.enabled !== false && m.slot != null && Number(m.slot) >= 0 ? String(Number(m.slot) + 1) : '')}" placeholder="空でなし (例: 1)">`, { tip: '近接武器を配置するスロット番号（1〜36）。空欄にすると近接武器を付与しません。' })}
+    </div>
+    <div class="field-grid" style="margin-top:8px">
+      ${textareaLinesInput(`${pfx}.lore`, '武器Lore（任意・1行ごと）', { span: 2, rows: 2, placeholder: '空欄可（&色コード可）。耐久値表示の上に追加されます。' })}
+    </div>
+  `)}
+  ${segment('攻撃・報酬', `
+    <div class="field-grid four">
+      ${numberInput(`${pfx}.damage`, '基礎ダメージ', { min: 0.1, step: 0.5, tip: '近接攻撃1回の基礎ダメージ。' })}
+      ${numberInput(`${pfx}.cooldownTicks`, '攻撃間隔', { min: 0, hint: ticks(m.cooldownTicks), tip: '再攻撃できるまでのクールダウンtick（20tick=1秒）。' })}
+      ${numberInput(`${pfx}.knockback`, 'ノックバック', { min: 0, step: 0.1, tip: '命中時にモブを押し戻す強さ。' })}
+      ${numberInput(`${pfx}.jumpCriticalMultiplier`, 'ジャンプクリティカル倍率', { min: 0.1, step: 0.1, tip: '落下中に攻撃した時のクリティカル倍率（既定 1.5）。' })}
+    </div>
+  `)}
+  ${segment('ヘッドショット・報酬・動作フラグ', `
+    <div class="field-grid four">
+      ${numberInput(`${pfx}.headshotDamageMultiplier`, 'HSダメージ倍率', { min: 0.1, step: 0.1, tip: '敵の頭部を狙って斬った時のダメージ倍率。' })}
+      ${numberInput(`${pfx}.headshotKnockbackMultiplier`, 'HSノックバック倍率', { min: 0, step: 0.1 })}
+      ${numberInput(`${pfx}.goldPerHit`, '命中Gold', { min: 0, tip: 'モブに命中した時に獲得するGold。' })}
+      ${numberInput(`${pfx}.headshotGold`, 'ヘッドショットGold (-1で通常と同じ)', { min: -1 })}
+    </div>
+    <div class="field-grid two" style="margin-top:8px">
+      ${checkInput(`${pfx}.headshotArmorPierce`, 'HS防具貫通', { text: 'HS時に防具無視', tip: 'ヘッドショット時に敵の防御を貫通します。' })}
+      ${checkInput(`${pfx}.canHitPlayersDisguisedAsZombies`, 'ゾンビ姿プレイヤー攻撃', { text: 'ゾンビ姿のプレイヤーへ攻撃可能', tip: 'ONにすると、ゾンビ擬態中の味方プレイヤーもこの近接武器で攻撃できるようになります（friendlyFireがOFFでも有効）。' })}
+    </div>
+  `)}`;
+
+  const rcBody = `
+    <div class="field-grid three">
+      ${selectInput(`${pfx}.rightClickAction`, '右クリック動作', [['BLOCK', 'BLOCK (ガード)'], ['NONE', 'NONE (なし)'], ['DASH', 'DASH (前方ダッシュ＋斬撃)'], ['SWEEP', 'SWEEP (周囲薙ぎ払い)'], ['WEAPON_FIRE', 'WEAPON_FIRE (銃/弾発射)'], ['SKILL_EFFECTS', 'SKILL_EFFECTS (カスタム効果リスト)']], { tip: '近接武器を右クリックした時の動作を選びます。BLOCK以外にするとガードの代わりに独自アクションが発動します。' })}
+      ${rcNeedsParams ? numberInput(`${pfx}.rightClickCooldownTicks`, '右クリCD', { min: 0, hint: ticks(m.rightClickCooldownTicks) }) : ''}
+      ${rcDashFields}
+      ${rcAreaFields}
+      ${rcWeaponField}
+      ${rcSkillFields}
+      ${rcNeedsParams ? `
+        ${numberInput(`${pfx}.rightClickRecoilYaw`, '右クリYaw反動', { step: 0.5 })}
+        ${numberInput(`${pfx}.rightClickRecoilPitch`, '右クリPitch反動', { step: 0.5 })}
+        ${textInput(`${pfx}.rightClickParticle`, '右クリパーティクル', { mono: true, datalist: 'dl-particles' })}
+        ${rcColorable ? colorInput(`${pfx}.rightClickParticleColor`, '右クリパーティクル色') : ''}
+        ${rcDustSized ? numberInput(`${pfx}.rightClickParticleSize`, '右クリ粒子サイズ (DUST用)', { min: 0.1, step: 0.1, max: 4, default: 1 }) : ''}
+        ${textInput(`${pfx}.rightClickSound`, '右クリサウンド', { mono: true, datalist: 'dl-sounds' })}
+        ${rcSoundOn ? numberInput(`${pfx}.rightClickSoundVolume`, '右クリ音量', { min: 0, step: 0.05 }) : ''}
+        ${rcSoundOn ? numberInput(`${pfx}.rightClickSoundPitch`, '右クリピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05 }) : ''}
+      ` : ''}
+    </div>
+    ${rcAction === 'SKILL_EFFECTS' ? renderSkillEffectModule({
+      presetIdsPath: `${pfx}.rightClickPresetIds`,
+      listPath: `${pfx}.rightClickEffects`,
+      list: m.rightClickEffects,
+      kind: 'skillEffect'
+    }) : ''}`;
+
+  const modulesBody = `
+    ${moduleCards.length ? moduleCards.join('') : '<div class="muted-row">追加モジュールはありません（下のボタンから追加できます）。</div>'}
+    ${addModuleButtons ? `<div class="header-actions" style="margin-top:4px">${addModuleButtons}</div>` : ''}`;
+
+  const heldBody = `
+    ${renderWeaponItemAttributes(pfx, m.itemAttributes)}
+    ${renderWeaponHeldPotionEffects(pfx, m.heldPotionEffects)}
+    ${renderWeaponHeldSounds(pfx, m.heldSounds)}`;
+
+  const durabilityBody = `
+    <div class="field-grid three">
+      ${numberInput(`${pfx}.maxDurability`, '最大耐久値 (0=無制限)', { min: 0, tip: '0より大きくするとプラグイン管理の耐久値が有効になります（Loreに表示）。' })}
+      ${hasDurability ? numberInput(`${pfx}.durabilityCostPerHit`, '命中毎の耐久消費', { min: 0 }) : ''}
+      ${hasDurability && rcAction !== 'NONE' ? numberInput(`${pfx}.durabilityCostPerRightClick`, '右クリ毎の耐久消費', { min: 0 }) : ''}
+      ${hasDurability ? checkInput(`${pfx}.breakOnZeroDurability`, '耐久0で消滅', { text: '0になると壊れて消える（OFFなら修理まで使用不可）' }) : ''}
+      ${hasDurability ? checkInput(`${pfx}.repairable`, '修理可能', { text: '修理ショップで修理できる' }) : ''}
+      ${hasDurability && m.repairable !== false ? arrayInput(`${pfx}.repairShopIds`, '修理可能ショップID (空で全修理所)', { mono: true, tip: '特定の修理ショップ（shopId）でしか修理できないように制限したい場合に指定します。' }) : ''}
+    </div>`;
+
+  const fxBody = `
+    <div class="field-grid three">
+      ${textInput(`${pfx}.particle`, '命中パーティクル', { mono: true, datalist: 'dl-particles', tip: 'Bukkit Particle名。色付きにする場合は DUST 等を指定してください。' })}
+      ${meleeColorable ? colorInput(`${pfx}.particleColor`, 'パーティクル色') : ''}
+      ${meleeDustSized ? numberInput(`${pfx}.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, max: 4, step: 0.1, default: 1 }) : ''}
+      ${textInput(`${pfx}.sound`, '命中サウンド', { mono: true, datalist: 'dl-sounds', tip: 'Bukkit Sound名。' })}
+      ${meleeSoundOn ? numberInput(`${pfx}.soundVolume`, '命中音量', { min: 0, step: 0.05 }) : ''}
+      ${meleeSoundOn ? numberInput(`${pfx}.soundPitch`, '命中ピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05 }) : ''}
+    </div>
+    ${renderEffectCuesEditor(pfx, m.effectCues, '追加演出キュー（近接）')}`;
+
   return `
+  ${accordionToolbar('melee')}
   <div class="section-title"><div><h2>基本性能</h2></div></div>
-  <div class="field-grid three">
-    ${checkInput(`${pfx}.enabled`, '近接武器を有効化', { default: true, text: '開始時に近接武器を付与（OFFで0個）' })}
-    ${textInput(`${pfx}.meleeId`, '近接ID', { mono: true, tip: '近接武器の識別ID（例: knife）。' })}
-    ${textInput(`${pfx}.displayName`, '表示名', { tip: '&記号の色コードが使えます（例: &fKnife）。' })}
-    ${textInput(`${pfx}.material`, '素材', { mono: true, datalist: 'dl-materials', tip: 'Bukkit Material名（例: IRON_SWORD）。' })}
-    ${fieldBox(`${pfx}.slot`, '配置スロット (1〜36 / 空でなし)', `<input class="control mono" data-melee-slot-1based="true" type="number" min="1" max="36" value="${esc(m.enabled !== false && m.slot != null && Number(m.slot) >= 0 ? String(Number(m.slot) + 1) : '')}" placeholder="空でなし (例: 1)">`, { tip: '近接武器を配置するスロット番号（1〜36）。空欄にすると近接武器を付与しません。' })}
-    ${numberInput(`${pfx}.damage`, '基礎ダメージ', { min: 0.1, step: 0.5, tip: '近接攻撃1回の基礎ダメージ。' })}
-    ${numberInput(`${pfx}.cooldownTicks`, '攻撃間隔', { min: 0, hint: ticks(m.cooldownTicks), tip: '再攻撃できるまでのクールダウンtick（20tick=1秒）。' })}
-    ${numberInput(`${pfx}.knockback`, 'ノックバック', { min: 0, step: 0.1, tip: '命中時にモブを押し戻す強さ。' })}
-    ${numberInput(`${pfx}.goldPerHit`, '命中Gold', { min: 0, tip: 'モブに命中した時に獲得するGold。' })}
-    ${numberInput(`${pfx}.headshotGold`, 'ヘッドショットGold (-1で通常と同じ)', { min: -1 })}
-    ${numberInput(`${pfx}.headshotDamageMultiplier`, 'HSダメージ倍率', { min: 0.1, step: 0.1, tip: '敵の頭部を狙って斬った時のダメージ倍率。' })}
-    ${numberInput(`${pfx}.headshotKnockbackMultiplier`, 'HSノックバック倍率', { min: 0, step: 0.1 })}
-    ${numberInput(`${pfx}.jumpCriticalMultiplier`, 'ジャンプクリティカル倍率', { min: 0.1, step: 0.1, tip: '落下中に攻撃した時のクリティカル倍率（既定 1.5）。' })}
-  </div>
-  <div class="field-grid three" style="margin-top:10px">
-    ${checkInput(`${pfx}.headshotArmorPierce`, 'HS防具貫通', { text: 'HS時に防具無視', tip: 'ヘッドショット時に敵の防御を貫通します。' })}
-    ${checkInput(`${pfx}.canHitPlayersDisguisedAsZombies`, 'ゾンビ姿プレイヤー攻撃', { text: 'ゾンビ姿のプレイヤーへ攻撃可能', tip: 'ONにすると、ゾンビ擬態中の味方プレイヤーもこの近接武器で攻撃できるようになります（friendlyFireがOFFでも有効）。' })}
-  </div>
-  <div class="field-grid" style="margin-top:10px">
-    ${textareaLinesInput(`${pfx}.lore`, '武器Lore（任意・1行ごと）', { span: 2, rows: 2, placeholder: '空欄可（&色コード可）。耐久値表示の上に追加されます。' })}
-  </div>
-
-  <div class="section-title"><div><h2>攻撃モジュール（複数同時組み合わせ可能）</h2><p>必要なモジュールだけ追加して自由に組み合わせられます</p></div></div>
-  ${moduleCards.length ? moduleCards.join('') : '<div class="muted-row">追加モジュールはありません（下のボタンから追加できます）。</div>'}
-  ${addModuleButtons ? `<div class="header-actions" style="margin-top:8px">${addModuleButtons}</div>` : ''}
-
-  <div class="section-title"><div><h2>右クリック時アクション（近接特化）</h2><p>右クリック時のガード・ダッシュ・薙ぎ払い・銃発射・カスタム効果を設定します</p></div></div>
-  <div class="field-grid three">
-    ${selectInput(`${pfx}.rightClickAction`, '右クリック動作', [['BLOCK', 'BLOCK (ガード)'], ['NONE', 'NONE (なし)'], ['DASH', 'DASH (前方ダッシュ＋斬撃)'], ['SWEEP', 'SWEEP (周囲薙ぎ払い)'], ['WEAPON_FIRE', 'WEAPON_FIRE (銃/弾発射)'], ['SKILL_EFFECTS', 'SKILL_EFFECTS (カスタム効果リスト)']], { tip: '近接武器を右クリックした時の動作を選びます。BLOCK以外にするとガードの代わりに独自アクションが発動します。' })}
-    ${rcNeedsParams ? numberInput(`${pfx}.rightClickCooldownTicks`, '右クリCD', { min: 0, hint: ticks(m.rightClickCooldownTicks) }) : ''}
-    ${rcDashFields}
-    ${rcAreaFields}
-    ${rcWeaponField}
-    ${rcSkillFields}
-    ${rcNeedsParams ? `
-      ${numberInput(`${pfx}.rightClickRecoilYaw`, '右クリYaw反動', { step: 0.5 })}
-      ${numberInput(`${pfx}.rightClickRecoilPitch`, '右クリPitch反動', { step: 0.5 })}
-      ${textInput(`${pfx}.rightClickParticle`, '右クリパーティクル', { mono: true, datalist: 'dl-particles' })}
-      ${colorInput(`${pfx}.rightClickParticleColor`, '右クリパーティクル色')}
-      ${numberInput(`${pfx}.rightClickParticleSize`, '右クリ粒子サイズ (DUST用)', { min: 0.1, step: 0.1, max: 4, default: 1 })}
-      ${textInput(`${pfx}.rightClickSound`, '右クリサウンド', { mono: true, datalist: 'dl-sounds' })}
-      ${numberInput(`${pfx}.rightClickSoundVolume`, '右クリ音量', { min: 0, step: 0.05 })}
-      ${numberInput(`${pfx}.rightClickSoundPitch`, '右クリピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05 })}
-    ` : ''}
-  </div>
-  ${rcAction === 'SKILL_EFFECTS' ? renderSkillEffectModule({
-    presetIdsPath: `${pfx}.rightClickPresetIds`,
-    listPath: `${pfx}.rightClickEffects`,
-    list: m.rightClickEffects,
-    kind: 'skillEffect'
-  }) : ''}
-
-  ${renderWeaponItemAttributes(pfx, m.itemAttributes)}
-  ${renderWeaponHeldPotionEffects(pfx, m.heldPotionEffects)}
-  ${renderWeaponHeldSounds(pfx, m.heldSounds)}
-
-  <div class="section-title"><div><h2>耐久値・修理制限</h2><p>0 にすると耐久値なし（無限）になります</p></div></div>
-  <div class="field-grid three">
-    ${numberInput(`${pfx}.maxDurability`, '最大耐久値 (0=無制限)', { min: 0, tip: '0より大きくするとプラグイン管理の耐久値が有効になります（Loreに表示）。' })}
-    ${numberInput(`${pfx}.durabilityCostPerHit`, '命中毎の耐久消費', { min: 0 })}
-    ${numberInput(`${pfx}.durabilityCostPerRightClick`, '右クリ毎の耐久消費', { min: 0 })}
-    ${checkInput(`${pfx}.breakOnZeroDurability`, '耐久0で消滅', { text: '0になると壊れて消える（OFFなら修理まで使用不可）' })}
-    ${checkInput(`${pfx}.repairable`, '修理可能', { text: '修理ショップで修理できる' })}
-    ${arrayInput(`${pfx}.repairShopIds`, '修理可能ショップID (空で全修理所)', { mono: true, tip: '特定の修理ショップ（shopId）でしか修理できないように制限したい場合に指定します。' })}
-  </div>
-  ${renderWeaponConditionalModifiers(pfx, m.conditionalModifiers)}
-
-  <div class="section-title"><div><h2>演出・サウンド</h2></div></div>
-  <div class="field-grid three">
-    ${textInput(`${pfx}.particle`, '命中パーティクル', { mono: true, datalist: 'dl-particles', tip: 'Bukkit Particle名。色付きにする場合は DUST 等を指定してください。' })}
-    ${colorInput(`${pfx}.particleColor`, 'パーティクル色')}
-    ${numberInput(`${pfx}.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, max: 4, step: 0.1, default: 1 })}
-    ${textInput(`${pfx}.sound`, '命中サウンド', { mono: true, datalist: 'dl-sounds', tip: 'Bukkit Sound名。' })}
-    ${numberInput(`${pfx}.soundVolume`, '命中音量', { min: 0, step: 0.05 })}
-    ${numberInput(`${pfx}.soundPitch`, '命中ピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05 })}
-  </div>
-  ${renderEffectCuesEditor(pfx, m.effectCues, '追加演出キュー（近接）')}`;
+  ${basicBody}
+  ${accordion('sec:melee:rc', '右クリック時アクション（近接特化）', rcBody, {
+    scope: 'melee',
+    subtitle: 'ガード・ダッシュ・薙ぎ払い・銃発射・カスタム効果',
+    badge: rcAction,
+    badgeActive: rcAction !== 'NONE',
+    defaultOpen: rcAction !== 'NONE' && rcAction !== 'BLOCK'
+  })}
+  ${accordion('sec:melee:modules', '攻撃モジュール', modulesBody, {
+    scope: 'melee',
+    subtitle: '複数同時組み合わせ可能（薙ぎ払い・連鎖・爆発・炎上等）',
+    badge: moduleCards.length ? `${moduleCards.length}個有効` : 'なし',
+    badgeActive: moduleCards.length > 0,
+    defaultOpen: moduleCards.length > 0
+  })}
+  ${accordion('sec:melee:held', '装備時パッシブ', heldBody, {
+    scope: 'melee',
+    subtitle: 'Attribute・所持時ポーション・所持時サウンド',
+    badge: heldCount ? `${heldCount}件` : 'なし',
+    badgeActive: heldCount > 0,
+    defaultOpen: false
+  })}
+  ${accordion('sec:melee:durability', '耐久値・修理制限', durabilityBody, {
+    scope: 'melee',
+    subtitle: '0 にすると耐久値なし（無限）になります',
+    badge: hasDurability ? `最大 ${m.maxDurability}` : '無制限',
+    badgeActive: hasDurability,
+    defaultOpen: hasDurability
+  })}
+  ${accordion('sec:melee:condMod', '条件付き補正', renderWeaponConditionalModifiers(pfx, m.conditionalModifiers), {
+    scope: 'melee',
+    subtitle: '体力・所持パーク・周囲モブ数などの条件で性能変化',
+    badge: condModCount ? `${condModCount}件` : 'なし',
+    badgeActive: condModCount > 0,
+    defaultOpen: condModCount > 0
+  })}
+  ${accordion('sec:melee:fx', '演出・サウンド', fxBody, {
+    scope: 'melee',
+    subtitle: '命中パーティクル・サウンド・追加演出キュー',
+    badge: meleeFxCount ? `追加演出 ${meleeFxCount}件` : (meleeSoundOn || isParticleSet(m.particle) ? '設定あり' : '標準'),
+    badgeActive: meleeFxCount > 0 || meleeSoundOn || isParticleSet(m.particle),
+    defaultOpen: false
+  })}`;
 }
 
 function nestedPrevFieldOpts(prevItem, curItem, key, prevLabel) {
@@ -3073,27 +3332,32 @@ function renderEffectCuesEditor(pfx, cues, title = '追加演出キュー（複�
     const prevItem = prevList[ci] || null;
     const f = k => nestedPrevFieldOpts(prevItem, c, k, prevInfo?.label);
     const labelParts = [c.particle, c.sound].filter(Boolean).join(' + ') || '未設定';
+    const hasDuration = Number(c.durationTicks || 0) > 0;
+    const soundActive = isSoundSet(c.sound);
+    const particleActive = isParticleSet(c.particle);
+    const colorable = isColorableParticle(c.particle, c.particleColor);
+    const dustSized = isDustSizedParticle(c.particle);
     return `<div class="subcard">
       <div class="subcard-head"><strong>演出 #${ci + 1}: ${esc(labelParts)}</strong><div class="inline-actions">${nestedItemRestoreBtn(`${cuePath}.${ci}`, c, prevItem, prevInfo?.label)}<button class="tiny-button danger" data-action="del-nested-arr" data-path="${cuePath}" data-index="${ci}">×</button></div></div>
       <div class="field-grid four">
         ${numberInput(`${cuePath}.${ci}.delayTicks`, '開始遅延 (経過時間)', { min: 0, hint: ticks(c.delayTicks), tip: '発動から鳴り始める（発生し始める）までの待機tick（20tick=1秒）。', ...f('delayTicks') })}
         ${numberInput(`${cuePath}.${ci}.durationTicks`, '継続時間 (0=1回)', { min: 0, hint: ticks(c.durationTicks), tip: '0で1回のみ発生。1以上にするとこのtick数の間、設定間隔で繰り返し発生します。', ...f('durationTicks') })}
-        ${numberInput(`${cuePath}.${ci}.intervalTicks`, '発生間隔', { min: 1, hint: ticks(c.intervalTicks), tip: '継続時間中に何tickごとに発生させるか。', ...f('intervalTicks') })}
-        ${numberInput(`${cuePath}.${ci}.intervalRandomTicks`, '間隔ランダム (±tick)', { min: 0, tip: '毎回の発生間隔に ±指定tick のランダムなゆらぎを加えます。', ...f('intervalRandomTicks') })}
+        ${hasDuration ? numberInput(`${cuePath}.${ci}.intervalTicks`, '発生間隔', { min: 1, hint: ticks(c.intervalTicks), tip: '継続時間中に何tickごとに発生させるか。', ...f('intervalTicks') }) : ''}
+        ${hasDuration ? numberInput(`${cuePath}.${ci}.intervalRandomTicks`, '間隔ランダム (±tick)', { min: 0, tip: '毎回の発生間隔に ±指定tick のランダムなゆらぎを加えます。', ...f('intervalRandomTicks') }) : ''}
         ${numberInput(`${cuePath}.${ci}.chance`, '発生確率 (0.0-1.0)', { min: 0, max: 1, step: 0.05, tip: '各タイミングで実際に発生する確率（1.0=毎回、0.5=50%）。', ...f('chance') })}
         ${textInput(`${cuePath}.${ci}.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds', tip: '再生する Bukkit Sound 名（空欄で音なし）。', ...f('sound') })}
-        ${numberInput(`${cuePath}.${ci}.soundVolume`, '音量', { min: 0, step: 0.05, ...f('soundVolume') })}
-        ${numberInput(`${cuePath}.${ci}.soundVolumeRandom`, '音量ランダム (±)', { min: 0, step: 0.05, tip: '音量に ± のランダム幅を加えます。', ...f('soundVolumeRandom') })}
-        ${numberInput(`${cuePath}.${ci}.soundPitch`, 'ピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05, ...f('soundPitch') })}
-        ${numberInput(`${cuePath}.${ci}.soundPitchRandom`, 'ピッチランダム (±)', { min: 0, step: 0.05, tip: '音程に ± のランダム幅を加えます。', ...f('soundPitchRandom') })}
+        ${soundActive ? numberInput(`${cuePath}.${ci}.soundVolume`, '音量', { min: 0, step: 0.05, ...f('soundVolume') }) : ''}
+        ${soundActive ? numberInput(`${cuePath}.${ci}.soundVolumeRandom`, '音量ランダム (±)', { min: 0, step: 0.05, tip: '音量に ± のランダム幅を加えます。', ...f('soundVolumeRandom') }) : ''}
+        ${soundActive ? numberInput(`${cuePath}.${ci}.soundPitch`, 'ピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05, ...f('soundPitch') }) : ''}
+        ${soundActive ? numberInput(`${cuePath}.${ci}.soundPitchRandom`, 'ピッチランダム (±)', { min: 0, step: 0.05, tip: '音程に ± のランダム幅を加えます。', ...f('soundPitchRandom') }) : ''}
         ${textInput(`${cuePath}.${ci}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: '発生させる Bukkit Particle 名（空欄でパーティクルなし）。色付きにする場合は DUST 等を指定してください。', ...f('particle') })}
-        ${colorInput(`${cuePath}.${ci}.particleColor`, 'パーティクル色', f('particleColor'))}
-        ${numberInput(`${cuePath}.${ci}.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, max: 4, step: 0.1, default: 1, ...f('particleSize') })}
-        ${numberInput(`${cuePath}.${ci}.particleCount`, '粒子数', { min: 1, ...f('particleCount') })}
-        ${numberInput(`${cuePath}.${ci}.particleOffsetX`, '拡散 X', { min: 0, step: 0.1, ...f('particleOffsetX') })}
-        ${numberInput(`${cuePath}.${ci}.particleOffsetY`, '拡散 Y', { min: 0, step: 0.1, ...f('particleOffsetY') })}
-        ${numberInput(`${cuePath}.${ci}.particleOffsetZ`, '拡散 Z', { min: 0, step: 0.1, ...f('particleOffsetZ') })}
-        ${numberInput(`${cuePath}.${ci}.particleSpeed`, '粒子速度', { min: 0, step: 0.02, ...f('particleSpeed') })}
+        ${colorable ? colorInput(`${cuePath}.${ci}.particleColor`, 'パーティクル色', f('particleColor')) : ''}
+        ${dustSized ? numberInput(`${cuePath}.${ci}.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, max: 4, step: 0.1, default: 1, ...f('particleSize') }) : ''}
+        ${particleActive ? numberInput(`${cuePath}.${ci}.particleCount`, '粒子数', { min: 1, ...f('particleCount') }) : ''}
+        ${particleActive ? numberInput(`${cuePath}.${ci}.particleOffsetX`, '拡散 X', { min: 0, step: 0.1, ...f('particleOffsetX') }) : ''}
+        ${particleActive ? numberInput(`${cuePath}.${ci}.particleOffsetY`, '拡散 Y', { min: 0, step: 0.1, ...f('particleOffsetY') }) : ''}
+        ${particleActive ? numberInput(`${cuePath}.${ci}.particleOffsetZ`, '拡散 Z', { min: 0, step: 0.1, ...f('particleOffsetZ') }) : ''}
+        ${particleActive ? numberInput(`${cuePath}.${ci}.particleSpeed`, '粒子速度', { min: 0, step: 0.02, ...f('particleSpeed') }) : ''}
       </div>
     </div>`;
   }).join('');
@@ -3209,13 +3473,14 @@ function renderWeaponForm(w, i) {
     </div>`);
   }
   if (activeModules.chain) {
+    const useChainFixed = (w.chainDamage ?? -1) >= 0;
     moduleCards.push(`<div class="subcard">
       <div class="subcard-head"><strong>連鎖電撃 ${helpTip('命中した敵から周囲の別の敵へ電撃のように追加ヒットが連鎖します。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="chain" data-enable="false">×</button></div>
       <div class="field-grid three">
         ${numberInput(`${pfx}.chainTargets`, '連鎖数', { min: 0, tip: '初弾後に連鎖する最大敵数。' })}
         ${numberInput(`${pfx}.chainRadius`, '連鎖半径', { min: 0, step: 0.5, tip: '次の敵を探す距離（ブロック）。' })}
-        ${numberInput(`${pfx}.chainDamageMultiplier`, '連鎖ダメージ倍率', { min: 0, step: 0.1, tip: '連鎖固定ダメージが -1 のときに基礎ダメージへ掛ける倍率。' })}
-        ${numberInput(`${pfx}.chainDamage`, '連鎖固定ダメージ (-1で倍率使用)', { min: -1, step: 0.5, tip: '0以上で固定ダメージを指定、-1なら上の倍率を使用。' })}
+        ${numberInput(`${pfx}.chainDamage`, '連鎖固定ダメージ (-1で倍率使用)', { min: -1, step: 0.5, tip: '0以上で固定ダメージを指定、-1なら下の倍率を使用。' })}
+        ${!useChainFixed ? numberInput(`${pfx}.chainDamageMultiplier`, '連鎖ダメージ倍率', { min: 0, step: 0.1, tip: '連鎖固定ダメージが -1 のときに基礎ダメージへ掛ける倍率。' }) : ''}
         ${numberInput(`${pfx}.chainKnockback`, '連鎖ノックバック (-1で通常)', { min: -1, step: 0.1, tip: '連鎖ヒット時のノックバック。-1で武器の通常ノックバックを使用。' })}
         ${checkInput(`${pfx}.chainGold`, '連鎖Gold', { text: '連鎖ヒットでもGold付与', tip: 'ONにすると連鎖で当たった敵からも命中Goldを獲得します。' })}
       </div>
@@ -3328,101 +3593,185 @@ function renderWeaponForm(w, i) {
    .map(([k, label, titleText]) => btn('toggle-weapon-module', `＋ ${label}`, 'secondary small', `data-path="${pfx}" data-module="${k}" data-enable="true" title="${esc(titleText)}"`))
    .join('');
 
+  const resolvedDelivery = delivery || (mode === 'PROJECTILE_EXPLOSIVE' || mode === 'PROJECTILE_EFFECT' ? 'PROJECTILE' : mode === 'SPECIAL' ? 'SPECIAL' : 'HITSCAN');
+  const isSpecialDelivery = resolvedDelivery === 'SPECIAL';
+  const hasDurability = (w.maxDurability || 0) > 0;
+  const heldCount = (w.itemAttributes || []).length + (w.heldPotionEffects || []).length + (w.heldSounds || []).length + (w.exclusionGroup ? 1 : 0) + (w.incompatibleIds || []).length;
+  const condModCount = (w.conditionalModifiers || []).length;
+  const fxCount = (w.effectCues || []).length + (w.hitEffectCues || []).length + (w.criticalHitEffectCues || []).length;
+  const fxBadge = fxCount ? `追加演出 ${fxCount}件` : (isSoundSet(w.sound) || isParticleSet(w.particle) ? '設定あり' : '標準');
+
+  const basicBody = `
+  ${segment('識別・見た目', `
+    <div class="field-grid three">
+      ${textInput(`${pfx}.weaponId`, '武器ID', { mono: true, tip: 'ショップや初期武器で参照するID。' })}
+      ${textInput(`${pfx}.displayName`, '表示名', { tip: 'アイテム名やショップ表示名（&色コード可）。' })}
+      ${textInput(`${pfx}.material`, '素材', { mono: true, datalist: 'dl-materials', tip: '銃アイコンとなるBukkit Material名。' })}
+    </div>
+    <div class="field-grid" style="margin-top:8px">
+      ${textareaLinesInput(`${pfx}.lore`, '武器Lore（任意・1行ごと）', { span: 2, rows: 2, placeholder: '空欄可（&色コード可）。下の自動ステータス行の上に表示されます。' })}
+    </div>
+  `)}
+  ${segment('射撃・弾薬・性能', `
+    <div class="field-grid three">
+      ${selectInput(`${pfx}.fireMode`, '射撃モード', fireModeChoices(w.fireMode, false), { tip: FIRE_MODE_TIP })}
+      ${selectInput(`${pfx}.deliveryMode`, '発射方式（排他）', ENUMS.deliveryMode, { tip: '排他的な弾の発射方式を選択します：\n・自動: 射撃モード名から自動推論\n・HITSCAN: 即着弾（通常の銃・散弾・バースト・連鎖等）\n・PROJECTILE: 飛翔体（雪玉などの実体弾を発射）\n・SPECIAL: 周囲攻撃（弾を飛ばさず周囲に衝撃波）' })}
+      ${numberInput(`${pfx}.damage`, '基礎ダメージ', { min: 0.1, step: 0.5, tip: '1発（ショットガンは1ペレット）あたりのダメージ。' })}
+      ${numberInput(`${pfx}.fireCooldownTicks`, '射撃間隔', { min: 0, hint: ticks(w.fireCooldownTicks), tip: '発射ごとのクールダウンtick（20tick=1秒）。' })}
+      ${numberInput(`${pfx}.magazineSize`, 'マガジン装弾数', { min: 1, tip: '1リロードで撃てる弾数。' })}
+      ${!w.infiniteAmmo ? numberInput(`${pfx}.reserveAmmo`, '予備弾薬数', { min: 0, tip: '所持できる予備弾薬の最大数。' }) : ''}
+      ${numberInput(`${pfx}.reloadTicks`, 'リロード時間', { min: 1, hint: ticks(w.reloadTicks), tip: 'リロード完了までにかかるtick。' })}
+      ${!isSpecialDelivery ? numberInput(`${pfx}.range`, '射程距離', { min: 1, step: 1, tip: '弾が届く最大距離（ブロック）。' }) : ''}
+      ${!isSpecialDelivery ? numberInput(`${pfx}.pierceCount`, '貫通数 (-1で無制限)', { min: -1, tip: '1発の弾が敵を貫通できる回数です。\n・0: 貫通しない（1体のみ命中）\n・1: 1回貫通して最大2体に命中\n・-1: 射程内の敵すべてを無制限に貫通' }) : ''}
+      ${numberInput(`${pfx}.knockback`, 'ノックバック', { min: 0, step: 0.1, tip: '命中時にモブを押し戻す強さ。' })}
+    </div>
+  `)}
+  ${segment('ヘッドショット・報酬・動作フラグ', `
+    <div class="field-grid four">
+      ${numberInput(`${pfx}.headshotDamageMultiplier`, 'HSダメージ倍率', { min: 0.1, step: 0.1, tip: 'ヘッドショット時のダメージ倍率。' })}
+      ${numberInput(`${pfx}.headshotKnockbackMultiplier`, 'HSノックバック倍率', { min: 0, step: 0.1, tip: 'ヘッドショット時のノックバック倍率。' })}
+      ${numberInput(`${pfx}.goldPerHit`, '命中Gold', { min: 0, tip: '命中時に獲得するGold。' })}
+      ${numberInput(`${pfx}.headshotGold`, 'ヘッドショットGold (-1で通常と同じ)', { min: -1, tip: 'ヘッドショットで命中したときに獲得するGoldです。-1 にすると通常の「命中Gold」と同じ金額になります。' })}
+    </div>
+    <div class="field-grid four" style="margin-top:8px">
+      ${checkInput(`${pfx}.infiniteAmmo`, '無限弾薬', { text: '弾薬を消費しない', tip: '予備弾が減らなくなります。' })}
+      ${checkInput(`${pfx}.autoReloadOnEmpty`, '自動リロード', { text: '弾切れ時に自動リロード', tip: 'マガジン0になった瞬間に自動でリロード開始します。' })}
+      ${checkInput(`${pfx}.headshotArmorPierce`, 'HS防具貫通', { text: 'HS時に防具無視', tip: 'ヘッドショット時に敵の防御を貫通します。' })}
+      ${checkInput(`${pfx}.canHitPlayersDisguisedAsZombies`, 'ゾンビ姿プレイヤー攻撃', { text: 'ゾンビ姿のプレイヤーを撃てる', tip: 'ONにすると、ゾンビ擬態中の味方プレイヤーにも弾が当たりダメージを与えられるようになります（friendlyFireがOFFでも有効）。' })}
+    </div>
+  `)}`;
+
+  const modulesBody = `
+    ${moduleCards.length ? moduleCards.join('') : '<div class="muted-row">追加モジュールはありません（下のボタンから追加できます）。</div>'}
+    ${addModuleButtons ? `<div class="header-actions" style="margin-top:4px">${addModuleButtons}</div>` : ''}`;
+
+  const heldBody = `
+    ${segment('所持制限・排他グループ', `
+      <div class="field-grid two">
+        ${textInput(`${pfx}.exclusionGroup`, '排他グループ名', { mono: true, placeholder: '例: heavy_weapon' })}
+        ${arrayInput(`${pfx}.incompatibleIds`, '同時所持不可ID (武器/パーク/スキル)', { mono: true, placeholder: '例: rocket_launcher, minigun' })}
+      </div>
+    `)}
+    ${renderWeaponItemAttributes(pfx, w.itemAttributes)}
+    ${renderWeaponHeldPotionEffects(pfx, w.heldPotionEffects)}
+    ${renderWeaponHeldSounds(pfx, w.heldSounds)}`;
+
+  const durabilityBody = `
+    <div class="field-grid three">
+      ${numberInput(`${pfx}.maxDurability`, '最大耐久値 (0=無制限)', { min: 0, tip: '0より大きくするとプラグイン管理の耐久値が有効になります（銃のリロードバーとは別でLoreに表示）。' })}
+      ${hasDurability ? numberInput(`${pfx}.durabilityCostPerShot`, '1発あたりの耐久消費', { min: 0 }) : ''}
+      ${hasDurability ? checkInput(`${pfx}.breakOnZeroDurability`, '耐久0で消滅', { text: '0になると壊れて消える（OFFなら修理まで撃てない）' }) : ''}
+      ${hasDurability ? checkInput(`${pfx}.repairable`, '修理可能', { text: '修理ショップで修理できる' }) : ''}
+      ${hasDurability ? checkInput(`${pfx}.restoreDurabilityOnRepurchase`, '再購入で耐久値回復', { text: '銃ショップ再購入（弾補充）時に耐久も全回復', tip: 'ONにすると、同じ銃のショップを再購入したときに耐久値が最大まで復活します。' }) : ''}
+      ${hasDurability && w.repairable !== false ? arrayInput(`${pfx}.repairShopIds`, '修理可能ショップID (空で全修理所)', { mono: true, tip: 'ここで指定した shopId の REPAIR ショップでのみ修理できるようになります。空欄なら全ての修理所で修理可能です。' }) : ''}
+    </div>`;
+
+  const fireColorable = isColorableParticle(w.particle, w.particleColor);
+  const fireDustSized = isDustSizedParticle(w.particle);
+  const fireSoundOn = isSoundSet(w.sound);
+  const emptySoundOn = isSoundSet(w.emptySound);
+
+  const hitSelfSoundOn = isSoundNotNone(w.hitSelfSound);
+  const hitWorldSoundOn = isSoundSet(w.hitWorldSound);
+  const hitPartOn = isParticleSet(w.hitParticle);
+  const hitColorable = isColorableParticle(w.hitParticle, w.hitParticleColor);
+  const hitDustSized = isDustSizedParticle(w.hitParticle);
+
+  const critSelfSoundOn = isSoundNotNone(w.criticalHitSelfSound);
+  const critWorldSoundOn = isSoundNotNone(w.criticalHitWorldSound) && (isSoundSet(w.criticalHitWorldSound) || hitWorldSoundOn);
+  const critEffectiveParticle = String(w.criticalHitParticle || '').trim().toUpperCase() === 'NONE'
+    ? 'NONE'
+    : (w.criticalHitParticle || w.hitParticle || '');
+  const critPartOn = isParticleSet(critEffectiveParticle);
+  const critColorable = critPartOn && isColorableParticle(critEffectiveParticle, w.criticalHitParticleColor);
+  const critDustSized = critPartOn && isDustSizedParticle(critEffectiveParticle);
+
+  const fxBody = `
+    ${segment('射撃時演出・サウンド', `
+      <div class="field-grid three">
+        ${!isSpecialDelivery ? selectInput(`${pfx}.projectile.type`, '弾道トレイル演出', ENUMS.projectileType, { tip: '銃弾パーティクルの見た目プリセット。' }) : ''}
+        ${textInput(`${pfx}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: 'Bukkit Particle名。色付きにする場合は DUST 等を指定してください。' })}
+        ${fireColorable ? colorInput(`${pfx}.particleColor`, 'パーティクル色') : ''}
+        ${fireDustSized ? numberInput(`${pfx}.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, max: 4, step: 0.1, default: 1 }) : ''}
+        ${textInput(`${pfx}.sound`, '射撃サウンド', { mono: true, datalist: 'dl-sounds', tip: 'Bukkit Sound名。' })}
+        ${fireSoundOn ? numberInput(`${pfx}.soundVolume`, '射撃音量', { min: 0, step: 0.05 }) : ''}
+        ${fireSoundOn ? numberInput(`${pfx}.soundPitch`, '射撃ピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05 }) : ''}
+        ${textInput(`${pfx}.emptySound`, '空撃ちサウンド', { mono: true, datalist: 'dl-sounds' })}
+        ${emptySoundOn ? numberInput(`${pfx}.emptySoundVolume`, '空撃ち音量', { min: 0, step: 0.05 }) : ''}
+        ${emptySoundOn ? numberInput(`${pfx}.emptySoundPitch`, '空撃ちピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05 }) : ''}
+      </div>
+      ${renderEffectCuesEditor(pfx, w.effectCues, '追加演出キュー（射撃時）')}
+    `)}
+    ${segment('通常ヒット時演出・サウンド', `
+      <div class="field-grid three">
+        ${textInput(`${pfx}.hitSelfSound`, 'ヒット音（自分に再生）', { mono: true, datalist: 'dl-sounds', placeholder: '空欄=既定 / NONE=無音', tip: '撃ったプレイヤー本人にのみ聞こえるヒット音。空欄でグローバル設定（ヒット/HS音）、NONE で無音になります。' })}
+        ${hitSelfSoundOn ? numberInput(`${pfx}.hitSelfSoundVolume`, '自分ヒット音量', { min: 0, step: 0.05, default: 1 }) : ''}
+        ${hitSelfSoundOn ? numberInput(`${pfx}.hitSelfSoundPitch`, '自分ヒットピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05, default: 1 }) : ''}
+        ${textInput(`${pfx}.hitWorldSound`, 'ヒット音（ヒット場所で再生）', { mono: true, datalist: 'dl-sounds', placeholder: '空欄でなし', tip: '命中した地点で周囲のプレイヤーにも聞こえるサウンド（空欄で再生しません）。' })}
+        ${hitWorldSoundOn ? numberInput(`${pfx}.hitWorldSoundVolume`, '場所ヒット音量', { min: 0, step: 0.05, default: 1 }) : ''}
+        ${hitWorldSoundOn ? numberInput(`${pfx}.hitWorldSoundPitch`, '場所ヒットピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05, default: 1 }) : ''}
+        ${textInput(`${pfx}.hitParticle`, 'ヒットパーティクル', { mono: true, datalist: 'dl-particles', placeholder: '空欄でなし', tip: '命中地点で発生させる Bukkit Particle 名。' })}
+        ${hitPartOn && hitColorable ? colorInput(`${pfx}.hitParticleColor`, 'ヒットパーティクル色') : ''}
+        ${hitPartOn && hitDustSized ? numberInput(`${pfx}.hitParticleSize`, 'ヒット粒子サイズ (DUST用)', { min: 0.1, step: 0.1, max: 4, default: 1 }) : ''}
+        ${hitPartOn ? numberInput(`${pfx}.hitParticleCount`, 'ヒット粒子数', { min: 1, default: 5 }) : ''}
+      </div>
+      ${renderEffectCuesEditor(pfx, w.hitEffectCues, 'ヒット時追加演出キュー（ヒット場所）', null, 'hitEffectCues')}
+    `)}
+    ${segment('クリティカル（HS）ヒット時演出・サウンド', `
+      <div class="field-grid three">
+        ${textInput(`${pfx}.criticalHitSelfSound`, 'HSヒット音（自分に再生）', { mono: true, datalist: 'dl-sounds', placeholder: '空欄=通常ヒット継承 / NONE=無音', tip: 'ヘッドショット時に撃った本人にのみ聞こえる音。空欄なら上の通常ヒット設定（またはグローバルHS音）、NONE で無音になります。' })}
+        ${critSelfSoundOn ? numberInput(`${pfx}.criticalHitSelfSoundVolume`, 'HS自分ヒット音量', { min: 0, step: 0.05, default: 1 }) : ''}
+        ${critSelfSoundOn ? numberInput(`${pfx}.criticalHitSelfSoundPitch`, 'HS自分ヒットピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05, default: 1 }) : ''}
+        ${textInput(`${pfx}.criticalHitWorldSound`, 'HSヒット音（ヒット場所で再生）', { mono: true, datalist: 'dl-sounds', placeholder: '空欄=通常ヒット継承 / NONE=無音', tip: 'ヘッドショット時に命中地点で周囲に聞こえるサウンド。' })}
+        ${critWorldSoundOn ? numberInput(`${pfx}.criticalHitWorldSoundVolume`, 'HS場所ヒット音量', { min: 0, step: 0.05, default: 1 }) : ''}
+        ${critWorldSoundOn ? numberInput(`${pfx}.criticalHitWorldSoundPitch`, 'HS場所ヒットピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05, default: 1 }) : ''}
+        ${textInput(`${pfx}.criticalHitParticle`, 'HSヒットパーティクル', { mono: true, datalist: 'dl-particles', placeholder: '空欄=通常ヒット継承 / NONE=なし' })}
+        ${critColorable ? colorInput(`${pfx}.criticalHitParticleColor`, 'HSヒットパーティクル色') : ''}
+        ${critDustSized ? numberInput(`${pfx}.criticalHitParticleSize`, 'HSヒット粒子サイズ (DUST用)', { min: 0.1, step: 0.1, max: 4, default: 1 }) : ''}
+        ${critPartOn ? numberInput(`${pfx}.criticalHitParticleCount`, 'HSヒット粒子数', { min: 1, default: 5 }) : ''}
+      </div>
+      ${renderEffectCuesEditor(pfx, w.criticalHitEffectCues, 'HSヒット時追加演出キュー（空で通常ヒット継承）', null, 'criticalHitEffectCues')}
+    `)}`;
+
   return `
+  ${accordionToolbar('weapon')}
   <div class="section-title"><div><h2>基本性能</h2></div></div>
-  <div class="field-grid three">
-    ${textInput(`${pfx}.weaponId`, '武器ID', { mono: true, tip: 'ショップや初期武器で参照するID。' })}
-    ${textInput(`${pfx}.displayName`, '表示名', { tip: 'アイテム名やショップ表示名（&色コード可）。' })}
-    ${textInput(`${pfx}.material`, '素材', { mono: true, datalist: 'dl-materials', tip: '銃アイコンとなるBukkit Material名。' })}
-    ${selectInput(`${pfx}.fireMode`, '射撃モード', fireModeChoices(w.fireMode, false), { tip: FIRE_MODE_TIP })}
-    ${selectInput(`${pfx}.deliveryMode`, '発射方式（排他）', ENUMS.deliveryMode, { tip: '排他的な弾の発射方式を選択します：\n・自動: 射撃モード名から自動推論\n・HITSCAN: 即着弾（通常の銃・散弾・バースト・連鎖等）\n・PROJECTILE: 飛翔体（雪玉などの実体弾を発射）\n・SPECIAL: 周囲攻撃（弾を飛ばさず周囲に衝撃波）' })}
-    ${numberInput(`${pfx}.damage`, '基礎ダメージ', { min: 0.1, step: 0.5, tip: '1発（ショットガンは1ペレット）あたりのダメージ。' })}
-    ${numberInput(`${pfx}.magazineSize`, 'マガジン装弾数', { min: 1, tip: '1リロードで撃てる弾数。' })}
-    ${numberInput(`${pfx}.reserveAmmo`, '予備弾薬数', { min: 0, tip: '所持できる予備弾薬の最大数。' })}
-    ${numberInput(`${pfx}.fireCooldownTicks`, '射撃間隔', { min: 0, hint: ticks(w.fireCooldownTicks), tip: '発射ごとのクールダウンtick（20tick=1秒）。' })}
-    ${numberInput(`${pfx}.reloadTicks`, 'リロード時間', { min: 1, hint: ticks(w.reloadTicks), tip: 'リロード完了までにかかるtick。' })}
-    ${numberInput(`${pfx}.range`, '射程距離', { min: 1, step: 1, tip: '弾が届く最大距離（ブロック）。' })}
-    ${numberInput(`${pfx}.pierceCount`, '貫通数 (-1で無制限)', { min: -1, tip: '1発の弾が敵を貫通できる回数です。\n・0: 貫通しない（1体のみ命中）\n・1: 1回貫通して最大2体に命中\n・-1: 射程内の敵すべてを無制限に貫通' })}
-    ${numberInput(`${pfx}.knockback`, 'ノックバック', { min: 0, step: 0.1, tip: '命中時にモブを押し戻す強さ。' })}
-    ${numberInput(`${pfx}.goldPerHit`, '命中Gold', { min: 0, tip: '命中時に獲得するGold。' })}
-    ${numberInput(`${pfx}.headshotGold`, 'ヘッドショットGold (-1で通常と同じ)', { min: -1, tip: 'ヘッドショットで命中したときに獲得するGoldです。-1 にすると通常の「命中Gold」と同じ金額になります。' })}
-    ${numberInput(`${pfx}.headshotDamageMultiplier`, 'HSダメージ倍率', { min: 0.1, step: 0.1, tip: 'ヘッドショット時のダメージ倍率。' })}
-    ${numberInput(`${pfx}.headshotKnockbackMultiplier`, 'HSノックバック倍率', { min: 0, step: 0.1, tip: 'ヘッドショット時のノックバック倍率。' })}
-  </div>
-  <div class="field-grid three" style="margin-top:10px">
-    ${checkInput(`${pfx}.infiniteAmmo`, '無限弾薬', { text: '弾薬を消費しない', tip: '予備弾が減らなくなります。' })}
-    ${checkInput(`${pfx}.autoReloadOnEmpty`, '自動リロード', { text: '弾切れ時に自動リロード', tip: 'マガジン0になった瞬間に自動でリロード開始します。' })}
-    ${checkInput(`${pfx}.headshotArmorPierce`, 'HS防具貫通', { text: 'HS時に防具無視', tip: 'ヘッドショット時に敵の防御を貫通します。' })}
-    ${checkInput(`${pfx}.canHitPlayersDisguisedAsZombies`, 'ゾンビ姿プレイヤー攻撃', { text: 'ゾンビ姿のプレイヤーを撃てるようにする', tip: 'ONにすると、ゾンビ擬態中の味方プレイヤーにも弾が当たりダメージを与えられるようになります（friendlyFireがOFFでも有効）。' })}
-  </div>
-  <div class="field-grid" style="margin-top:10px">
-    ${textareaLinesInput(`${pfx}.lore`, '武器Lore（任意・1行ごと）', { span: 2, rows: 2, placeholder: '空欄可（&色コード可）。下の自動ステータス行の上に表示されます。' })}
-  </div>
-
-  <div class="section-title"><div><h2>攻撃モジュール（複数同時組み合わせ可能）</h2><p>必要なモジュールだけ追加して自由に組み合わせられます</p></div></div>
-  ${moduleCards.length ? moduleCards.join('') : '<div class="muted-row">追加モジュールはありません（下のボタンから追加できます）。</div>'}
-  ${addModuleButtons ? `<div class="header-actions" style="margin-top:8px">${addModuleButtons}</div>` : ''}
-
-  ${renderWeaponItemAttributes(pfx, w.itemAttributes)}
-  ${renderWeaponHeldPotionEffects(pfx, w.heldPotionEffects)}
-  ${renderWeaponHeldSounds(pfx, w.heldSounds)}
-  <div class="section-title"><div><h2>耐久値・修理制限</h2><p>0 にすると耐久値なし（無限）になります</p></div></div>
-  <div class="field-grid three">
-    ${numberInput(`${pfx}.maxDurability`, '最大耐久値 (0=無制限)', { min: 0, tip: '0より大きくするとプラグイン管理の耐久値が有効になります（銃のリロードバーとは別でLoreに表示）。' })}
-    ${numberInput(`${pfx}.durabilityCostPerShot`, '1発あたりの耐久消費', { min: 0 })}
-    ${checkInput(`${pfx}.breakOnZeroDurability`, '耐久0で消滅', { text: '0になると壊れて消える（OFFなら修理まで撃てない）' })}
-    ${checkInput(`${pfx}.repairable`, '修理可能', { text: '修理ショップで修理できる' })}
-    ${checkInput(`${pfx}.restoreDurabilityOnRepurchase`, '再購入で耐久値回復', { text: '銃ショップ再購入（弾補充）時に耐久も全回復', tip: 'ONにすると、同じ銃のショップを再購入したときに耐久値が最大まで復活します。' })}
-    ${textInput(`${pfx}.exclusionGroup`, '排他グループ名', { mono: true, placeholder: '例: heavy_weapon' })}
-    ${arrayInput(`${pfx}.incompatibleIds`, '同時所持不可ID (武器/パーク/スキル)', { mono: true, placeholder: '例: rocket_launcher, minigun' })}
-    ${arrayInput(`${pfx}.repairShopIds`, '修理可能ショップID (空で全修理所)', { mono: true, tip: 'ここで指定した shopId の REPAIR ショップでのみ修理できるようになります。空欄なら全ての修理所で修理可能です。' })}
-  </div>
-  ${renderWeaponConditionalModifiers(pfx, w.conditionalModifiers)}
-
-  <div class="section-title"><div><h2>演出・サウンド</h2></div></div>
-  <div class="field-grid three">
-    ${selectInput(`${pfx}.projectile.type`, '弾道トレイル演出', ENUMS.projectileType, { tip: '銃弾パーティクルの見た目プリセット。' })}
-    ${textInput(`${pfx}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: 'Bukkit Particle名。色付きにする場合は DUST 等を指定してください。' })}
-    ${colorInput(`${pfx}.particleColor`, 'パーティクル色')}
-    ${numberInput(`${pfx}.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, max: 4, step: 0.1, default: 1 })}
-    ${textInput(`${pfx}.sound`, '射撃サウンド', { mono: true, datalist: 'dl-sounds', tip: 'Bukkit Sound名。' })}
-    ${numberInput(`${pfx}.soundVolume`, '射撃音量', { min: 0, step: 0.05 })}
-    ${numberInput(`${pfx}.soundPitch`, '射撃ピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05 })}
-    ${textInput(`${pfx}.emptySound`, '空撃ちサウンド', { mono: true, datalist: 'dl-sounds' })}
-    ${numberInput(`${pfx}.emptySoundVolume`, '空撃ち音量', { min: 0, step: 0.05 })}
-    ${numberInput(`${pfx}.emptySoundPitch`, '空撃ちピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05 })}
-  </div>
-  ${renderEffectCuesEditor(pfx, w.effectCues, '追加演出キュー（射撃時）')}
-
-  <div class="section-title"><div><h2>ヒット時演出・サウンド</h2><p>銃弾が敵に命中したときの音（撃った本人に再生／ヒット場所で周囲に再生）とパーティクルを設定します</p></div></div>
-  <div class="field-grid three">
-    ${textInput(`${pfx}.hitSelfSound`, 'ヒット音（自分に再生）', { mono: true, datalist: 'dl-sounds', placeholder: '空欄=既定 / NONE=無音', tip: '撃ったプレイヤー本人にのみ聞こえるヒット音。空欄でグローバル設定（ヒット/HS音）、NONE で無音になります。' })}
-    ${numberInput(`${pfx}.hitSelfSoundVolume`, '自分ヒット音量', { min: 0, step: 0.05, default: 1 })}
-    ${numberInput(`${pfx}.hitSelfSoundPitch`, '自分ヒットピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05, default: 1 })}
-    ${textInput(`${pfx}.hitWorldSound`, 'ヒット音（ヒット場所で再生）', { mono: true, datalist: 'dl-sounds', placeholder: '空欄でなし', tip: '命中した地点で周囲のプレイヤーにも聞こえるサウンド（空欄で再生しません）。' })}
-    ${numberInput(`${pfx}.hitWorldSoundVolume`, '場所ヒット音量', { min: 0, step: 0.05, default: 1 })}
-    ${numberInput(`${pfx}.hitWorldSoundPitch`, '場所ヒットピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05, default: 1 })}
-    ${textInput(`${pfx}.hitParticle`, 'ヒットパーティクル', { mono: true, datalist: 'dl-particles', placeholder: '空欄でなし', tip: '命中地点で発生させる Bukkit Particle 名。' })}
-    ${colorInput(`${pfx}.hitParticleColor`, 'ヒットパーティクル色')}
-    ${numberInput(`${pfx}.hitParticleSize`, 'ヒット粒子サイズ (DUST用)', { min: 0.1, step: 0.1, max: 4, default: 1 })}
-    ${numberInput(`${pfx}.hitParticleCount`, 'ヒット粒子数', { min: 1, default: 5 })}
-  </div>
-  ${renderEffectCuesEditor(pfx, w.hitEffectCues, 'ヒット時追加演出キュー（ヒット場所）', null, 'hitEffectCues')}
-
-  <div class="section-title"><div><h2>クリティカル（HS）ヒット時演出・サウンド</h2><p>ヘッドショット命中時の演出です。空欄の項目は上の通常ヒット設定をそのまま引き継ぎます（NONE で無音/非表示）</p></div></div>
-  <div class="field-grid three">
-    ${textInput(`${pfx}.criticalHitSelfSound`, 'HSヒット音（自分に再生）', { mono: true, datalist: 'dl-sounds', placeholder: '空欄=通常ヒット継承 / NONE=無音', tip: 'ヘッドショット時に撃った本人にのみ聞こえる音。空欄なら上の通常ヒット設定（またはグローバルHS音）、NONE で無音になります。' })}
-    ${numberInput(`${pfx}.criticalHitSelfSoundVolume`, 'HS自分ヒット音量', { min: 0, step: 0.05, default: 1 })}
-    ${numberInput(`${pfx}.criticalHitSelfSoundPitch`, 'HS自分ヒットピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05, default: 1 })}
-    ${textInput(`${pfx}.criticalHitWorldSound`, 'HSヒット音（ヒット場所で再生）', { mono: true, datalist: 'dl-sounds', placeholder: '空欄=通常ヒット継承 / NONE=無音', tip: 'ヘッドショット時に命中地点で周囲に聞こえるサウンド。' })}
-    ${numberInput(`${pfx}.criticalHitWorldSoundVolume`, 'HS場所ヒット音量', { min: 0, step: 0.05, default: 1 })}
-    ${numberInput(`${pfx}.criticalHitWorldSoundPitch`, 'HS場所ヒットピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05, default: 1 })}
-    ${textInput(`${pfx}.criticalHitParticle`, 'HSヒットパーティクル', { mono: true, datalist: 'dl-particles', placeholder: '空欄=通常ヒット継承 / NONE=なし' })}
-    ${colorInput(`${pfx}.criticalHitParticleColor`, 'HSヒットパーティクル色')}
-    ${numberInput(`${pfx}.criticalHitParticleSize`, 'HSヒット粒子サイズ (DUST用)', { min: 0.1, step: 0.1, max: 4, default: 1 })}
-    ${numberInput(`${pfx}.criticalHitParticleCount`, 'HSヒット粒子数', { min: 1, default: 5 })}
-  </div>
-  ${renderEffectCuesEditor(pfx, w.criticalHitEffectCues, 'HSヒット時追加演出キュー（空で通常ヒット継承）', null, 'criticalHitEffectCues')}`;
+  ${basicBody}
+  ${accordion('sec:weapon:modules', '攻撃モジュール', modulesBody, {
+    scope: 'weapon',
+    subtitle: '複数同時組み合わせ可能（散弾・バースト・連鎖・爆発・炎上・リコイル等）',
+    badge: moduleCards.length ? `${moduleCards.length}個有効` : 'なし',
+    badgeActive: moduleCards.length > 0,
+    defaultOpen: moduleCards.length > 0
+  })}
+  ${accordion('sec:weapon:held', '装備時パッシブ・所持制限', heldBody, {
+    scope: 'weapon',
+    subtitle: '排他グループ・Attribute・所持時ポーション・所持時サウンド',
+    badge: heldCount ? `${heldCount}件` : 'なし',
+    badgeActive: heldCount > 0,
+    defaultOpen: false
+  })}
+  ${accordion('sec:weapon:durability', '耐久値・修理設定', durabilityBody, {
+    scope: 'weapon',
+    subtitle: '0 にすると耐久値なし（無限）になります',
+    badge: hasDurability ? `最大 ${w.maxDurability}` : '無制限',
+    badgeActive: hasDurability,
+    defaultOpen: hasDurability
+  })}
+  ${accordion('sec:weapon:condMod', '条件付き補正', renderWeaponConditionalModifiers(pfx, w.conditionalModifiers), {
+    scope: 'weapon',
+    subtitle: '体力・所持パーク・周囲モブ数などの条件で性能変化',
+    badge: condModCount ? `${condModCount}件` : 'なし',
+    badgeActive: condModCount > 0,
+    defaultOpen: condModCount > 0
+  })}
+  ${accordion('sec:weapon:fx', '演出・サウンド', fxBody, {
+    scope: 'weapon',
+    subtitle: '射撃時・通常ヒット・クリティカル(HS)のパーティクルとサウンド',
+    badge: fxBadge,
+    badgeActive: fxCount > 0 || isSoundSet(w.sound) || isParticleSet(w.particle),
+    defaultOpen: false
+  })}`;
 }
 
 function resolveUltimateStats(baseWeapon, u) {
@@ -3836,13 +4185,14 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
     </div>`);
   }
   if (activeModules.chain) {
+    const useChainFixed = (u.chainDamage ?? -2) >= 0;
     moduleCards.push(`<div class="subcard">
       <div class="subcard-head"><strong>連鎖電撃 ${helpTip('×で元武器からの継承（-1 / -2 / null）に戻します。')}</strong><div class="inline-actions">${moduleRestoreBtn('chain')}<button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="chain" data-enable="false" data-ultimate="true">×</button></div></div>
       <div class="field-grid three">
         ${numberInput(`${pfx}.chainTargets`, '連鎖数 (-1で継承)', { min: -1, ...fOpts('chainTargets') })}
         ${numberInput(`${pfx}.chainRadius`, '連鎖半径 (-1で継承)', { min: -1, step: 0.5, ...fOpts('chainRadius') })}
-        ${numberInput(`${pfx}.chainDamageMultiplier`, '連鎖ダメージ倍率 (-1で継承)', { min: -1, step: 0.1, ...fOpts('chainDamageMultiplier') })}
         ${numberInput(`${pfx}.chainDamage`, '連鎖固定ダメージ (-2継承/-1倍率)', { min: -2, step: 0.5, ...fOpts('chainDamage') })}
+        ${!useChainFixed ? numberInput(`${pfx}.chainDamageMultiplier`, '連鎖ダメージ倍率 (-1で継承)', { min: -1, step: 0.1, ...fOpts('chainDamageMultiplier') }) : ''}
         ${numberInput(`${pfx}.chainKnockback`, '連鎖ノックバック (-2継承/-1通常)', { min: -2, step: 0.1, ...fOpts('chainKnockback') })}
         ${triBoolInput(`${pfx}.chainGold`, '連鎖Gold (nullで継承)', fOpts('chainGold'))}
       </div>
@@ -3974,85 +4324,149 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
     : '';
   const prevArrInfo = key => prevSource && Array.isArray(prevSource[key]) ? { label: prevLabel || '前段階', list: prevSource[key] } : null;
 
+  const isSpecialDelivery = resolvedDelivery === 'SPECIAL' || (!resolvedDelivery && resolvedMode === 'SPECIAL');
+  const heldCount = (u.itemAttributes || []).length + (u.heldPotionEffects || []).length + (u.heldSounds || []).length;
+  const fxCount = (u.effectCues || []).length + (u.hitEffectCues || []).length + (u.criticalHitEffectCues || []).length;
+
+  const fireEffParticle = u.particle || baseWeapon?.particle || '';
+  const fireColorable = isColorableParticle(fireEffParticle, u.particleColor);
+  const fireDustSized = isDustSizedParticle(fireEffParticle);
+  const fireSoundOn = isSoundNotNone(u.sound);
+
+  const hitSelfSoundOn = isSoundNotNone(u.hitSelfSound);
+  const hitWorldSoundOn = isSoundNotNone(u.hitWorldSound);
+  const hitEffParticle = u.hitParticle || baseWeapon?.hitParticle || '';
+  const hitPartNotNone = String(u.hitParticle || '').trim().toUpperCase() !== 'NONE';
+  const hitColorable = hitPartNotNone && isColorableParticle(hitEffParticle, u.hitParticleColor);
+  const hitDustSized = hitPartNotNone && isDustSizedParticle(hitEffParticle);
+
+  const critSelfSoundOn = isSoundNotNone(u.criticalHitSelfSound);
+  const critWorldSoundOn = isSoundNotNone(u.criticalHitWorldSound);
+  const critEffParticle = u.criticalHitParticle || u.hitParticle || baseWeapon?.criticalHitParticle || baseWeapon?.hitParticle || '';
+  const critPartNotNone = String(u.criticalHitParticle || '').trim().toUpperCase() !== 'NONE';
+  const critColorable = critPartNotNone && isColorableParticle(critEffParticle, u.criticalHitParticleColor);
+  const critDustSized = critPartNotNone && isDustSizedParticle(critEffParticle);
+
+  const basicBody = `
+  ${segment('識別・見た目', `
+    <div class="field-grid three">
+      ${!u.weaponId ? selectInput(`${pfx}.weaponId`, '元武器ID（未設定）', weaponChoices(true), { tip: 'この空データに元武器を割り当てるか、下の「このティアを削除」で削除できます。' }) : ''}
+      ${numberInput(`${pfx}.level`, '強化レベル (1〜)', { min: 1, tip: '1から連番で段階を設定します。' })}
+      ${textInput(`${pfx}.displayName`, '強化後表示名', { tip: 'アイテム名やショップ表示名（&色コード可）。例: &6Ultimate Pistol', ...fOpts('displayName') })}
+    </div>
+    <div class="field-grid" style="margin-top:8px">
+      ${textareaLinesInput(`${pfx}.lore`, '強化後Lore（空で元武器から継承）', { span: 2, rows: 2, placeholder: '空欄で元武器のLoreを継承します。', ...fOpts('lore') })}
+    </div>
+  `)}
+  ${segment('射撃・弾薬・性能', `
+    <div class="field-grid three">
+      ${selectInput(`${pfx}.fireMode`, '射撃モード (空で継承)', fireModeChoices(u.fireMode, true), { tip: FIRE_MODE_ULTIMATE_TIP, ...fOpts('fireMode') })}
+      ${selectInput(`${pfx}.deliveryMode`, '発射方式（排他・空で継承）', ENUMS.deliveryMode, { tip: '排他的な弾の発射方式を指定します：\n・自動: 射撃モード名から自動推論（空欄時は元武器継承）\n・HITSCAN: 即着弾\n・PROJECTILE: 飛翔体\n・SPECIAL: 周囲攻撃', ...fOpts('deliveryMode') })}
+      ${numberInput(`${pfx}.damage`, '基礎ダメージ', { min: 0.1, step: 0.5, tip: '1発（ショットガンは1ペレット）あたりの基礎ダメージ。', ...fOpts('damage') })}
+      ${numberInput(`${pfx}.fireCooldownTicks`, '射撃間隔', { min: 0, hint: ticks(u.fireCooldownTicks), tip: '発射ごとのクールダウンtick（20tick=1秒）。', ...fOpts('fireCooldownTicks') })}
+      ${numberInput(`${pfx}.magazineSize`, 'マガジン装弾数', { min: 1, tip: '1リロードで撃てる弾数。', ...fOpts('magazineSize') })}
+      ${u.infiniteAmmo !== true ? numberInput(`${pfx}.reserveAmmo`, '予備弾薬数', { min: 0, tip: '所持できる予備弾薬の最大数。', ...fOpts('reserveAmmo') }) : ''}
+      ${numberInput(`${pfx}.reloadTicks`, 'リロード時間', { min: 1, hint: ticks(u.reloadTicks), tip: 'リロード完了までにかかるtick（20tick=1秒）。', ...fOpts('reloadTicks') })}
+      ${!isSpecialDelivery ? numberInput(`${pfx}.range`, '射程距離', { min: 1, step: 1, tip: '弾が届く最大距離（ブロック）。', ...fOpts('range') }) : ''}
+      ${!isSpecialDelivery ? numberInput(`${pfx}.pierceCount`, '貫通数 (-2で継承/-1無制限)', { min: -2, tip: '1発の弾が敵を貫通できる回数です。\n・-2: 元武器から継承\n・0: 貫通しない\n・1以上: 指定回数貫通\n・-1: 無制限に貫通', ...fOpts('pierceCount') }) : ''}
+      ${numberInput(`${pfx}.knockback`, 'ノックバック (-1で継承)', { min: -1, step: 0.1, tip: '命中時にモブを押し戻す強さ（-1で元武器から継承）。', ...fOpts('knockback') })}
+    </div>
+  `)}
+  ${segment('ヘッドショット・報酬・動作フラグ', `
+    <div class="field-grid four">
+      ${numberInput(`${pfx}.headshotDamageMultiplier`, 'HSダメージ倍率 (-1で継承)', { min: -1, step: 0.1, tip: 'ヘッドショット時のダメージ倍率（-1で元武器から継承）。', ...fOpts('headshotDamageMultiplier') })}
+      ${numberInput(`${pfx}.headshotKnockbackMultiplier`, 'HSノックバック倍率 (-1で継承)', { min: -1, step: 0.1, tip: 'ヘッドショット時のノックバック倍率（-1で元武器から継承）。', ...fOpts('headshotKnockbackMultiplier') })}
+      ${numberInput(`${pfx}.goldPerHit`, '命中Gold', { min: 0, tip: '命中時に獲得するGold。', ...fOpts('goldPerHit') })}
+      ${numberInput(`${pfx}.headshotGold`, 'HS Gold (-2継承/-1通常)', { min: -2, tip: 'ヘッドショット命中時の獲得Gold（-2で元武器継承、-1で命中Goldと同額）。', ...fOpts('headshotGold') })}
+    </div>
+    <div class="field-grid four" style="margin-top:8px">
+      ${triBoolInput(`${pfx}.infiniteAmmo`, '無限弾薬 (nullで継承)', { tip: 'trueにすると予備弾が減らなくなります（nullで元武器から継承）。', ...fOpts('infiniteAmmo') })}
+      ${triBoolInput(`${pfx}.autoReloadOnEmpty`, '自動リロード (nullで継承)', { tip: 'trueにするとマガジン0で自動リロードを開始します（nullで元武器から継承）。', ...fOpts('autoReloadOnEmpty') })}
+      ${triBoolInput(`${pfx}.headshotArmorPierce`, 'HS防具貫通 (nullで継承)', { tip: 'trueにするとヘッドショット時に敵の防具を貫通します（nullで元武器から継承）。', ...fOpts('headshotArmorPierce') })}
+      ${triBoolInput(`${pfx}.canHitPlayersDisguisedAsZombies`, 'ゾンビ姿プレイヤー攻撃 (nullで継承)', { tip: 'trueにするとゾンビ擬態中の味方プレイヤーにも弾が当たりダメージを与えられます（nullで元武器から継承）。', ...fOpts('canHitPlayersDisguisedAsZombies') })}
+    </div>
+  `)}`;
+
+  const modulesBody = `
+    ${moduleCards.length ? moduleCards.join('') : '<div class="muted-row">上書きモジュールはありません（元武器のモジュール設定を継承中）。</div>'}
+    ${addModuleButtons ? `<div class="header-actions" style="margin-top:4px">${addModuleButtons}</div>` : ''}`;
+
+  const heldBody = `
+    ${renderWeaponItemAttributes(pfx, u.itemAttributes, prevArrInfo('itemAttributes'))}
+    ${renderWeaponHeldPotionEffects(pfx, u.heldPotionEffects, prevArrInfo('heldPotionEffects'))}
+    ${renderWeaponHeldSounds(pfx, u.heldSounds, prevArrInfo('heldSounds'))}`;
+
+  const fxBody = `
+    ${segment('射撃時演出・サウンド', `
+      <div class="field-grid three">
+        ${textInput(`${pfx}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: '銃弾トレイルや命中時に表示する Bukkit Particle 名。色付きにする場合は DUST 等を指定してください。', ...fOpts('particle') })}
+        ${fireColorable ? colorInput(`${pfx}.particleColor`, 'パーティクル色', fOpts('particleColor')) : ''}
+        ${fireDustSized ? numberInput(`${pfx}.particleSize`, '粒子サイズ (-1で継承)', { min: -1, max: 4, step: 0.1, ...fOpts('particleSize') }) : ''}
+        ${textInput(`${pfx}.sound`, '射撃サウンド', { mono: true, datalist: 'dl-sounds', tip: '射撃時に再生する Bukkit Sound 名。', ...fOpts('sound') })}
+        ${fireSoundOn ? numberInput(`${pfx}.soundVolume`, '射撃音量 (-1で継承)', { min: -1, step: 0.05, tip: '射撃サウンドの音量（-1で元武器から継承）。', ...fOpts('soundVolume') }) : ''}
+        ${fireSoundOn ? numberInput(`${pfx}.soundPitch`, '射撃ピッチ (-1で継承)', { min: -1, max: 2, step: 0.05, tip: '射撃サウンドの音程 0.5〜2.0（-1で元武器から継承）。', ...fOpts('soundPitch') }) : ''}
+      </div>
+      ${renderEffectCuesEditor(pfx, u.effectCues, '追加演出キュー（射撃時・空で元武器継承）', prevArrInfo('effectCues'))}
+    `)}
+    ${segment('通常ヒット時演出・サウンド（空欄 / -1 で元武器継承）', `
+      <div class="field-grid three">
+        ${textInput(`${pfx}.hitSelfSound`, 'ヒット音（自分に再生）', { mono: true, datalist: 'dl-sounds', placeholder: '空欄で継承 / NONE=無音', ...fOpts('hitSelfSound') })}
+        ${hitSelfSoundOn ? numberInput(`${pfx}.hitSelfSoundVolume`, '自分ヒット音量 (-1で継承)', { min: -1, step: 0.05, ...fOpts('hitSelfSoundVolume') }) : ''}
+        ${hitSelfSoundOn ? numberInput(`${pfx}.hitSelfSoundPitch`, '自分ヒットピッチ (-1で継承)', { min: -1, max: 2, step: 0.05, ...fOpts('hitSelfSoundPitch') }) : ''}
+        ${textInput(`${pfx}.hitWorldSound`, 'ヒット音（ヒット場所で再生）', { mono: true, datalist: 'dl-sounds', placeholder: '空欄で継承', ...fOpts('hitWorldSound') })}
+        ${hitWorldSoundOn ? numberInput(`${pfx}.hitWorldSoundVolume`, '場所ヒット音量 (-1で継承)', { min: -1, step: 0.05, ...fOpts('hitWorldSoundVolume') }) : ''}
+        ${hitWorldSoundOn ? numberInput(`${pfx}.hitWorldSoundPitch`, '場所ヒットピッチ (-1で継承)', { min: -1, max: 2, step: 0.05, ...fOpts('hitWorldSoundPitch') }) : ''}
+        ${textInput(`${pfx}.hitParticle`, 'ヒットパーティクル', { mono: true, datalist: 'dl-particles', ...fOpts('hitParticle') })}
+        ${hitColorable ? colorInput(`${pfx}.hitParticleColor`, 'ヒットパーティクル色', fOpts('hitParticleColor')) : ''}
+        ${hitDustSized ? numberInput(`${pfx}.hitParticleSize`, 'ヒット粒子サイズ (-1で継承)', { min: -1, step: 0.1, ...fOpts('hitParticleSize') }) : ''}
+        ${hitPartNotNone ? numberInput(`${pfx}.hitParticleCount`, 'ヒット粒子数 (-1で継承)', { min: -1, ...fOpts('hitParticleCount') }) : ''}
+      </div>
+      ${renderEffectCuesEditor(pfx, u.hitEffectCues, 'ヒット時追加演出キュー（ヒット場所・空で元武器継承）', prevArrInfo('hitEffectCues'), 'hitEffectCues')}
+    `)}
+    ${segment('クリティカル（HS）ヒット時演出・サウンド（空欄 / -1 で元武器継承）', `
+      <div class="field-grid three">
+        ${textInput(`${pfx}.criticalHitSelfSound`, 'HSヒット音（自分に再生）', { mono: true, datalist: 'dl-sounds', placeholder: '空欄で継承 / NONE=無音', ...fOpts('criticalHitSelfSound') })}
+        ${critSelfSoundOn ? numberInput(`${pfx}.criticalHitSelfSoundVolume`, 'HS自分ヒット音量 (-1で継承)', { min: -1, step: 0.05, ...fOpts('criticalHitSelfSoundVolume') }) : ''}
+        ${critSelfSoundOn ? numberInput(`${pfx}.criticalHitSelfSoundPitch`, 'HS自分ヒットピッチ (-1で継承)', { min: -1, max: 2, step: 0.05, ...fOpts('criticalHitSelfSoundPitch') }) : ''}
+        ${textInput(`${pfx}.criticalHitWorldSound`, 'HSヒット音（ヒット場所で再生）', { mono: true, datalist: 'dl-sounds', placeholder: '空欄で継承 / NONE=無音', ...fOpts('criticalHitWorldSound') })}
+        ${critWorldSoundOn ? numberInput(`${pfx}.criticalHitWorldSoundVolume`, 'HS場所ヒット音量 (-1で継承)', { min: -1, step: 0.05, ...fOpts('criticalHitWorldSoundVolume') }) : ''}
+        ${critWorldSoundOn ? numberInput(`${pfx}.criticalHitWorldSoundPitch`, 'HS場所ヒットピッチ (-1で継承)', { min: -1, max: 2, step: 0.05, ...fOpts('criticalHitWorldSoundPitch') }) : ''}
+        ${textInput(`${pfx}.criticalHitParticle`, 'HSヒットパーティクル', { mono: true, datalist: 'dl-particles', ...fOpts('criticalHitParticle') })}
+        ${critColorable ? colorInput(`${pfx}.criticalHitParticleColor`, 'HSヒットパーティクル色', fOpts('criticalHitParticleColor')) : ''}
+        ${critDustSized ? numberInput(`${pfx}.criticalHitParticleSize`, 'HSヒット粒子サイズ (-1で継承)', { min: -1, step: 0.1, ...fOpts('criticalHitParticleSize') }) : ''}
+        ${critPartNotNone ? numberInput(`${pfx}.criticalHitParticleCount`, 'HSヒット粒子数 (-1で継承)', { min: -1, ...fOpts('criticalHitParticleCount') }) : ''}
+      </div>
+      ${renderEffectCuesEditor(pfx, u.criticalHitEffectCues, 'HSヒット時追加演出キュー（空で元武器継承）', prevArrInfo('criticalHitEffectCues'), 'criticalHitEffectCues')}
+    `)}`;
+
   return `${downgradeBanner}
   <div class="callout"><strong>継承ルール:</strong> <code>-1</code>（貫通数・HS Gold・連鎖ダメ等は <code>-2</code>）または空欄の項目は、元武器の定義を自動継承します。各欄の下に <strong>${esc(prevLabel || '前段階')}</strong> の値を表示しており、変更時は「↺ 復元」で戻せます。</div>
+  ${accordionToolbar('ultimate')}
   <div class="section-title"><div><h2>基本性能</h2></div>${restoreBasicBtn}</div>
-  <div class="field-grid three">
-    ${!u.weaponId ? selectInput(`${pfx}.weaponId`, '元武器ID（未設定）', weaponChoices(true), { tip: 'この空データに元武器を割り当てるか、下の「このティアを削除」で削除できます。' }) : ''}
-    ${numberInput(`${pfx}.level`, '強化レベル (1〜)', { min: 1, tip: '1から連番で段階を設定します。' })}
-    ${textInput(`${pfx}.displayName`, '強化後表示名', { tip: 'アイテム名やショップ表示名（&色コード可）。例: &6Ultimate Pistol', ...fOpts('displayName') })}
-    ${selectInput(`${pfx}.fireMode`, '射撃モード (空で継承)', fireModeChoices(u.fireMode, true), { tip: FIRE_MODE_ULTIMATE_TIP, ...fOpts('fireMode') })}
-    ${selectInput(`${pfx}.deliveryMode`, '発射方式（排他・空で継承）', ENUMS.deliveryMode, { tip: '排他的な弾の発射方式を指定します：\n・自動: 射撃モード名から自動推論（空欄時は元武器継承）\n・HITSCAN: 即着弾\n・PROJECTILE: 飛翔体\n・SPECIAL: 周囲攻撃', ...fOpts('deliveryMode') })}
-    ${numberInput(`${pfx}.damage`, '基礎ダメージ', { min: 0.1, step: 0.5, tip: '1発（ショットガンは1ペレット）あたりの基礎ダメージ。', ...fOpts('damage') })}
-    ${numberInput(`${pfx}.magazineSize`, 'マガジン装弾数', { min: 1, tip: '1リロードで撃てる弾数。', ...fOpts('magazineSize') })}
-    ${numberInput(`${pfx}.reserveAmmo`, '予備弾薬数', { min: 0, tip: '所持できる予備弾薬の最大数。', ...fOpts('reserveAmmo') })}
-    ${numberInput(`${pfx}.fireCooldownTicks`, '射撃間隔', { min: 0, hint: ticks(u.fireCooldownTicks), tip: '発射ごとのクールダウンtick（20tick=1秒）。', ...fOpts('fireCooldownTicks') })}
-    ${numberInput(`${pfx}.reloadTicks`, 'リロード時間', { min: 1, hint: ticks(u.reloadTicks), tip: 'リロード完了までにかかるtick（20tick=1秒）。', ...fOpts('reloadTicks') })}
-    ${numberInput(`${pfx}.range`, '射程距離', { min: 1, step: 1, tip: '弾が届く最大距離（ブロック）。', ...fOpts('range') })}
-    ${numberInput(`${pfx}.pierceCount`, '貫通数 (-2で継承/-1無制限)', { min: -2, tip: '1発の弾が敵を貫通できる回数です。\n・-2: 元武器から継承\n・0: 貫通しない\n・1以上: 指定回数貫通\n・-1: 無制限に貫通', ...fOpts('pierceCount') })}
-    ${numberInput(`${pfx}.knockback`, 'ノックバック (-1で継承)', { min: -1, step: 0.1, tip: '命中時にモブを押し戻す強さ（-1で元武器から継承）。', ...fOpts('knockback') })}
-    ${numberInput(`${pfx}.goldPerHit`, '命中Gold', { min: 0, tip: '命中時に獲得するGold。', ...fOpts('goldPerHit') })}
-    ${numberInput(`${pfx}.headshotGold`, 'HS Gold (-2継承/-1通常)', { min: -2, tip: 'ヘッドショット命中時の獲得Gold（-2で元武器継承、-1で命中Goldと同額）。', ...fOpts('headshotGold') })}
-    ${numberInput(`${pfx}.headshotDamageMultiplier`, 'HSダメージ倍率 (-1で継承)', { min: -1, step: 0.1, tip: 'ヘッドショット時のダメージ倍率（-1で元武器から継承）。', ...fOpts('headshotDamageMultiplier') })}
-    ${numberInput(`${pfx}.headshotKnockbackMultiplier`, 'HSノックバック倍率 (-1で継承)', { min: -1, step: 0.1, tip: 'ヘッドショット時のノックバック倍率（-1で元武器から継承）。', ...fOpts('headshotKnockbackMultiplier') })}
-  </div>
-  <div class="field-grid three" style="margin-top:10px">
-    ${triBoolInput(`${pfx}.infiniteAmmo`, '無限弾薬 (nullで継承)', { tip: 'trueにすると予備弾が減らなくなります（nullで元武器から継承）。', ...fOpts('infiniteAmmo') })}
-    ${triBoolInput(`${pfx}.autoReloadOnEmpty`, '自動リロード (nullで継承)', { tip: 'trueにするとマガジン0で自動リロードを開始します（nullで元武器から継承）。', ...fOpts('autoReloadOnEmpty') })}
-    ${triBoolInput(`${pfx}.headshotArmorPierce`, 'HS防具貫通 (nullで継承)', { tip: 'trueにするとヘッドショット時に敵の防具を貫通します（nullで元武器から継承）。', ...fOpts('headshotArmorPierce') })}
-    ${triBoolInput(`${pfx}.canHitPlayersDisguisedAsZombies`, 'ゾンビ姿プレイヤー攻撃 (nullで継承)', { tip: 'trueにするとゾンビ擬態中の味方プレイヤーにも弾が当たりダメージを与えられます（nullで元武器から継承）。', ...fOpts('canHitPlayersDisguisedAsZombies') })}
-  </div>
-  <div class="field-grid" style="margin-top:10px">
-    ${textareaLinesInput(`${pfx}.lore`, '強化後Lore（空で元武器から継承）', { span: 2, rows: 2, placeholder: '空欄で元武器のLoreを継承します。', ...fOpts('lore') })}
-  </div>
-
-  <div class="section-title"><div><h2>攻撃モジュール（複数同時組み合わせ可能）</h2><p>変更したいモジュールだけ追加して上書きできます（×で元武器継承に戻ります）</p></div>${restoreAllModulesBtn}</div>
-  ${moduleCards.length ? moduleCards.join('') : '<div class="muted-row">上書きモジュールはありません（元武器のモジュール設定を継承中）。</div>'}
-  ${addModuleButtons ? `<div class="header-actions" style="margin-top:8px">${addModuleButtons}</div>` : ''}
-
-  ${renderWeaponItemAttributes(pfx, u.itemAttributes, prevArrInfo('itemAttributes'))}
-  ${renderWeaponHeldPotionEffects(pfx, u.heldPotionEffects, prevArrInfo('heldPotionEffects'))}
-  ${renderWeaponHeldSounds(pfx, u.heldSounds, prevArrInfo('heldSounds'))}
-  <div class="section-title"><div><h2>演出・サウンド</h2></div>${restoreSoundBtn}</div>
-  <div class="field-grid three">
-    ${textInput(`${pfx}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: '銃弾トレイルや命中時に表示する Bukkit Particle 名。色付きにする場合は DUST 等を指定してください。', ...fOpts('particle') })}
-    ${colorInput(`${pfx}.particleColor`, 'パーティクル色', fOpts('particleColor'))}
-    ${numberInput(`${pfx}.particleSize`, '粒子サイズ (-1で継承)', { min: -1, max: 4, step: 0.1, ...fOpts('particleSize') })}
-    ${textInput(`${pfx}.sound`, '射撃サウンド', { mono: true, datalist: 'dl-sounds', tip: '射撃時に再生する Bukkit Sound 名。', ...fOpts('sound') })}
-    ${numberInput(`${pfx}.soundVolume`, '射撃音量 (-1で継承)', { min: -1, step: 0.05, tip: '射撃サウンドの音量（-1で元武器から継承）。', ...fOpts('soundVolume') })}
-    ${numberInput(`${pfx}.soundPitch`, '射撃ピッチ (-1で継承)', { min: -1, max: 2, step: 0.05, tip: '射撃サウンドの音程 0.5〜2.0（-1で元武器から継承）。', ...fOpts('soundPitch') })}
-  </div>
-  ${renderEffectCuesEditor(pfx, u.effectCues, '追加演出キュー（射撃時・空で元武器継承）', prevArrInfo('effectCues'))}
-
-  <div class="section-title"><div><h2>ヒット時演出・サウンド（空欄 / -1 で元武器継承）</h2></div></div>
-  <div class="field-grid three">
-    ${textInput(`${pfx}.hitSelfSound`, 'ヒット音（自分に再生）', { mono: true, datalist: 'dl-sounds', placeholder: '空欄で継承 / NONE=無音', ...fOpts('hitSelfSound') })}
-    ${numberInput(`${pfx}.hitSelfSoundVolume`, '自分ヒット音量 (-1で継承)', { min: -1, step: 0.05, ...fOpts('hitSelfSoundVolume') })}
-    ${numberInput(`${pfx}.hitSelfSoundPitch`, '自分ヒットピッチ (-1で継承)', { min: -1, max: 2, step: 0.05, ...fOpts('hitSelfSoundPitch') })}
-    ${textInput(`${pfx}.hitWorldSound`, 'ヒット音（ヒット場所で再生）', { mono: true, datalist: 'dl-sounds', placeholder: '空欄で継承', ...fOpts('hitWorldSound') })}
-    ${numberInput(`${pfx}.hitWorldSoundVolume`, '場所ヒット音量 (-1で継承)', { min: -1, step: 0.05, ...fOpts('hitWorldSoundVolume') })}
-    ${numberInput(`${pfx}.hitWorldSoundPitch`, '場所ヒットピッチ (-1で継承)', { min: -1, max: 2, step: 0.05, ...fOpts('hitWorldSoundPitch') })}
-    ${textInput(`${pfx}.hitParticle`, 'ヒットパーティクル', { mono: true, datalist: 'dl-particles', ...fOpts('hitParticle') })}
-    ${colorInput(`${pfx}.hitParticleColor`, 'ヒットパーティクル色', fOpts('hitParticleColor'))}
-    ${numberInput(`${pfx}.hitParticleSize`, 'ヒット粒子サイズ (-1で継承)', { min: -1, step: 0.1, ...fOpts('hitParticleSize') })}
-    ${numberInput(`${pfx}.hitParticleCount`, 'ヒット粒子数 (-1で継承)', { min: -1, ...fOpts('hitParticleCount') })}
-  </div>
-  ${renderEffectCuesEditor(pfx, u.hitEffectCues, 'ヒット時追加演出キュー（ヒット場所・空で元武器継承）', prevArrInfo('hitEffectCues'), 'hitEffectCues')}
-
-  <div class="section-title"><div><h2>クリティカル（HS）ヒット時演出・サウンド（空欄 / -1 で元武器継承）</h2></div></div>
-  <div class="field-grid three">
-    ${textInput(`${pfx}.criticalHitSelfSound`, 'HSヒット音（自分に再生）', { mono: true, datalist: 'dl-sounds', placeholder: '空欄で継承 / NONE=無音', ...fOpts('criticalHitSelfSound') })}
-    ${numberInput(`${pfx}.criticalHitSelfSoundVolume`, 'HS自分ヒット音量 (-1で継承)', { min: -1, step: 0.05, ...fOpts('criticalHitSelfSoundVolume') })}
-    ${numberInput(`${pfx}.criticalHitSelfSoundPitch`, 'HS自分ヒットピッチ (-1で継承)', { min: -1, max: 2, step: 0.05, ...fOpts('criticalHitSelfSoundPitch') })}
-    ${textInput(`${pfx}.criticalHitWorldSound`, 'HSヒット音（ヒット場所で再生）', { mono: true, datalist: 'dl-sounds', placeholder: '空欄で継承 / NONE=無音', ...fOpts('criticalHitWorldSound') })}
-    ${numberInput(`${pfx}.criticalHitWorldSoundVolume`, 'HS場所ヒット音量 (-1で継承)', { min: -1, step: 0.05, ...fOpts('criticalHitWorldSoundVolume') })}
-    ${numberInput(`${pfx}.criticalHitWorldSoundPitch`, 'HS場所ヒットピッチ (-1で継承)', { min: -1, max: 2, step: 0.05, ...fOpts('criticalHitWorldSoundPitch') })}
-    ${textInput(`${pfx}.criticalHitParticle`, 'HSヒットパーティクル', { mono: true, datalist: 'dl-particles', ...fOpts('criticalHitParticle') })}
-    ${colorInput(`${pfx}.criticalHitParticleColor`, 'HSヒットパーティクル色', fOpts('criticalHitParticleColor'))}
-    ${numberInput(`${pfx}.criticalHitParticleSize`, 'HSヒット粒子サイズ (-1で継承)', { min: -1, step: 0.1, ...fOpts('criticalHitParticleSize') })}
-    ${numberInput(`${pfx}.criticalHitParticleCount`, 'HSヒット粒子数 (-1で継承)', { min: -1, ...fOpts('criticalHitParticleCount') })}
-  </div>
-  ${renderEffectCuesEditor(pfx, u.criticalHitEffectCues, 'HSヒット時追加演出キュー（空で元武器継承）', prevArrInfo('criticalHitEffectCues'), 'criticalHitEffectCues')}`;
+  ${basicBody}
+  ${accordion('sec:ult:modules', '攻撃モジュール', modulesBody, {
+    scope: 'ultimate',
+    subtitle: '変更したいモジュールだけ追加して上書きできます（×で元武器継承に戻ります）',
+    badge: moduleCards.length ? `${moduleCards.length}個上書き` : '継承中',
+    badgeActive: moduleCards.length > 0,
+    actions: restoreAllModulesBtn,
+    defaultOpen: moduleCards.length > 0
+  })}
+  ${accordion('sec:ult:held', '装備時パッシブ', heldBody, {
+    scope: 'ultimate',
+    subtitle: 'Attribute・所持時ポーション・所持時サウンド',
+    badge: heldCount ? `${heldCount}件` : '継承/なし',
+    badgeActive: heldCount > 0,
+    defaultOpen: false
+  })}
+  ${accordion('sec:ult:fx', '演出・サウンド', fxBody, {
+    scope: 'ultimate',
+    subtitle: '射撃時・通常ヒット・クリティカル(HS)のパーティクルとサウンド',
+    badge: fxCount ? `追加演出 ${fxCount}件` : '設定/継承',
+    badgeActive: fxCount > 0,
+    actions: restoreSoundBtn,
+    defaultOpen: false
+  })}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -4109,13 +4523,14 @@ function renderShopForm(s, i) {
   const isUpgrade = (s.purchaseMode || 'AUTO').toUpperCase() === 'UPGRADE';
   const hasArmorTiers = contentArr('armorTiers').length > 0;
   const hasDirectArmorPieces = Object.values(s.armorPieces || {}).some(v => String(v || '').trim().length > 0);
+  const showPurchaseMode = !['AMMO', 'REPAIR', 'ROLE'].includes(t);
   return `<div class="field-grid three">
     ${textInput(`${pfx}.shopId`, 'ショップID', { mono: true, tip: '一意のショップID。' })}
     ${textInput(`${pfx}.displayName`, '表示名', { tip: 'ホログラム等に表示される名前。' })}
     ${selectInput(`${pfx}.type`, 'ショップ種別', ENUMS.shopType, { tip: 'このショップで販売する商品の種類です。\n・WEAPON: 武器（銃）\n・AMMO: 弾薬\n・ARMOR: 防具\n・PERK: パーク\n・SKILL: スキル\n・REPAIR: 修理\n・ROLE: 役職変更' })}
     ${selectInput(`${pfx}.areaId`, '所属エリア', areaChoices(true), { tip: 'このエリアが開いている時のみ有効になります。' })}
     ${numberInput(`${pfx}.price`, '購入価格 (Gold)', { min: 0, tip: '購入に必要なGoldです。\n・0: 「防具Tier」「パーク」「スキル」側の定義価格を使用\n・1以上: ショップ側のこの価格を優先' })}
-    ${selectInput(`${pfx}.purchaseMode`, '購入モード', ENUMS.purchaseMode, { tip: '購入時の挙動を指定します。\n・AUTO: ショップ種別ごとの標準動作（防具はTier順に強化または指定Tier販売、パークは各パーク設定に従う）\n・SINGLE: 同じショップを1回だけ購入可能\n・UPGRADE: 防具ショップで現在Tierの次の段階を順番に購入' })}
+    ${showPurchaseMode ? selectInput(`${pfx}.purchaseMode`, '購入モード', ENUMS.purchaseMode, { tip: '購入時の挙動を指定します。\n・AUTO: ショップ種別ごとの標準動作（防具はTier順に強化または指定Tier販売、パークは各パーク設定に従う）\n・SINGLE: 同じショップを1回だけ購入可能\n・UPGRADE: 防具ショップで現在Tierの次の段階を順番に購入' }) : ''}
     ${checkInput(`${pfx}.enabled`, '有効状態', { text: '購入可能にする' })}
     ${checkInput(`${pfx}.requiresPower`, '電源条件', { text: '電源ONが必要', tip: 'trueにするとパワースイッチONまで購入・表示されません。' })}
   </div>
@@ -4267,7 +4682,11 @@ function renderEffectConditionSection(itemPath, item, includeRangeBonus = true) 
 
 function renderTeamMachineForm(tm, i) {
   const pfx = `spatial.teamMachines.${i}`;
-  const optRows = (tm.options || []).map((o, oi) => `<div class="subcard">
+  const optRows = (tm.options || []).map((o, oi) => {
+    const optType = String(o.type || '').toUpperCase();
+    const isDragon = optType === 'DRAGON_WRATH';
+    const optSoundOn = isSoundNotNone(o.sound);
+    return `<div class="subcard">
     <div class="subcard-head"><strong>オプション #${oi + 1}: ${esc(o.displayName || o.optionId)}</strong>
       <button class="tiny-button danger" data-action="del-nested-arr" data-path="${pfx}.options" data-index="${oi}">×</button>
     </div>
@@ -4287,17 +4706,18 @@ function renderTeamMachineForm(tm, i) {
       ${numberInput(`${pfx}.options.${oi}.priceIncreasePerUse`, '使用毎の値上げ', { min: 0 })}
       ${numberInput(`${pfx}.options.${oi}.delayTicks`, '発動遅延', { min: 0, hint: ticks(o.delayTicks) })}
       ${numberInput(`${pfx}.options.${oi}.cooldownTicks`, 'クールダウン', { min: 0, hint: ticks(o.cooldownTicks) })}
-      ${numberInput(`${pfx}.options.${oi}.range`, '効果範囲 (0=全体)', { min: 0, step: 0.5 })}
-      ${numberInput(`${pfx}.options.${oi}.damage`, 'ダメージ', { min: 0, step: 1 })}
+      ${isDragon ? numberInput(`${pfx}.options.${oi}.range`, '効果範囲 (0=全体)', { min: 0, step: 0.5 }) : ''}
+      ${isDragon ? numberInput(`${pfx}.options.${oi}.damage`, 'ダメージ', { min: 0, step: 1 }) : ''}
       ${arrayInput(`${pfx}.options.${oi}.presetIds`, '効果プリセットID', { mono: true, tip: 'effectPresets で定義したプリセットIDをカンマ区切りで指定します。' })}
       ${textInput(`${pfx}.options.${oi}.sound`, '発動サウンド (空で既定)', { mono: true, datalist: 'dl-sounds' })}
-      ${numberInput(`${pfx}.options.${oi}.soundVolume`, '音量', { min: 0, step: 0.1 })}
-      ${numberInput(`${pfx}.options.${oi}.soundPitch`, 'ピッチ', { min: 0.5, max: 2, step: 0.1 })}
+      ${optSoundOn ? numberInput(`${pfx}.options.${oi}.soundVolume`, '音量', { min: 0, step: 0.1 }) : ''}
+      ${optSoundOn ? numberInput(`${pfx}.options.${oi}.soundPitch`, 'ピッチ', { min: 0.5, max: 2, step: 0.1 }) : ''}
     </div>
     ${textareaLinesInput(`${pfx}.options.${oi}.lore`, '説明文 (1行ずつ)', { rows: 2 })}
     ${renderSkillEffectList(`${pfx}.options.${oi}.effects`, o.effects, 'powerUpEffect')}
     ${renderEffectCuesEditor(`${pfx}.options.${oi}`, o.effectCues, '追加演出キュー')}
-  </div>`).join('');
+  </div>`;
+  }).join('');
 
   return `<div class="field-grid three">
     ${textInput(`${pfx}.machineId`, 'マシンID', { mono: true })}
@@ -4346,7 +4766,7 @@ function renderLuckyChestForm(ch, i) {
     ${numberInput(`${pfx}.price`, '抽選価格 (Gold)', { min: 0 })}
     ${numberInput(`${pfx}.rollTicks`, '抽選演出時間', { min: 1, hint: ticks(ch.rollTicks) })}
     ${numberInput(`${pfx}.claimTicks`, '受取猶予時間', { min: 1, hint: ticks(ch.claimTicks) })}
-    ${numberInput(`${pfx}.moveAfterUses`, '移動回数目安 (0で移動なし)', { min: 0 })}
+    ${ch.moveEnabled === true ? numberInput(`${pfx}.moveAfterUses`, '移動回数目安 (0で移動なし)', { min: 0 }) : ''}
     ${selectInput(`${pfx}.slotFullPolicy`, 'スロット満杯時', ENUMS.slotFullPolicy, { tip: '銃スロットがすべて埋まっている状態で新しい銃を入手したときの動作です。\n・REPLACE_HELD: 今手に持っている銃と入れ替える\n・REPLACE_FIRST: 最初のスロットの銃と入れ替える\n・REJECT: 受け取らず拒否する' })}
     ${checkInput(`${pfx}.enabled`, '有効', { text: '使用可能にする' })}
     ${checkInput(`${pfx}.requiresPower`, '電源条件', { text: '電源ONが必要' })}
@@ -4432,6 +4852,7 @@ function renderScriptedActionsList(actions, prefix, listKey) {
 
 function renderScriptedForm(sc, i) {
   const pfx = `spatial.scriptedInteractions.${i}`;
+  const wrongCount = (sc.wrongActions || []).length;
   return `<div class="field-grid four">
     ${textInput(`${pfx}.interactionId`, 'スクリプトID', { mono: true })}
     ${textInput(`${pfx}.displayName`, '表示名 (任意)', { tip: 'ホログラム等に使う名前です。' })}
@@ -4444,11 +4865,16 @@ function renderScriptedForm(sc, i) {
     ${selectInput(`${pfx}.oneTimeScope`, '1回制限スコープ', ENUMS.oneTimeScope, { tip: '実行回数の制限範囲:\n• NONE: 制限なし（何度でも実行可能・トグルスイッチ向け）\n• ARENA: 1ゲーム中に誰かが1回実行すると終了\n• PLAYER: 各プレイヤーにつき1回まで実行可能' })}
     ${textInput(`${pfx}.randomGroup`, 'ランダムグループID (任意)', { mono: true, tip: '複数の選択肢をランダムに切り替えたいときに同じグループIDを入力します。' })}
     ${checkInput(`${pfx}.showHologram`, 'ホログラム表示', { text: 'スイッチ位置に案内表示' })}
-    ${textInput(`${pfx}.hologramTitle`, 'ホログラムタイトル (任意)')}
+    ${sc.showHologram === true ? textInput(`${pfx}.hologramTitle`, 'ホログラムタイトル (任意)') : ''}
   </div>
   ${locationEditor(`${pfx}.location`, '反応座標', sc.location)}
   ${renderScriptedActionsList(sc.actions, pfx, 'actions')}
-  ${renderScriptedActionsList(sc.wrongActions, pfx, 'wrongActions')}`;
+  ${accordion(`sec:scripted:wrong:${i}`, '不正解アクション', renderScriptedActionsList(sc.wrongActions, pfx, 'wrongActions'), {
+    compact: true,
+    badge: wrongCount ? `${wrongCount}件` : 'なし',
+    badgeActive: wrongCount > 0,
+    defaultOpen: wrongCount > 0
+  })}`;
 }
 
 function renderTerrainCueHooksEditor(pfx, cues = {}, options = {}) {
@@ -4462,18 +4888,27 @@ function renderTerrainCueHooksEditor(pfx, cues = {}, options = {}) {
     ['onDamage', '被弾時 (onDamage) — 耐久ありの壁がゾンビに殴られた時に再生'],
     ['onDestroy', '破壊時 (onDestroy) — 耐久値が0になって壊れた瞬間に再生']
   ];
-  const throttleHtml = `<div class="subcard">
-    <div class="subcard-head"><strong>演出スロットリング・進行ピッチ設定 ${helpTip('大量のブロックを同時に置いたときの音割れ・負荷防止や、段階ビルドで音程を上げる設定です。')}</strong></div>
-    <div class="field-grid three">
+  const throttleHtml = segment(
+    `演出スロットリング・進行ピッチ設定 ${helpTip('大量のブロックを同時に置いたときの音割れ・負荷防止や、段階ビルドで音程を上げる設定です。')}`,
+    `<div class="field-grid three">
       ${numberInput(`${pfx}.options.maxSoundsPerTick`, '1tick最大サウンド数 (0=無制限)', { min: 0, tip: '同時に何十ブロックも置いたとき、1tickあたりに鳴らす音の最大数です。3〜5程度にすると音割れを防げます。' })}
       ${numberInput(`${pfx}.options.maxParticlesPerTick`, '1tick最大パーティクル数 (0=無制限)', { min: 0, tip: '1tickあたりに出すパーティクルの最大数です。重くなりすぎないよう32前後を推奨します。' })}
       ${numberInput(`${pfx}.options.progressPitchStart`, '進行度ピッチ開始 (0=無効)', { min: 0, max: 2, step: 0.05, tip: '段階ビルドの最初(0%)のサウンド音程(例: 0.8)。開始・終了の両方を0より大きくすると音程が徐々に変化します。' })}
       ${numberInput(`${pfx}.options.progressPitchEnd`, '進行度ピッチ終了 (0=無効)', { min: 0, max: 2, step: 0.05, tip: '段階ビルドの完了時(100%)のサウンド音程(例: 1.5)。橋が架かりきる演出に最適です。' })}
       ${checkInput(`${pfx}.options.emitPlacedBlockBreakParticle`, '設置時ブロック破片パーティクル', { text: '置いたブロックの破片を表示', tip: 'ONにすると、指定パーティクルとは別に、設置したブロック自身の破片(BLOCK)パーティクルが出ます。' })}
       ${checkInput(`${pfx}.options.emitDestroyedBlockBreakParticle`, '破壊時ブロック破片パーティクル', { text: '壊れたブロックの破片を表示', default: true, tip: 'ONにすると、ゾンビに破壊されたときにそのブロックの破片が飛び散ります。' })}
-    </div>
-  </div>`;
-  const hooksHtml = hooks.map(([k, label]) => renderEffectCuesEditor(pfx, cues[k] || [], label, null, k)).join('');
+    </div>`
+  );
+  const hooksHtml = hooks.map(([k, label]) => {
+    const list = cues[k] || [];
+    const count = list.length;
+    return accordion(
+      `tcue:${pfx}:${k}`,
+      esc(label),
+      renderEffectCuesEditor(pfx, list, label, null, k),
+      { compact: true, badge: count ? `${count}件` : 'なし', badgeActive: count > 0, defaultOpen: count > 0 }
+    );
+  }).join('');
   return throttleHtml + hooksHtml;
 }
 
@@ -4597,16 +5032,22 @@ function renderTerrainSpecEditor(pfx, spec, opts = {}) {
     return `<div class="section-title"><div><h2>損傷見た目段階 (${stages.length})</h2></div>${btn('add-nested-arr', '＋ 損傷段階追加', 'secondary small', `data-path="${pfx}.damageStages" data-kind="terrainDamageStage"`)}</div>${rows}`;
   })() : '';
 
-  return `<div class="subcard">
-    <div class="subcard-head"><strong>構造ソース・配置・段階ビルド ${helpTip('「何を」「どういう順番で」「どこに置いて良いか」を決める設定です。')}</strong></div>
+  const buildOrder = String(tf.buildOrder || 'INSTANT').toUpperCase();
+  const isInstantBuild = buildOrder === 'INSTANT';
+  const placementFilter = String(tf.placementFilter || 'AIR_ONLY').toUpperCase();
+  const needsFilterMaterials = ['WHITELIST', 'BLACKLIST'].includes(placementFilter);
+  const totalTerrainCues = Object.values(tf.effects || {}).reduce((sum, arr) => sum + (Array.isArray(arr) ? arr.length : 0), 0);
+  const presetCount = (tf.effectPresetIds || []).length;
+
+  const structureBody = `
     <div class="field-grid four">
       ${textInput(`${pfx}.specId`, '識別キー (任意)', { mono: true, tip: '空欄で自動割り当て。別のアクションから TERRAIN_REVERT で撤去したい場合だけ同じキーを指定します。' })}
       ${selectInput(`${pfx}.sourceType`, '構造ソース種別', ENUMS.terrainSourceType, { tip: '• BOX: 範囲をパレットで埋める\n• TEMPLATE: 保存したアセットを置く\n• PROCEDURAL: ランダムに障害物を生やす' })}
       ${selectInput(`${pfx}.buildOrder`, 'ビルド順序', ENUMS.terrainBuildOrder, { tip: '• INSTANT: 一瞬で全設置\n• BOTTOM_UP: 下からせり上がる\n• DIRECTIONAL: 順に伸びる（橋に最適）\n• RANDOM_ORDER: ランダム順' })}
-      ${numberInput(`${pfx}.stageIntervalTicks`, '段階間隔 (tick)', { min: 1 })}
-      ${numberInput(`${pfx}.blocksPerStage`, '1段階あたりブロック数', { min: 1 })}
+      ${!isInstantBuild ? numberInput(`${pfx}.stageIntervalTicks`, '段階間隔 (tick)', { min: 1 }) : ''}
+      ${!isInstantBuild ? numberInput(`${pfx}.blocksPerStage`, '1段階あたりブロック数', { min: 1 }) : ''}
       ${selectInput(`${pfx}.placementFilter`, '置換フィルタ', ENUMS.terrainPlacementFilter, { tip: 'AIR_ONLY推奨（既存のマップ建築を壊さないための安全ルール）。' })}
-      ${arrayInput(`${pfx}.filterMaterials`, 'フィルタ対象マテリアル', { mono: true })}
+      ${needsFilterMaterials ? arrayInput(`${pfx}.filterMaterials`, 'フィルタ対象マテリアル', { mono: true }) : ''}
       ${checkInput(`${pfx}.protectInteractiveAreas`, '重要座標を保護', { text: 'ドア/スポーン上書き防止', default: true })}
       ${checkInput(`${pfx}.pushEntitiesUp`, 'エンティティ押し出し', { text: '埋まり防止で上へ移動', default: true })}
       ${checkInput(`${pfx}.avoidSelfOverlap`, '自分に被らない (AIR以外)', { text: '自分の体と重なる固体ブロックを除外', tip: 'ONにすると、設置するブロックのうちプレイヤー自身の体（足元〜頭）に重なる固体ブロックをスキップします。ランダム位置生成で埋まりを防ぎたいときに便利です。' })}
@@ -4614,10 +5055,9 @@ function renderTerrainSpecEditor(pfx, spec, opts = {}) {
       ${numberInput(`${pfx}.positionRandomY`, '位置揺らぎ幅 (±Y)', { min: 0, step: 0.5, tip: '設置基準のY座標（高さ）に ±このブロック数 のランダム揺れ幅を加えます（0で固定）。' })}
       ${numberInput(`${pfx}.positionRandomZ`, '位置揺らぎ幅 (±Z)', { min: 0, step: 0.5, tip: '設置基準のZ座標に ±このブロック数 のランダム揺れ幅を加えます（0で固定）。' })}
     </div>
-  </div>
-  ${boxHtml}${tplHtml}${procHtml}
-  <div class="subcard">
-    <div class="subcard-head"><strong>ライフサイクル・AI連携 ${helpTip('設置した地形がいつ消えるか（時間・破壊・トグル）と、ゾンビAIとの連携を設定します。')}</strong></div>
+    ${boxHtml}${tplHtml}${procHtml}`;
+
+  const lifecycleBody = `
     <div class="field-grid four">
       ${selectInput(`${pfx}.lifecycle`, 'ライフサイクル (消え方)', ENUMS.terrainLifecycleType)}
       ${lifeType === 'DURATION' ? numberInput(`${pfx}.durationTicks`, '持続時間 (tick)', { min: 1, hint: ticks(tf.durationTicks) }) : ''}
@@ -4627,42 +5067,53 @@ function renderTerrainSpecEditor(pfx, spec, opts = {}) {
       ${lifeType === 'DURABILITY' ? numberInput(`${pfx}.repairAmount`, '修復量 (HP)', { min: 0 }) : ''}
       ${lifeType === 'ROUND_COUNT' ? numberInput(`${pfx}.durationRounds`, '持続ラウンド数', { min: 1 }) : ''}
       ${textInput(`${pfx}.ai.linkedGateId`, 'AI連動ゲートID (任意)', { mono: true, tip: 'AIエッジ側の「必要/封鎖地形ゲートID」と同じIDを書くと、橋の開閉に合わせてゾンビの経路が変わります。' })}
-      ${checkInput(`${pfx}.ai.zombieTargetable`, 'ゾンビの攻撃対象', { text: 'DURABILITY壁をゾンビが破壊' })}
-      ${tf.ai?.zombieTargetable ? numberInput(`${pfx}.ai.zombieAttackRange`, 'ゾンビ攻撃距離', { min: 0.5, step: 0.5 }) : ''}
-      ${tf.ai?.zombieTargetable ? numberInput(`${pfx}.ai.zombieAttackDamage`, 'ゾンビ攻撃ダメージ', { min: 1 }) : ''}
-      ${tf.ai?.zombieTargetable ? numberInput(`${pfx}.ai.zombieAttackIntervalTicks`, 'ゾンビ攻撃間隔 (tick)', { min: 1 }) : ''}
+      ${lifeType === 'DURABILITY' ? checkInput(`${pfx}.ai.zombieTargetable`, 'ゾンビの攻撃対象', { text: 'DURABILITY壁をゾンビが破壊' }) : ''}
+      ${lifeType === 'DURABILITY' && tf.ai?.zombieTargetable ? numberInput(`${pfx}.ai.zombieAttackRange`, 'ゾンビ攻撃距離', { min: 0.5, step: 0.5 }) : ''}
+      ${lifeType === 'DURABILITY' && tf.ai?.zombieTargetable ? numberInput(`${pfx}.ai.zombieAttackDamage`, 'ゾンビ攻撃ダメージ', { min: 1 }) : ''}
+      ${lifeType === 'DURABILITY' && tf.ai?.zombieTargetable ? numberInput(`${pfx}.ai.zombieAttackIntervalTicks`, 'ゾンビ攻撃間隔 (tick)', { min: 1 }) : ''}
     </div>
-    ${damageStagesHtml}
-  </div>
-  <div class="subcard">
-    <div class="subcard-head"><strong>演出設定 (EffectCuePlayer連携)</strong></div>
+    ${damageStagesHtml}`;
+
+  const fxBody = `
     <div class="field-grid two">
       ${arrayInput(`${pfx}.effectPresetIds`, '地形演出プリセットID (カンマ区切り)', { mono: true })}
     </div>
-    ${renderTerrainCueHooksEditor(`${pfx}.effects`, tf.effects, tf.effectOptions).replaceAll(`${pfx}.effects.options.`, `${pfx}.effectOptions.`)}
-  </div>`;
+    ${renderTerrainCueHooksEditor(`${pfx}.effects`, tf.effects, tf.effectOptions).replaceAll(`${pfx}.effects.options.`, `${pfx}.effectOptions.`)}`;
+
+  return `
+    ${accordion(`tspec:struct:${pfx}`, `構造ソース・配置・段階ビルド ${helpTip('「何を」「どういう順番で」「どこに置いて良いか」を決める設定です。')}`, structureBody, { compact: true, badge: srcType, badgeActive: true, defaultOpen: true })}
+    ${accordion(`tspec:life:${pfx}`, `ライフサイクル・AI連携 ${helpTip('設置した地形がいつ消えるか（時間・破壊・トグル）と、ゾンビAIとの連携を設定します。')}`, lifecycleBody, { compact: true, badge: lifeType, badgeActive: lifeType !== 'PERMANENT', defaultOpen: true })}
+    ${accordion(`tspec:fx:${pfx}`, '演出設定 (EffectCuePlayer連携)', fxBody, { compact: true, badge: (presetCount + totalTerrainCues) ? `プリセット${presetCount} / キュー${totalTerrainCues}` : '未設定', badgeActive: (presetCount + totalTerrainCues) > 0, defaultOpen: false })}`;
 }
 
 function renderWeaponTerrainTriggersEditor(listPath, triggers = []) {
-  const rows = (triggers || []).map((tr, ti) => `<div class="subcard">
+  const rows = (triggers || []).map((tr, ti) => {
+    const pm = String(tr.placementMode || 'HIT').toUpperCase();
+    const needsDist = ['LOOK_AT', 'AROUND'].includes(pm);
+    const hasCd = Number(tr.cooldownTicks || 0) > 0;
+    return `<div class="subcard">
     <div class="subcard-head"><strong>射撃時地形発動 #${ti + 1}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${listPath}" data-index="${ti}">×</button></div>
     <div class="field-grid four">
       ${checkInput(`${listPath}.${ti}.enabled`, '有効', { text: '有効化する', default: true })}
       ${numberInput(`${listPath}.${ti}.chance`, '基本確率 (0.0-1.0)', { min: 0, max: 1, step: 0.05, tip: '射撃時に発動する基本の確率です。例: 0.25 = 25%。' })}
       ${numberInput(`${listPath}.${ti}.chanceRandom`, '確率ランダム幅 (±)', { min: 0, max: 1, step: 0.05, tip: '基本確率に ±この幅 のランダム揺らぎを加えます。例: 基本0.3・幅0.1 → 20%〜40%の間で毎回変動。' })}
       ${selectInput(`${listPath}.${ti}.placementMode`, '配置基準', ENUMS.weaponTerrainPlacementMode, { tip: 'HIT=着弾地点（銃弾が当たった場所） / LOOK_AT=視線の先 / FEET=自分の足元 / AROUND=周囲ランダム / FIXED=固定座標。' })}
-      ${String(tr.placementMode || 'HIT').toUpperCase() === 'LOOK_AT' ? checkInput(`${listPath}.${ti}.lookAtIncludeEntities`, 'エンティティも視線判定', { text: 'Mob等にも視線を当てる' }) : ''}
-      ${numberInput(`${listPath}.${ti}.maxDistance`, '最大距離 / 半径 (ブロック)', { min: 1, max: 32, step: 0.5, tip: 'LOOK_AT時の最大距離、またはAROUND時の半径。' })}
+      ${pm === 'LOOK_AT' ? checkInput(`${listPath}.${ti}.lookAtIncludeEntities`, 'エンティティも視線判定', { text: 'Mob等にも視線を当てる' }) : ''}
+      ${needsDist ? numberInput(`${listPath}.${ti}.maxDistance`, '最大距離 / 半径 (ブロック)', { min: 1, max: 32, step: 0.5, tip: 'LOOK_AT時の最大距離、またはAROUND時の半径。' }) : ''}
       ${numberInput(`${listPath}.${ti}.cooldownTicks`, '基本クールダウン (tick)', { min: 0, hint: ticks(tr.cooldownTicks), tip: '1回発動した後の待機時間（20tick = 1秒）。0で連射ごとに判定。' })}
-      ${numberInput(`${listPath}.${ti}.cooldownRandomTicks`, 'クールダウン揺らぎ幅 (±tick)', { min: 0, tip: 'クールダウンに ±このtick数 のランダム幅を加えます。' })}
+      ${hasCd ? numberInput(`${listPath}.${ti}.cooldownRandomTicks`, 'クールダウン揺らぎ幅 (±tick)', { min: 0, tip: 'クールダウンに ±このtick数 のランダム幅を加えます。' }) : ''}
     </div>
     ${renderTerrainSpecEditor(`${listPath}.${ti}.terrain`, tr.terrain || defaultTerrainSpecObj(), { forSkill: true })}
-  </div>`).join('');
+  </div>`;
+  }).join('');
   return `<div class="section-title" style="margin-top:12px"><div><h2>射撃時・ランダム地形発動 (${(triggers || []).length}) ${helpTip('銃を撃ったとき、設定した確率と揺らぎ幅で壁や足場などを生成できます。')}</h2></div>${btn('add-nested-arr', '＋ 地形発動を追加', 'secondary small', `data-path="${listPath}" data-kind="weaponTerrainTrigger"`)}</div>${rows || '<div class="muted-row">設定なし（通常の銃として動作します）。</div>'}`;
 }
 
 function renderPerkTerrainTriggersEditor(listPath, triggers = []) {
-  const rows = (triggers || []).map((tr, ti) => `<div class="subcard">
+  const rows = (triggers || []).map((tr, ti) => {
+    const pm = String(tr.placementMode || 'AROUND').toUpperCase();
+    const needsDist = ['LOOK_AT', 'AROUND'].includes(pm);
+    return `<div class="subcard">
     <div class="subcard-head"><strong>所持中ランダム地形発動 #${ti + 1}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${listPath}" data-index="${ti}">×</button></div>
     <div class="field-grid four">
       ${checkInput(`${listPath}.${ti}.enabled`, '有効', { text: '有効化する', default: true })}
@@ -4671,11 +5122,12 @@ function renderPerkTerrainTriggersEditor(listPath, triggers = []) {
       ${numberInput(`${listPath}.${ti}.chance`, '基本確率 (0.0-1.0)', { min: 0, max: 1, step: 0.05, tip: '間隔が来たときに発動する基本確率です。1.0なら毎回発生。' })}
       ${numberInput(`${listPath}.${ti}.chanceRandom`, '確率ランダム幅 (±)', { min: 0, max: 1, step: 0.05, tip: '基本確率に ±この幅 のランダム揺らぎを加えます。' })}
       ${selectInput(`${listPath}.${ti}.placementMode`, '配置基準', ENUMS.terrainPlacementMode, { tip: 'AROUND=プレイヤー周囲のランダム位置（おすすめ） / FEET=足元 / LOOK_AT=視線の先 / FIXED=固定座標。' })}
-      ${String(tr.placementMode || 'AROUND').toUpperCase() === 'LOOK_AT' ? checkInput(`${listPath}.${ti}.lookAtIncludeEntities`, 'エンティティも視線判定', { text: 'Mob等にも視線を当てる' }) : ''}
-      ${numberInput(`${listPath}.${ti}.maxDistance`, '最大距離 / 半径 (ブロック)', { min: 1, max: 24, step: 0.5, tip: 'AROUND時の発生半径、またはLOOK_AT時の最大距離。' })}
+      ${pm === 'LOOK_AT' ? checkInput(`${listPath}.${ti}.lookAtIncludeEntities`, 'エンティティも視線判定', { text: 'Mob等にも視線を当てる' }) : ''}
+      ${needsDist ? numberInput(`${listPath}.${ti}.maxDistance`, '最大距離 / 半径 (ブロック)', { min: 1, max: 24, step: 0.5, tip: 'AROUND時の発生半径、またはLOOK_AT時の最大距離。' }) : ''}
     </div>
     ${renderTerrainSpecEditor(`${listPath}.${ti}.terrain`, tr.terrain || defaultTerrainSpecObj(), { forSkill: true })}
-  </div>`).join('');
+  </div>`;
+  }).join('');
   return `<div class="section-title" style="margin-top:12px"><div><h2>所持中・ランダムtick地形発動 (${(triggers || []).length}) ${helpTip('このパークを持っている間、基本間隔±揺らぎ幅のランダムなタイミングで壁や障害物などを自動生成します。')}</h2></div>${btn('add-nested-arr', '＋ ランダム地形発動を追加', 'secondary small', `data-path="${listPath}" data-kind="perkTerrainTrigger"`)}</div>${rows || '<div class="muted-row">設定なし。</div>'}`;
 }
 
@@ -4974,16 +5426,15 @@ function renderRolesView() {
         </div>
       </div>
 
-      <div class="subcard" style="margin-top:12px">
-        <div class="subcard-head">
-          <div>
-            <strong>使用禁止武器 (${(role.disabledWeaponIds || []).length}件)</strong>
-            <span class="muted-note" style="margin-left:8px">クリックで使用禁止をON/OFF</span>
-          </div>
-        </div>
+      ${accordion(`sec:role:disabledWeapons:${i}`, '使用禁止武器', `
         <div class="check-pills">${weaponPillsHtml}</div>
         ${(unknownDisabled.length || state.detailMode) ? `<div style="margin-top:8px">${arrayInput(`${pfx}.disabledWeaponIds`, '使用禁止武器ID (直接編集・カンマ区切り)', { mono: true })}</div>` : ''}
-      </div>
+      `, {
+        subtitle: 'クリックで使用禁止をON/OFF',
+        badge: (role.disabledWeaponIds || []).length ? `${role.disabledWeaponIds.length}件` : 'なし',
+        badgeActive: (role.disabledWeaponIds || []).length > 0,
+        defaultOpen: (role.disabledWeaponIds || []).length > 0
+      })}
 
       ${(state.project?.content?.friendlyFire || baseContent.friendlyFire || ov.friendlyFire) ? (() => {
         const ownAttackable = new Set((role.attackableRoleIds || []).map(x => String(x || '').trim().toLowerCase()).filter(Boolean));
@@ -4999,32 +5450,26 @@ function renderRolesView() {
               </label>`;
             }).join('')
           : '<span class="muted-note">役職が定義されていません。</span>';
-        return `<div class="subcard" style="margin-top:12px">
-          <div class="subcard-head">
-            <div>
-              <strong>攻撃可能な役職 (FF=ON 時) (${(role.attackableRoleIds || []).length ? `${(role.attackableRoleIds || []).length}件選択` : '制限なし・全役職'})</strong>
-              <span class="muted-note" style="margin-left:8px">未選択（0件）なら全役職を攻撃可能。1件以上選ぶと選択した役職のみ攻撃できます。</span>
-            </div>
-          </div>
+        return accordion(`sec:role:attackable:${i}`, '攻撃可能な役職 (FF=ON 時)', `
           <div class="check-pills">${rolePillsHtml}</div>
           ${(unknownAttackable.length || state.detailMode) ? `<div style="margin-top:8px">${arrayInput(`${pfx}.attackableRoleIds`, '攻撃可能役職ID (直接編集・カンマ区切り)', { mono: true })}</div>` : ''}
-        </div>`;
+        `, {
+          subtitle: '未選択（0件）なら全役職を攻撃可能。1件以上選ぶと選択した役職のみ攻撃できます。',
+          badge: (role.attackableRoleIds || []).length ? `${role.attackableRoleIds.length}件選択` : '制限なし・全役職',
+          badgeActive: (role.attackableRoleIds || []).length > 0,
+          defaultOpen: (role.attackableRoleIds || []).length > 0
+        });
       })() : ''}
 
-      <div class="subcard" style="margin-top:12px">
-        <div class="subcard-head">
-          <div>
-            <strong>詳細上書き（武器性能・パーク・スキル・常時ポーション等）</strong>
-            ${role.advanced ? `<span class="badge blue" style="margin-left:6px">ON (${ownOverridesMap.size}項目)</span>` : '<span class="badge" style="margin-left:6px">OFF</span>'}
-          </div>
-          <div class="inline-actions">
-            ${role.roleId ? btn('open-role-advanced-scope', '⚡ 詳細編集モードへ', 'primary small', `data-role="${esc(role.roleId)}"`) : ''}
-            ${role.advanced && ownOverridesMap.size ? btn('clear-role-card-overrides', '↺ 詳細変更を全リセット', 'secondary small', `data-index="${i}"`) : ''}
-          </div>
-        </div>
+      ${accordion(`sec:role:advanced:${i}`, '詳細上書き（武器性能・パーク・スキル・常時ポーション等）', `
         ${checkInput(`${pfx}.advanced`, 'この役職専用の詳細上書きを有効にする', { text: 'ONにすると、役職プロファイルへ切り替えて武器・防具・パーク・スキル等を個別に変更できます' })}
         ${overrideSummaryHtml}
-      </div>
+      `, {
+        badge: role.advanced ? `ON (${ownOverridesMap.size}項目)` : 'OFF',
+        badgeActive: Boolean(role.advanced),
+        actions: `${role.roleId ? btn('open-role-advanced-scope', '⚡ 詳細編集モードへ', 'primary small', `data-role="${esc(role.roleId)}"`) : ''}${role.advanced && ownOverridesMap.size ? btn('clear-role-card-overrides', '↺ 詳細変更を全リセット', 'secondary small', `data-index="${i}"`) : ''}`,
+        defaultOpen: Boolean(role.advanced || ownOverridesMap.size)
+      })}
     </div>`;
   }
 
@@ -5130,26 +5575,61 @@ function renderProgressionView() {
           ${renderEffectRows(`${pfx}.levels.${li}.effects`, lv.effects) || '<div class="muted-row">効果がありません。</div>'}
         </div>`).join('');
         const effRows = renderEffectRows(`${pfx}.effects`, p.effects);
-        return `<div class="field-grid three">
-          ${textInput(`${pfx}.perkId`, 'パークID', { mono: true })}
-          ${textInput(`${pfx}.displayName`, '表示名')}
-          ${textInput(`${pfx}.icon`, 'アイコン素材', { mono: true, datalist: 'dl-materials' })}
-          ${numberInput(`${pfx}.price`, 'デフォルト価格 (Gold)', { min: 0, tip: 'レベル別設定で価格が0（またはレベル別設定未使用）のときに使われる価格です。' })}
-          ${numberInput(`${pfx}.maxLevel`, '最大レベル', { min: 1, tip: '2以上にすると同じパークを繰り返し購入してレベルアップできるようになります。\nレベル別設定がある場合は、そちらの最大レベル番号と大きい方が上限になります。' })}
-          ${numberInput(`${pfx}.maxUses`, '使用回数上限 (0=無制限 / -1=明示無制限)', { min: -1, tip: '発動時に消費される回数です。1以上でその回数発動後にパークを失います（SELF_REVIVE は 0 でも既定1回）。' })}
-          ${arrayInput(`${pfx}.presetIds`, '効果プリセットID', { mono: true })}
-          ${checkInput(`${pfx}.consumeOnTrigger`, '発動時消費', { text: '1回発動で消滅' })}
-          ${checkInput(`${pfx}.enabled`, '有効', { text: '有効化' })}
-          ${checkInput(`${pfx}.requiresPower`, '電源条件', { text: '電源ONが必要' })}
-          ${textInput(`${pfx}.exclusionGroup`, '排他グループ名', { mono: true, placeholder: '例: jugg_group' })}
-          ${arrayInput(`${pfx}.incompatibleIds`, '同時所持不可ID (武器/パーク/スキル)', { mono: true, placeholder: '例: speed_cola' })}
-        </div>
-        <div class="section-title"><div><h2>レベル別設定 (${levels.length}) ${helpTip('防具Tierのように、Lv1・Lv2・Lv3ごとの価格と効果を個別に明示したい場合に追加します。\nここに指定した値がそのレベル到達時の確定スペックになります。')}</h2></div>${btn('add-nested-arr', '＋ レベル追加', 'secondary small', `data-path="${pfx}.levels" data-kind="perkLevel"`)}</div>
-        ${levelRows || '<div class="muted-row">レベル別設定なし（下の基本効果をレベルごとに累積適用します）。</div>'}
-        ${hasLevels ? '<p class="muted-note" style="margin-top:8px">※レベル別設定が存在するため、実行時は上の各レベルに定義した効果と価格が優先されます。</p>' : ''}
-        <div class="section-title"><div><h2>基本パーク効果 (${(p.effects || []).length})</h2></div>${btn('add-nested-arr', '＋ 効果追加', 'secondary small', `data-path="${pfx}.effects" data-kind="perkEffect"`)}</div>
-        ${effRows || '<div class="muted-row">効果がありません。</div>'}
-        ${renderPerkTerrainTriggersEditor(`${pfx}.terrainTriggers`, p.terrainTriggers)}`;
+        const terrCount = (p.terrainTriggers || []).length;
+        return `
+        ${segment('識別・価格・上限', `
+          <div class="field-grid three">
+            ${textInput(`${pfx}.perkId`, 'パークID', { mono: true })}
+            ${textInput(`${pfx}.displayName`, '表示名')}
+            ${textInput(`${pfx}.icon`, 'アイコン素材', { mono: true, datalist: 'dl-materials' })}
+            ${numberInput(`${pfx}.price`, 'デフォルト価格 (Gold)', { min: 0, tip: 'レベル別設定で価格が0（またはレベル別設定未使用）のときに使われる価格です。' })}
+            ${numberInput(`${pfx}.maxLevel`, '最大レベル', { min: 1, tip: '2以上にすると同じパークを繰り返し購入してレベルアップできるようになります。\nレベル別設定がある場合は、そちらの最大レベル番号と大きい方が上限になります。' })}
+            ${numberInput(`${pfx}.maxUses`, '使用回数上限 (0=無制限 / -1=明示無制限)', { min: -1, tip: '発動時に消費される回数です。1以上でその回数発動後にパークを失います（SELF_REVIVE は 0 でも既定1回）。' })}
+          </div>
+        `)}
+        ${segment('制限・状態・プリセット', `
+          <div class="field-grid three">
+            ${arrayInput(`${pfx}.presetIds`, '効果プリセットID', { mono: true })}
+            ${textInput(`${pfx}.exclusionGroup`, '排他グループ名', { mono: true, placeholder: '例: jugg_group' })}
+            ${arrayInput(`${pfx}.incompatibleIds`, '同時所持不可ID (武器/パーク/スキル)', { mono: true, placeholder: '例: speed_cola' })}
+            ${checkInput(`${pfx}.consumeOnTrigger`, '発動時消費', { text: '1回発動で消滅' })}
+            ${checkInput(`${pfx}.enabled`, '有効', { text: '有効化' })}
+            ${checkInput(`${pfx}.requiresPower`, '電源条件', { text: '電源ONが必要' })}
+          </div>
+        `)}
+        ${accordion(
+          `sec:perk:levels:${i}`,
+          `レベル別設定 ${helpTip('防具Tierのように、Lv1・Lv2・Lv3ごとの価格と効果を個別に明示したい場合に追加します。\nここに指定した値がそのレベル到達時の確定スペックになります。')}`,
+          `${levelRows || '<div class="muted-row">レベル別設定なし（下の基本効果をレベルごとに累積適用します）。</div>'}
+           ${hasLevels ? '<p class="muted-note" style="margin-top:8px">※レベル別設定が存在するため、実行時は上の各レベルに定義した効果と価格が優先されます。</p>' : ''}`,
+          {
+            badge: levels.length ? `${levels.length}段階` : 'なし',
+            badgeActive: levels.length > 0,
+            actions: btn('add-nested-arr', '＋ レベル追加', 'secondary small', `data-path="${pfx}.levels" data-kind="perkLevel"`),
+            defaultOpen: hasLevels
+          }
+        )}
+        ${accordion(
+          `sec:perk:effects:${i}`,
+          '基本パーク効果',
+          effRows || '<div class="muted-row">効果がありません。</div>',
+          {
+            badge: hasLevels ? 'レベル別が優先' : `${(p.effects || []).length}件`,
+            badgeActive: !hasLevels && (p.effects || []).length > 0,
+            actions: btn('add-nested-arr', '＋ 効果追加', 'secondary small', `data-path="${pfx}.effects" data-kind="perkEffect"`),
+            defaultOpen: !hasLevels
+          }
+        )}
+        ${accordion(
+          `sec:perk:terrain:${i}`,
+          '所持中ランダム地形発動',
+          renderPerkTerrainTriggersEditor(`${pfx}.terrainTriggers`, p.terrainTriggers),
+          {
+            badge: terrCount ? `${terrCount}件` : 'なし',
+            badgeActive: terrCount > 0,
+            defaultOpen: terrCount > 0
+          }
+        )}`;
       }
     });
   }
@@ -5162,6 +5642,9 @@ function renderProgressionView() {
       renderForm: (sk, i) => {
         const pfx = `content.skills.${i}`;
         const skType = String(sk.type || 'HEAL').toUpperCase();
+        const showRestoreUses = (sk.maxUses || 0) > 0 || sk.consumeOnUse === true;
+        const skSoundOn = isSoundNotNone(sk.sound);
+        const skCueCount = (sk.effectCues || []).length;
         return `<div class="field-grid three">
           ${textInput(`${pfx}.skillId`, 'スキルID', { mono: true })}
           ${textInput(`${pfx}.displayName`, '表示名')}
@@ -5177,17 +5660,22 @@ function renderProgressionView() {
           ${numberInput(`${pfx}.maxUses`, '使用回数上限 (0=無制限)', { min: 0, tip: '1以上にすると指定回数使った後にスキルが消滅します。' })}
           ${arrayInput(`${pfx}.presetIds`, '効果プリセットID', { mono: true })}
           ${textInput(`${pfx}.sound`, '発動サウンド', { mono: true, datalist: 'dl-sounds' })}
-          ${numberInput(`${pfx}.soundVolume`, '音量', { min: 0, step: 0.1 })}
-          ${numberInput(`${pfx}.soundPitch`, 'ピッチ', { min: 0.5, max: 2, step: 0.1 })}
+          ${skSoundOn ? numberInput(`${pfx}.soundVolume`, '音量', { min: 0, step: 0.1 }) : ''}
+          ${skSoundOn ? numberInput(`${pfx}.soundPitch`, 'ピッチ', { min: 0.5, max: 2, step: 0.1 }) : ''}
           ${checkInput(`${pfx}.consumeOnUse`, '1回使い切り', { text: '1回使用で消滅' })}
-          ${checkInput(`${pfx}.restoreUsesOnRepurchase`, '再購入で回数回復', { text: '所持中の再購入で使用回数を全回復', tip: 'ON（既定）にすると、回数制限付きスキルをショップで買い直した際に残回数が最大まで復活します。OFFにすると所持中は再購入できません。' })}
+          ${showRestoreUses ? checkInput(`${pfx}.restoreUsesOnRepurchase`, '再購入で回数回復', { text: '所持中の再購入で使用回数を全回復', tip: 'ON（既定）にすると、回数制限付きスキルをショップで買い直した際に残回数が最大まで復活します。OFFにすると所持中は再購入できません。' }) : ''}
           ${checkInput(`${pfx}.enabled`, '有効', { text: '有効化' })}
           ${checkInput(`${pfx}.requiresPower`, '電源条件', { text: '電源ONが必要' })}
           ${textInput(`${pfx}.exclusionGroup`, '排他グループ名', { mono: true, placeholder: '例: support_skill' })}
           ${arrayInput(`${pfx}.incompatibleIds`, '同時所持不可ID (武器/パーク/スキル)', { mono: true, placeholder: '例: lightning' })}
         </div>
         ${renderSkillEffectList(`${pfx}.effects`, sk.effects, 'skillEffect')}
-        ${renderEffectCuesEditor(pfx, sk.effectCues, '追加演出キュー')}`;
+        ${accordion(`sec:skill:cues:${i}`, '追加演出キュー', renderEffectCuesEditor(pfx, sk.effectCues, '追加演出キュー'), {
+          compact: true,
+          badge: skCueCount ? `${skCueCount}件` : 'なし',
+          badgeActive: skCueCount > 0,
+          defaultOpen: skCueCount > 0
+        })}`;
       }
     });
   }
@@ -5243,48 +5731,44 @@ function renderProgressionView() {
     </div>`;
   }).join('');
 
-  const dropRulesCard = card('パワーアップドロップ全体ルール (powerUpDropRules)', 'ウェーブ制限・最大ドロップ数・モブ確率ドロップ・クールダウン等の共通制御', `
-    <div class="field-grid three">
-      ${arrayInput('content.powerUpDropRules.patternWaves', 'パターン落とし対象ウェーブ (空でWave 1のみ)', { mono: true, numeric: true, placeholder: '例: 1, 2, 3', tip: 'ラウンドパターンで予定されたパワーアップを割り当てるウェーブ番号（カンマ区切り）。空欄時は従来どおり Wave 1 のみです。' })}
-      ${numberInput('content.powerUpDropRules.maxDropsPerWave', 'ウェーブ毎の最大ドロップ数 (0=無制限)', { min: 0, tip: '1つのウェーブ中に落とせる合計パワーアップ数上限。0で無制限。' })}
-      ${numberInput('content.powerUpDropRules.maxDropsPerRound', 'ラウンド毎の最大ドロップ数 (0=無制限)', { min: 0, tip: '1ラウンド中に落とせる合計パワーアップ数上限。0で無制限。' })}
-      ${numberInput('content.powerUpDropRules.dropCooldownTicks', 'ドロップ間クールダウン (tick)', { min: 0, hint: ticks(state.project.content.powerUpDropRules?.dropCooldownTicks), tip: '連続でパワーアップが落ちすぎないようにする最短間隔（20tick=1秒）。' })}
-      ${numberInput('content.powerUpDropRules.maxActiveDropsOnGround', '地面の同時最大数 (0=無制限)', { min: 0, tip: '拾われずに地面に残っているパワーアップの上限数。' })}
-      ${checkInput('content.powerUpDropRules.enableMobDrops', 'モブ確率ドロップ', { text: 'モブごとの確率ドロップを有効にする' })}
-      ${checkInput('content.powerUpDropRules.allowInBossRounds', 'ボスラウンド許可', { text: 'ボスラウンドでもドロップを許可する' })}
-    </div>
-  `);
-
-  const mobDropRows = contentArr('mobs').map((m, mi) => {
-    const drop = m.powerUpDrop;
-    const chanceVal = drop ? (drop.chance ?? 0) : '';
-    const idsVal = drop ? (drop.powerUpIds || []).join(', ') : '';
-    const wavesVal = drop ? (drop.allowedWaves || []).join(', ') : '';
-    return `<tr>
-      <td><strong>${esc(m.displayName || m.mobId)}</strong><br><span class="mono muted-row">${esc(m.mobId)}</span></td>
-      <td><input class="control mono" type="number" min="0" max="1" step="0.05" data-mob-drop-chance="${mi}" value="${esc(chanceVal)}" placeholder="0 (なし)"></td>
-      <td><input class="control mono" type="text" data-mob-drop-ids="${mi}" value="${esc(idsVal)}" placeholder="空欄で全体から抽選"></td>
-      <td><input class="control mono" type="text" data-mob-drop-waves="${mi}" value="${esc(wavesVal)}" placeholder="空欄で全ウェーブ"></td>
-    </tr>`;
-  }).join('');
-  const mobDropsCard = card('モブごとのパワーアップドロップ確率', 'モブ設定側の「パワーアップドロップ」と連動しています（ここからも直接編集できます）',
-    mobDropRows
+  const footerHtml = `
+    ${accordion('sec:pu:dropRules', 'パワーアップドロップ全体ルール (powerUpDropRules)', `
+      <div class="field-grid three">
+        ${arrayInput('content.powerUpDropRules.patternWaves', 'パターン落とし対象ウェーブ (空でWave 1のみ)', { mono: true, numeric: true, placeholder: '例: 1, 2, 3', tip: 'ラウンドパターンで予定されたパワーアップを割り当てるウェーブ番号（カンマ区切り）。空欄時は従来どおり Wave 1 のみです。' })}
+        ${numberInput('content.powerUpDropRules.maxDropsPerWave', 'ウェーブ毎の最大ドロップ数 (0=無制限)', { min: 0, tip: '1つのウェーブ中に落とせる合計パワーアップ数上限。0で無制限。' })}
+        ${numberInput('content.powerUpDropRules.maxDropsPerRound', 'ラウンド毎の最大ドロップ数 (0=無制限)', { min: 0, tip: '1ラウンド中に落とせる合計パワーアップ数上限。0で無制限。' })}
+        ${numberInput('content.powerUpDropRules.dropCooldownTicks', 'ドロップ間クールダウン (tick)', { min: 0, hint: ticks(state.project.content.powerUpDropRules?.dropCooldownTicks), tip: '連続でパワーアップが落ちすぎないようにする最短間隔（20tick=1秒）。' })}
+        ${numberInput('content.powerUpDropRules.maxActiveDropsOnGround', '地面の同時最大数 (0=無制限)', { min: 0, tip: '拾われずに地面に残っているパワーアップの上限数。' })}
+        ${checkInput('content.powerUpDropRules.enableMobDrops', 'モブ確率ドロップ', { text: 'モブごとの確率ドロップを有効にする' })}
+        ${checkInput('content.powerUpDropRules.allowInBossRounds', 'ボスラウンド許可', { text: 'ボスラウンドでもドロップを許可する' })}
+      </div>
+    `, { subtitle: 'ウェーブ制限・最大ドロップ数・モブ確率ドロップ・クールダウン等の共通制御', defaultOpen: false })}
+    ${accordion('sec:pu:mobDrops', 'モブごとのパワーアップドロップ確率', mobDropRows
       ? `<table class="data-table"><thead><tr><th>モブ</th><th>ドロップ確率 (0.0〜1.0)</th><th>落とすパワーアップID</th><th>対象ウェーブ</th></tr></thead><tbody>${mobDropRows}</tbody></table>`
-      : '<div class="muted-row">マップにモブが定義されていません（モブ設定から追加してください）。</div>'
-  );
+      : '<div class="muted-row">マップにモブが定義されていません（モブ設定から追加してください）。</div>',
+      { subtitle: 'モブ設定側の「パワーアップドロップ」と連動しています', badge: `${contentArr('mobs').length}体`, defaultOpen: false }
+    )}
+    ${accordion('sec:pu:patterns', 'パワーアップ出現ラウンドパターン', patternCards || '<div class="muted-row">出現パターンが未設定です。</div>', {
+      subtitle: '各パワーアップがどのラウンドでドロップするかを選択・定義します',
+      badge: patterns.length ? `${patterns.length}件` : '未設定',
+      badgeActive: patterns.length > 0,
+      actions: btn('add-arr', '＋ 出現パターン設定追加', 'secondary small', 'data-root="content" data-key="powerUpRoundPatterns"'),
+      defaultOpen: patterns.length > 0
+    })}`;
 
   return renderEntityCollection({
     root: 'content', key: 'powerUps', idKey: 'powerUpId', nameKey: 'displayName', icon: '✹',
     title: 'パーク・スキル・防具・パワーアップ', desc: 'パワーアップ定義と出現ラウンドパターン・ドロップルールを設定します。',
     prefixHtml: tabsHtml,
     sharedList: state.shared.powerUps, sharedLabel: '共有パワーアップ定義',
-    footerHtml: dropRulesCard + mobDropsCard + card('パワーアップ出現ラウンドパターン', '各パワーアップがどのラウンドでドロップするかを選択・定義します',
-      patternCards || '<div class="muted-row">出現パターンが未設定です。</div>',
-      btn('add-arr', '＋ 出現パターン設定追加', 'secondary small', 'data-root="content" data-key="powerUpRoundPatterns"')),
+    footerHtml,
     renderForm: (pu, i) => {
       const puType = String(pu.type || 'MAX_AMMO').toUpperCase();
       const hasTimedBase = ['INSTA_KILL', 'DOUBLE_GOLD', 'CUSTOM'].includes(puType);
       const hasGoldAmount = ['BONUS_GOLD', 'CARPENTER'].includes(puType);
+      const puSoundOn = isSoundNotNone(pu.sound);
+      const puCueCount = (pu.effectCues || []).length;
+      const puEffCount = (pu.effects || []).length;
       return `<div class="field-grid three">
       ${textInput(`content.powerUps.${i}.powerUpId`, 'パワーアップID', { mono: true })}
       ${textInput(`content.powerUps.${i}.displayName`, '表示名')}
@@ -5306,8 +5790,8 @@ function renderProgressionView() {
       ${hasTimedBase ? selectInput(`content.powerUps.${i}.bossBarColor`, 'ボスバー色 (空で既定)', [['', '-- 既定 --'], ...ENUMS.bossBarColor.map(c => [c, c])]) : ''}
       ${arrayInput(`content.powerUps.${i}.presetIds`, '効果プリセットID', { mono: true })}
       ${textInput(`content.powerUps.${i}.sound`, '発動サウンド', { mono: true, datalist: 'dl-sounds' })}
-      ${numberInput(`content.powerUps.${i}.soundVolume`, '音量', { min: 0, step: 0.1 })}
-      ${numberInput(`content.powerUps.${i}.soundPitch`, 'ピッチ', { min: 0.5, max: 2, step: 0.1 })}
+      ${puSoundOn ? numberInput(`content.powerUps.${i}.soundVolume`, '音量', { min: 0, step: 0.1 }) : ''}
+      ${puSoundOn ? numberInput(`content.powerUps.${i}.soundPitch`, 'ピッチ', { min: 0.5, max: 2, step: 0.1 }) : ''}
       ${arrayInput(`content.powerUps.${i}.allowedWaves`, '出現ウェーブ制限 (空で全ウェーブ)', { mono: true, numeric: true, placeholder: '例: 1, 2', tip: 'このパワーアップがドロップ可能なウェーブ番号（カンマ区切り）。空欄時は制限なし。' })}
       ${numberInput(`content.powerUps.${i}.dropWeight`, 'ランダム抽選重み', { min: 0, step: 0.1, tip: 'モブ確率ドロップでランダム選出される際の重み。0にするとランダム抽選から除外され、ラウンドパターンのみで出現します。' })}
       ${checkInput(`content.powerUps.${i}.teamWide`, 'チーム共有', { text: 'チーム全員に適用' })}
@@ -5319,8 +5803,18 @@ function renderProgressionView() {
       ${textInput(`content.powerUps.${i}.activationMessage`, '発動チャット通知')}
       ${hasTimedBase ? textInput(`content.powerUps.${i}.expirationMessage`, '終了チャット通知') : ''}
     </div>
-    ${renderEffectCuesEditor(`content.powerUps.${i}`, pu.effectCues, '追加演出キュー')}
-    ${renderSkillEffectList(`content.powerUps.${i}.effects`, pu.effects, 'powerUpEffect')}`;
+    ${accordion(`sec:pu:cues:${i}`, '追加演出キュー', renderEffectCuesEditor(`content.powerUps.${i}`, pu.effectCues, '追加演出キュー'), {
+      compact: true,
+      badge: puCueCount ? `${puCueCount}件` : 'なし',
+      badgeActive: puCueCount > 0,
+      defaultOpen: puCueCount > 0
+    })}
+    ${accordion(`sec:pu:eff:${i}`, '追加効果リスト', renderSkillEffectList(`content.powerUps.${i}.effects`, pu.effects, 'powerUpEffect'), {
+      compact: true,
+      badge: puEffCount ? `${puEffCount}件` : 'なし',
+      badgeActive: puEffCount > 0,
+      defaultOpen: puEffCount > 0
+    })}`;
     }
   });
 }
@@ -5650,6 +6144,16 @@ function renderHeadshotFields(prefix, hs, isOverride = false, fixedEntityType = 
   const modeVal = hs?.mode || (isOverride ? '' : 'RELATIVE_Y');
   const numOpts = (placeholder, extra = {}) => isOverride ? { nullable: true, placeholder, ...extra } : extra;
 
+  if (!isOverride && hs?.enabled === false) {
+    return `<div class="field-grid three">
+      ${checkInput(`${prefix}.enabled`, 'ヘッドショット有効', { text: 'ヘッドショット判定を有効化' })}
+    </div>
+    <p class="muted-row" style="margin-top:6px">ヘッドショット判定が無効になっています。有効化すると判定モード・角度・3Dプレビューが表示されます。</p>`;
+  }
+
+  const showUpwardMinY = hs?.upwardAimAlwaysHeadshot !== false;
+  const showFacingOffset = (hs?.maxFacingAngleDegrees ?? -1) > 0 || (isOverride && hs?.maxFacingAngleDegrees == null);
+
   return `<div class="field-grid three">
     ${isOverride
       ? triBoolInput(`${prefix}.enabled`, 'ヘッドショット有効', { tip: 'nullでマップ設定を継承。falseにするとこのモブはヘッドショット無効になります。' })
@@ -5663,7 +6167,7 @@ function renderHeadshotFields(prefix, hs, isOverride = false, fixedEntityType = 
     ${isOverride
       ? triBoolInput(`${prefix}.upwardAimAlwaysHeadshot`, '上向き即ヘッドショット', { tip: 'プレイヤーが少しでも上を向いて撃つと無条件でヘッドショットになるHypixel風の緩い判定。falseで位置厳密判定。' })
       : checkInput(`${prefix}.upwardAimAlwaysHeadshot`, '上向き即ヘッドショット', { text: '上向きエイムは無条件HS', tip: 'プレイヤーが上向き（direction.y > 最小角度）で撃つと無条件でヘッドショット扱いにします。' })}
-    ${numberInput(`${prefix}.upwardAimMinDirectionY`, '上向き判定の最小Y方向', numOpts('継承', { step: 0.05, min: -1, max: 1, tip: 'プレイヤーの視点direction.yがこの値より大きいと上向き即HSになります（0.0=水平より上）。' }))}
+    ${showUpwardMinY ? numberInput(`${prefix}.upwardAimMinDirectionY`, '上向き判定の最小Y方向', numOpts('継承', { step: 0.05, min: -1, max: 1, tip: 'プレイヤーの視点direction.yがこの値より大きいと上向き即HSになります（0.0=水平より上）。' })) : ''}
     ${(!modeVal || modeVal === 'RELATIVE_Y') ? numberInput(`${prefix}.minRelativeY`, '最小相対高さ (0.0〜1.0)', numOpts('継承 (0.84)', { step: 0.02, min: 0, max: 1.5, tip: 'RELATIVE_Yモード時、足元(0.0)〜頭頂(1.0)のどの高さ以上を頭とみなすか（標準 0.84）。' })) : ''}
     ${(!modeVal || modeVal === 'EYE_DISTANCE') ? numberInput(`${prefix}.eyeHeightTolerance`, '高さ許容誤差', numOpts('継承 (0.35)', { step: 0.05, min: 0, tip: 'EYE_DISTANCEモード時、基準点Yからの上下許容幅（±ブロック数）。' })) : ''}
     ${(!modeVal || modeVal === 'EYE_DISTANCE' || modeVal === 'SPHERE') ? selectInput(`${prefix}.anchor`, '基準点 (anchor)', anchorChoices, { tip: 'オフセット計算の基準点:\n• EYE: モブの目の高さ\n• FEET: モブの足元' }) : ''}
@@ -5672,13 +6176,58 @@ function renderHeadshotFields(prefix, hs, isOverride = false, fixedEntityType = 
     ${(!modeVal || modeVal === 'SPHERE') ? numberInput(`${prefix}.offsetRight`, '右オフセット (向き基準)', numOpts('継承 (0)', { step: 0.05, tip: 'モブの向きを基準に弱点球を左右にずらします（＋で右、−で左）。' })) : ''}
     ${(!modeVal || modeVal === 'SPHERE') ? numberInput(`${prefix}.radius`, '弱点球の半径', numOpts('継承 (0.45)', { step: 0.05, min: 0, tip: 'SPHEREモード時、弱点中心からこの半径以内にヒットするとヘッドショットになります。' })) : ''}
     ${numberInput(`${prefix}.maxFacingAngleDegrees`, '許容角度 (度, <=0で全方位)', numOpts('継承 (-1)', { step: 5, min: -1, max: 180, tip: 'モブの向き（＋相対角度オフセット）からこの角度以内の攻撃だけヘッドショットを許可します。0以下または-1で360度全方位有効。' }))}
-    ${numberInput(`${prefix}.facingAngleOffsetDegrees`, '許容角度オフセット', numOpts('継承 (0)', { step: 15, min: -180, max: 180, tip: 'モブの正面(0度)からの相対角度。例: 180にすると「背後からの攻撃のみヘッドショット」、90で右側面。' }))}
+    ${showFacingOffset ? numberInput(`${prefix}.facingAngleOffsetDegrees`, '許容角度オフセット', numOpts('継承 (0)', { step: 15, min: -180, max: 180, tip: 'モブの正面(0度)からの相対角度。例: 180にすると「背後からの攻撃のみヘッドショット」、90で右側面。' })) : ''}
   </div>
   ${renderHeadshotPreview(prefix, hs, isOverride, fixedEntityType)}`;
 }
 
 function renderRulesView() {
   const c = state.project.content;
+  const isPartialRefill = String(c.deathPolicy?.ammoPolicy || '').toUpperCase() === 'PARTIAL_REFILL';
+  const roundSndOn = isSoundNotNone(c.ui?.roundSound);
+  const victorySndOn = isSoundNotNone(c.ui?.victorySound);
+  const hitGoldSndOn = isSoundSet(c.ui?.hitGoldSound);
+  const critGoldSndOn = isSoundSet(c.ui?.criticalHitGoldSound);
+  const hsEnabled = c.headshot?.enabled !== false;
+
+  const uiBody = `
+    ${segment('スコアボード', `
+      <div class="field-grid">
+        ${textInput('content.ui.scoreboardTitle', 'スコアボードタイトル', { tip: '空欄時はグローバル設定を使用します。' })}
+      </div>
+      <div style="margin-top:8px">
+        ${textareaLinesInput('content.ui.scoreboardLines', 'スコアボードテンプレート行 (最大15行・1行ずつ)', { rows: 5, tip: 'スコアボード右側に表示する行を1行ずつ指定します（最大15行）。\n使用できる変数:\n・{date} 日付 / {time} 経過時間 / {map} マップ名\n・{round} ラウンド / {wave} ウェーブ / {zombies} 残り敵数\n・{player} 自分名 / {gold} 所持Gold / {kills} キル数\n・{power} 電源(ON/OFF) / {players} 参加人数\n・{team} チーム全員のステータス行' })}
+      </div>
+    `)}
+    ${segment('ラウンド・勝利演出', `
+      <div class="field-grid three">
+        ${textInput('content.ui.roundTitle', 'ラウンド開始タイトル', { tip: 'ラウンド開始時に画面中央へ大きく表示されるタイトル文字です。文中の {round} が実際のラウンド番号に置き換わります（&色コード可）。' })}
+        ${textInput('content.ui.roundSubtitle', 'ラウンドサブタイトル')}
+        ${textInput('content.ui.roundSound', 'ラウンド開始サウンド', { mono: true, datalist: 'dl-sounds' })}
+        ${roundSndOn ? numberInput('content.ui.roundSoundVolume', 'ラウンド音量', { min: 0, step: 0.1 }) : ''}
+        ${roundSndOn ? numberInput('content.ui.roundSoundPitch', 'ラウンドピッチ (0-2)', { min: 0, max: 2, step: 0.1 }) : ''}
+        ${textInput('content.ui.victoryTitle', '勝利タイトル')}
+        ${textInput('content.ui.victorySubtitle', '勝利サブタイトル')}
+        ${textInput('content.ui.victorySound', '勝利サウンド', { mono: true, datalist: 'dl-sounds' })}
+        ${victorySndOn ? numberInput('content.ui.victorySoundVolume', '勝利音量', { min: 0, step: 0.1 }) : ''}
+        ${victorySndOn ? numberInput('content.ui.victorySoundPitch', '勝利ピッチ (0-2)', { min: 0, max: 2, step: 0.1 }) : ''}
+      </div>
+    `)}
+    ${segment('ヒットGold音・メッセージ', `
+      <div class="field-grid three">
+        ${textInput('content.ui.hitGoldSound', '通常ヒット音 (Gold)', { mono: true, datalist: 'dl-sounds', placeholder: '空欄 / NONE で無音', tip: '銃が当たってGoldを獲得したときの効果音。空欄または NONE にすると音を消せます。' })}
+        ${hitGoldSndOn ? numberInput('content.ui.hitGoldSoundVolume', '通常ヒット音量', { min: 0, step: 0.05 }) : ''}
+        ${hitGoldSndOn ? numberInput('content.ui.hitGoldSoundPitch', '通常ヒットピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05 }) : ''}
+        ${textInput('content.ui.criticalHitGoldSound', 'クリティカルヒット音 (Gold)', { mono: true, datalist: 'dl-sounds', placeholder: '空欄 / NONE で無音', tip: 'ヘッドショット時にGoldを獲得したときの効果音。空欄または NONE にすると音を消せます。' })}
+        ${critGoldSndOn ? numberInput('content.ui.criticalHitGoldSoundVolume', 'クリティカル音量', { min: 0, step: 0.05 }) : ''}
+        ${critGoldSndOn ? numberInput('content.ui.criticalHitGoldSoundPitch', 'クリティカルピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05 }) : ''}
+      </div>
+      <div class="field-grid two" style="margin-top:8px">
+        ${textInput('content.ui.goldHitMessage', '通常Gold獲得メッセージ', { placeholder: '空欄 / NONE で非表示', tip: '{gold} が獲得金額に置換されます（&色コード可）。空欄または NONE にするとチャット表示を消せます。' })}
+        ${textInput('content.ui.goldCriticalHitMessage', 'クリティカルGoldメッセージ', { placeholder: '空欄 / NONE で非表示', tip: 'クリティカル命中時の獲得メッセージ。{gold} が獲得金額に置換されます（&色コード可）。空欄または NONE にするとチャット表示を消せます。' })}
+      </div>
+    `)}`;
+
   return pageHeader('GAME DESIGN', 'ルール・UI・窓設定', 'アリーナルール・死亡時ポリシー・窓の共通挙動・スコアボードと演出を設定します。') + `
   <div class="overview-grid">
     ${card('窓の共通挙動', 'マップ内の全窓に適用される破壊・修復・脱出設定', `
@@ -5724,42 +6273,25 @@ function renderRulesView() {
         ${checkInput('content.deathPolicy.loseArmor', '防具喪失', { text: '死亡時に防具を失う' })}
         ${checkInput('content.deathPolicy.keepExtraWeaponSlot', '追加銃スロット維持', { text: 'スロット4を維持する' })}
         ${selectInput('content.deathPolicy.ammoPolicy', '弾薬ポリシー', ENUMS.ammoPolicy, { tip: '次ラウンド復帰時の弾薬状態:\n• KEEP: 死亡前の残弾数を維持\n• FULL_REFILL: 全武器の弾薬を全回復\n• PARTIAL_REFILL: 下の「部分補充率」の割合だけ補充' })}
-        ${numberInput('content.deathPolicy.ammoRefillFraction', '部分補充率 (0.0-1.0)', { min: 0, max: 1, step: 0.1 })}
+        ${isPartialRefill ? numberInput('content.deathPolicy.ammoRefillFraction', '部分補充率 (0.0-1.0)', { min: 0, max: 1, step: 0.1 }) : ''}
         ${selectInput('content.deathPolicy.goldPolicy', 'Goldポリシー', ENUMS.goldPolicy, { tip: '次ラウンド復帰時の所持ゴールド:\n• KEEP: 所持ゴールドを維持\n• LOSE_ALL: 所持ゴールドをすべて失う（0になる）' })}
         ${selectInput('content.deathPolicy.weaponPolicy', '武器ポリシー', ENUMS.weaponPolicy, { tip: '次ラウンド復帰時の所持武器:\n• KEEP: 所持武器を維持\n• REMOVE_ALL: 購入・取得した武器をすべて失う' })}
       </div>
     `)}
 
-    <div class="full">${card('ヘッドショット判定設定 (headshot)', 'マップ全体のデフォルト判定方式（モブ設定から個別上書きも可能です）',
-      renderHeadshotFields('content.headshot', c.headshot, false)
-    )}</div>
+    <div class="full">${accordion('sec:rules:headshot', 'ヘッドショット判定設定 (headshot)', renderHeadshotFields('content.headshot', c.headshot, false), {
+      subtitle: 'マップ全体のデフォルト判定方式（モブ設定から個別上書きも可能です）',
+      badge: hsEnabled ? (c.headshot?.mode || 'RELATIVE_Y') : '無効',
+      badgeActive: hsEnabled,
+      defaultOpen: hsEnabled
+    })}</div>
 
-    <div class="full">${card('スコアボード・タイトル・サウンド (UI)', 'ゲーム中に表示される各種UI文言と演出音', `
-      <div class="field-grid three">
-        ${textInput('content.ui.scoreboardTitle', 'スコアボードタイトル', { tip: '空欄時はグローバル設定を使用します。' })}
-        ${textInput('content.ui.roundTitle', 'ラウンド開始タイトル', { tip: 'ラウンド開始時に画面中央へ大きく表示されるタイトル文字です。文中の {round} が実際のラウンド番号に置き換わります（&色コード可）。' })}
-        ${textInput('content.ui.roundSubtitle', 'ラウンドサブタイトル')}
-        ${textInput('content.ui.roundSound', 'ラウンド開始サウンド', { mono: true, datalist: 'dl-sounds' })}
-        ${numberInput('content.ui.roundSoundVolume', 'ラウンド音量', { min: 0, step: 0.1 })}
-        ${numberInput('content.ui.roundSoundPitch', 'ラウンドピッチ (0-2)', { min: 0, max: 2, step: 0.1 })}
-        ${textInput('content.ui.victoryTitle', '勝利タイトル')}
-        ${textInput('content.ui.victorySubtitle', '勝利サブタイトル')}
-        ${textInput('content.ui.victorySound', '勝利サウンド', { mono: true, datalist: 'dl-sounds' })}
-        ${numberInput('content.ui.victorySoundVolume', '勝利音量', { min: 0, step: 0.1 })}
-        ${numberInput('content.ui.victorySoundPitch', '勝利ピッチ (0-2)', { min: 0, max: 2, step: 0.1 })}
-        ${textInput('content.ui.hitGoldSound', '通常ヒット音 (Gold)', { mono: true, datalist: 'dl-sounds', placeholder: '空欄 / NONE で無音', tip: '銃が当たってGoldを獲得したときの効果音。空欄または NONE にすると音を消せます。' })}
-        ${numberInput('content.ui.hitGoldSoundVolume', '通常ヒット音量', { min: 0, step: 0.05 })}
-        ${numberInput('content.ui.hitGoldSoundPitch', '通常ヒットピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05 })}
-        ${textInput('content.ui.criticalHitGoldSound', 'クリティカルヒット音 (Gold)', { mono: true, datalist: 'dl-sounds', placeholder: '空欄 / NONE で無音', tip: 'ヘッドショット時にGoldを獲得したときの効果音。空欄または NONE にすると音を消せます。' })}
-        ${numberInput('content.ui.criticalHitGoldSoundVolume', 'クリティカル音量', { min: 0, step: 0.05 })}
-        ${numberInput('content.ui.criticalHitGoldSoundPitch', 'クリティカルピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05 })}
-        ${textInput('content.ui.goldHitMessage', '通常Gold獲得メッセージ', { placeholder: '空欄 / NONE で非表示', tip: '{gold} が獲得金額に置換されます（&色コード可）。空欄または NONE にするとチャット表示を消せます。' })}
-        ${textInput('content.ui.goldCriticalHitMessage', 'クリティカルGoldメッセージ', { placeholder: '空欄 / NONE で非表示', tip: 'クリティカル命中時の獲得メッセージ。{gold} が獲得金額に置換されます（&色コード可）。空欄または NONE にするとチャット表示を消せます。' })}
-      </div>
-      <div style="margin-top:12px">
-        ${textareaLinesInput('content.ui.scoreboardLines', 'スコアボードテンプレート行 (最大15行・1行ずつ)', { rows: 5, tip: 'スコアボード右側に表示する行を1行ずつ指定します（最大15行）。\n使用できる変数:\n・{date} 日付 / {time} 経過時間 / {map} マップ名\n・{round} ラウンド / {wave} ウェーブ / {zombies} 残り敵数\n・{player} 自分名 / {gold} 所持Gold / {kills} キル数\n・{power} 電源(ON/OFF) / {players} 参加人数\n・{team} チーム全員のステータス行' })}
-      </div>
-    `)}</div>
+    <div class="full">${accordion('sec:rules:ui', 'スコアボード・タイトル・サウンド (UI)', uiBody, {
+      subtitle: 'ゲーム中に表示される各種UI文言と演出音',
+      badge: 'UI設定',
+      badgeActive: false,
+      defaultOpen: false
+    })}</div>
   </div>`;
 }
 
@@ -5780,7 +6312,10 @@ function renderSpatialView() {
     `<button class="subtab ${tab === k ? 'active' : ''}" data-action="subtab" data-group="spatial" data-tab="${k}">${l} <span class="chip">${c}</span></button>`
   ).join('')}</div>`;
 
-  const previewCard = card('2D配置マッププレビュー (X-Z平面)', 'エリア・ドア・窓・施設・AIノードの位置関係を俯瞰確認', renderSpatialSvg());
+  const previewCard = accordion('sec:spatial:preview', '2D配置マッププレビュー (X-Z平面)', renderSpatialSvg(), {
+    subtitle: 'エリア・ドア・窓・施設・AIノードの位置関係を俯瞰確認',
+    defaultOpen: true
+  });
 
   if (tab === 'basic') {
     const sp = state.project.spatial;
@@ -5959,13 +6494,13 @@ function renderSpatialView() {
     ${card('AIグラフ全体設定', 'パス探索の距離・間隔設定', `
       <div class="field-grid four">
         ${checkInput('spatial.aiGraph.enabled', 'AIグラフ有効', { text: 'AIグラフを使用する' })}
-        ${numberInput('spatial.aiGraph.settings.directChaseRange', '直接追跡距離', { min: 0, step: 0.5 })}
-        ${numberInput('spatial.aiGraph.settings.localPathChaseRange', 'ローカル経路距離', { min: 0, step: 0.5 })}
-        ${numberInput('spatial.aiGraph.settings.nodeReachDistance', 'ノード到達判定', { min: 0.1, step: 0.1 })}
-        ${numberInput('spatial.aiGraph.settings.repathIntervalTicks', '再経路探索間隔', { min: 1, hint: ticks(g.settings.repathIntervalTicks) })}
-        ${numberInput('spatial.aiGraph.settings.moveUpdateIntervalTicks', '移動更新間隔', { min: 1, hint: ticks(g.settings.moveUpdateIntervalTicks) })}
-        ${numberInput('spatial.aiGraph.settings.stuckCheckIntervalTicks', 'スタック判定間隔', { min: 1, hint: ticks(g.settings.stuckCheckIntervalTicks) })}
-        ${numberInput('spatial.aiGraph.settings.stuckDistanceThreshold', 'スタック判定距離', { min: 0.05, step: 0.05 })}
+        ${g.enabled !== false ? numberInput('spatial.aiGraph.settings.directChaseRange', '直接追跡距離', { min: 0, step: 0.5 }) : ''}
+        ${g.enabled !== false ? numberInput('spatial.aiGraph.settings.localPathChaseRange', 'ローカル経路距離', { min: 0, step: 0.5 }) : ''}
+        ${g.enabled !== false ? numberInput('spatial.aiGraph.settings.nodeReachDistance', 'ノード到達判定', { min: 0.1, step: 0.1 }) : ''}
+        ${g.enabled !== false ? numberInput('spatial.aiGraph.settings.repathIntervalTicks', '再経路探索間隔', { min: 1, hint: ticks(g.settings.repathIntervalTicks) }) : ''}
+        ${g.enabled !== false ? numberInput('spatial.aiGraph.settings.moveUpdateIntervalTicks', '移動更新間隔', { min: 1, hint: ticks(g.settings.moveUpdateIntervalTicks) }) : ''}
+        ${g.enabled !== false ? numberInput('spatial.aiGraph.settings.stuckCheckIntervalTicks', 'スタック判定間隔', { min: 1, hint: ticks(g.settings.stuckCheckIntervalTicks) }) : ''}
+        ${g.enabled !== false ? numberInput('spatial.aiGraph.settings.stuckDistanceThreshold', 'スタック判定距離', { min: 0.05, step: 0.05 }) : ''}
       </div>
     `)}
     ${card(`AIノード (${(g.nodes || []).length})`, 'ゾンビの中継ポイント', nodesHtml || '<div class="muted-row">ノードなし。</div>', btn('add-nested-arr', '＋ ノード追加', 'secondary small', 'data-path="spatial.aiGraph.nodes" data-kind="aiNode"'))}
@@ -6709,6 +7244,20 @@ function bindDynamic() {
       ensureMobDrop(m).allowedWaves = inp.value.split(',').map(s => parseInt(s.trim(), 10)).filter(n => !Number.isNaN(n) && n > 0);
     });
   }));
+
+  document.querySelectorAll('details[data-acc-key]').forEach(el => {
+    el.addEventListener('toggle', () => {
+      state.accordionState[el.dataset.accKey] = el.open;
+    });
+    const summary = el.querySelector(':scope > summary.acc-summary');
+    if (summary) {
+      summary.addEventListener('click', e => {
+        if (e.target.closest('.acc-actions')) {
+          e.preventDefault();
+        }
+      });
+    }
+  });
 }
 
 let hsDragState = null;
@@ -6815,6 +7364,16 @@ document.addEventListener('click', e => {
     return;
   }
   const act = el.dataset.action;
+  if (act === 'acc-expand-all' || act === 'acc-collapse-all') {
+    const expand = act === 'acc-expand-all';
+    const scope = el.dataset.scope || '';
+    const selector = scope ? `details[data-acc-scope="${scope}"]` : 'details[data-acc-key]';
+    app.querySelectorAll(selector).forEach(d => {
+      d.open = expand;
+      if (d.dataset.accKey) state.accordionState[d.dataset.accKey] = expand;
+    });
+    return;
+  }
   if (act === 'close-modal') { modalRoot.innerHTML = ''; return; }
   if (act === 'open-map') { document.querySelector('#mapFileInput').click(); return; }
   if (act === 'open-shared') { document.querySelector('#sharedFileInput').click(); return; }
