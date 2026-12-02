@@ -845,6 +845,86 @@ function valuesDifferForBase(baseVal, curVal, opts = {}) {
   return diffValues(baseVal, curVal) !== undefined;
 }
 
+const REF_ARRAY_KEY_EXTRACTORS = {
+  'content.weapons': item => item?.weaponId ? String(item.weaponId) : null,
+  'content.mobs': item => item?.mobId ? String(item.mobId) : null,
+  'content.ultimates': item => item?.weaponId ? `${item.weaponId}::${Number(item.level) || 1}` : null,
+  'content.armorTiers': item => item?.tier != null && item.tier !== '' ? String(item.tier) : null,
+  'content.perks': item => item?.perkId ? String(item.perkId) : null,
+  'content.perks.[].levels': item => item?.level != null && item.level !== '' ? String(item.level) : null,
+  'content.skills': item => item?.skillId ? String(item.skillId) : null,
+  'content.powerUps': item => item?.powerUpId ? String(item.powerUpId) : null,
+  'content.effectPresets': item => item?.presetId ? String(item.presetId) : null,
+  'content.terrainEffectPresets': item => item?.presetId ? String(item.presetId) : null,
+  'content.powerUpRoundPatterns': item => item?.powerUpId ? String(item.powerUpId) : null,
+  'content.alwaysActivePotionEffects': item => item?.type ? String(item.type) : null,
+  'content.rounds': item => item?.roundNumber != null && item.roundNumber !== '' ? String(item.roundNumber) : null,
+  'spatial.areas': item => item?.areaId ? String(item.areaId) : null,
+  'spatial.doors': item => item?.doorId ? String(item.doorId) : null,
+  'spatial.windows': item => item?.windowId ? String(item.windowId) : null,
+  'spatial.mobSpawns': item => item?.spawnId ? String(item.spawnId) : null,
+  'spatial.shops': item => item?.shopId ? String(item.shopId) : null,
+  'spatial.powerSwitches': item => item?.switchId ? String(item.switchId) : null,
+  'spatial.teamMachines': item => item?.machineId ? String(item.machineId) : null,
+  'spatial.teamMachines.[].options': item => item?.optionId ? String(item.optionId) : null,
+  'spatial.ultimateMachines': item => item?.machineId ? String(item.machineId) : null,
+  'spatial.luckyChests': item => item?.chestId ? String(item.chestId) : null,
+  'spatial.leaderboardHolograms': item => item?.hologramId ? String(item.hologramId) : null,
+  'spatial.scriptedInteractions': item => item?.interactionId ? String(item.interactionId) : null,
+  'spatial.terrainTemplates': item => item?.templateId ? String(item.templateId) : null,
+  'spatial.roundTerrainEvents': item => item?.eventId ? String(item.eventId) : null,
+  'spatial.aiGraph.nodes': item => item?.id ? String(item.id) : null
+};
+
+function resolveRefValueForPath(refProject, curProject, path) {
+  if (!path || refProject == null || curProject == null) {
+    return { found: false, value: undefined };
+  }
+  const parts = path.split('.');
+  let curNode = curProject;
+  let refNode = refProject;
+  for (let i = 0; i < parts.length; i++) {
+    if (curNode == null || refNode == null) {
+      return { found: false, value: undefined };
+    }
+    const seg = parts[i];
+    if (Array.isArray(curNode) && Array.isArray(refNode) && /^\d+$/.test(seg)) {
+      const idx = Number(seg);
+      const curItem = curNode[idx];
+      if (curItem === undefined) {
+        return { found: false, value: undefined };
+      }
+      const normArrPath = parts.slice(0, i).map(p => (/^\d+$/.test(p) ? '[]' : p)).join('.');
+      const keyFn = REF_ARRAY_KEY_EXTRACTORS[normArrPath];
+      if (keyFn) {
+        const key = keyFn(curItem);
+        if (!key) {
+          return { found: false, value: undefined };
+        }
+        const match = refNode.find(x => x && keyFn(x) === key);
+        if (!match) {
+          return { found: false, value: undefined };
+        }
+        curNode = curItem;
+        refNode = match;
+      } else {
+        if (idx >= refNode.length) {
+          return { found: false, value: undefined };
+        }
+        curNode = curItem;
+        refNode = refNode[idx];
+      }
+    } else {
+      if (typeof curNode !== 'object' || typeof refNode !== 'object') {
+        return { found: false, value: undefined };
+      }
+      curNode = curNode[seg];
+      refNode = refNode[seg];
+    }
+  }
+  return { found: true, value: refNode };
+}
+
 const DEFAULT_TIPS_BY_KEY = {
   id: 'この項目を識別する一意のID（英数字・記号）。',
   displayName: 'ゲーム内（ショップ・UI・チャット等）で表示される名前。',
@@ -971,9 +1051,10 @@ function fieldBox(path, title, controlHtml, opts = {}) {
     !path.startsWith('content.roleProfiles') &&
     path !== 'content.defaultRole'
   ) {
-    const baseVal = pathGet(refProject, path);
+    const refRes = resolveRefValueForPath(refProject, state.project, path);
     const curVal = pathGet(state.project, path);
-    if (valuesDifferForBase(baseVal, curVal, opts)) {
+    if (refRes.found && valuesDifferForBase(refRes.value, curVal, opts)) {
+      const baseVal = refRes.value;
       overriddenClass = 'field-overridden';
       const baseDisp = formatBaseDiffValue(baseVal);
       const payload = baseVal === undefined ? '__UNDEFINED__' : JSON.stringify(baseVal);
@@ -2292,14 +2373,14 @@ function renderMobForm(m, i) {
 
   const hasSpawnOrDeathMsg = Boolean(String(m.spawnMessage || '').trim() || String(m.deathMessage || '').trim());
   const hasRandomMsgs = (m.randomMessages || []).length > 0;
+  const hasAnyMsg = hasSpawnOrDeathMsg || hasRandomMsgs;
+  const canStackAnyMsg = hasSpawnOrDeathMsg || (hasRandomMsgs && !m.randomMessageAsRandomPlayer);
   const msgCount = (m.spawnMessage ? 1 : 0) + (m.deathMessage ? 1 : 0) + (m.randomMessages || []).length;
   const messagesBody = `
     ${segment('出現・撃破チャットメッセージ', `
       <div class="field-grid two">
         ${textInput(`${pfx}.spawnMessage`, '出現チャットメッセージ', { tip: '出現時にアリーナ内全員へ送るメッセージ（空欄でなし）。' })}
         ${textInput(`${pfx}.deathMessage`, '撃破チャットメッセージ', { tip: '撃破時にアリーナ内全員へ送るメッセージ（空欄でなし）。' })}
-        ${hasSpawnOrDeathMsg ? numberInput(`${pfx}.messageRateLimitTicks`, '出力レート制限 (tick)', { min: 0, hint: ticks(m.messageRateLimitTicks), tip: '0で無制限。指定時間（tick）内に同じ種別のメッセージが複数発生した場合、後続を出力しません。' }) : ''}
-        ${hasSpawnOrDeathMsg ? checkInput(`${pfx}.stackMessages`, '同時出力スタック', { text: '同時に複数発生したら x3 のようにまとめる', tip: 'ONにすると、同じタイミングで複数体が出現・撃破された場合に「メッセージ x3」のように1行にまとめて出力します。' }) : ''}
       </div>
     `)}
     ${segment('生存中ランダムチャットメッセージ', `
@@ -2310,7 +2391,13 @@ function renderMobForm(m, i) {
         ${hasRandomMsgs ? numberInput(`${pfx}.randomMessageMinIntervalTicks`, 'ランダム発言最小間隔 (tick)', { min: 10, hint: ticks(m.randomMessageMinIntervalTicks), tip: 'ランダムメッセージの最小間隔（tick）。' }) : ''}
         ${hasRandomMsgs ? numberInput(`${pfx}.randomMessageMaxIntervalTicks`, 'ランダム発言最大間隔 (tick)', { min: 10, hint: ticks(m.randomMessageMaxIntervalTicks), tip: 'ランダムメッセージの最大間隔（tick）。' }) : ''}
       </div>
-    `)}`;
+    `)}
+    ${hasAnyMsg ? segment('共通の出力制御（出現・撃破・ランダム発言に適用）', `
+      <div class="field-grid two">
+        ${numberInput(`${pfx}.messageRateLimitTicks`, '出力レート制限 (tick)', { min: 0, hint: ticks(m.messageRateLimitTicks), tip: '0で無制限。出現・撃破・ランダム発言それぞれ個別にカウントされ、指定時間（tick）内に同種メッセージが再発生した場合に出力をスキップします。' })}
+        ${canStackAnyMsg ? checkInput(`${pfx}.stackMessages`, '同時出力スタック', { text: '同時に複数発生したら x3 のようにまとめる', tip: 'ONにすると、同じタイミングで複数回発生した同一メッセージを「メッセージ x3」のように1行にまとめて出力します（※ランダムプレイヤー名義のランダム発言はスタックされません）。' }) : ''}
+      </div>
+    `) : ''}`;
 
   const ambSet = isSoundSet(m.voice?.ambientSound);
   const hurtSet = isSoundSet(m.voice?.hurtSound);
@@ -5200,9 +5287,15 @@ function flattenOverrideEntries(overridesObj, baseProject) {
     const idField = ROLE_KEYED_LIST_ID_MAP[rootKey];
     if (idField && Array.isArray(val)) {
       const baseArr = baseProject?.content?.[rootKey] || [];
-      const baseById = new Map(baseArr.map(item => [String(item?.[idField] ?? ''), item]));
+      const itemKeyOf = (item, fallback) => {
+        if (rootKey === 'ultimates') {
+          return item?.weaponId ? `${item.weaponId}#Lv${Number(item.level) || 1}` : String(fallback);
+        }
+        return String(item?.[idField] ?? fallback);
+      };
+      const baseById = new Map(baseArr.map((item, idx) => [itemKeyOf(item, idx), item]));
       val.forEach((item, idx) => {
-        const itemId = String(item?.[idField] ?? idx);
+        const itemId = itemKeyOf(item, idx);
         const baseItem = baseById.get(itemId);
         if (!baseItem) {
           out.set(`${rootKey}[${itemId}]`, { group, key: `${rootKey}[${itemId}]`, value: '追加/置換' });
