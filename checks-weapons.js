@@ -223,7 +223,7 @@
           err('meleeWeapon rightClickWeaponId references missing weaponId: ' + melee.rightClickWeaponId, 'weapons');
         }
       } else if (action === 'SKILL_EFFECTS' || action === 'CUSTOM') {
-        if (!(melee.rightClickEffects || []).length) {
+        if (!(melee.rightClickEffects || []).length && !(melee.rightClickPresetIds || []).length) {
           warn('meleeWeapon rightClickAction=' + action + ' has no rightClickEffects configured.', 'weapons');
         }
       } else if (action === 'SWEEP' || action === 'SPECIAL') {

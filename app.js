@@ -2391,7 +2391,8 @@ function renderMeleeForm(m) {
     fire: (m.fireTicks || 0) > 0,
     typeEffective: (m.targetMobIds || []).length > 0 || (m.targetMultiplier != null && m.targetMultiplier !== 1),
     recoil: (m.recoilYaw || 0) !== 0 || (m.recoilPitch || 0) !== 0 || (m.recoilYawSpread || 0) > 0 || (m.recoilPitchSpread || 0) > 0,
-    recoilPush: (m.recoilPushForward || 0) !== 0 || (m.recoilPushRight || 0) !== 0 || (m.recoilPushUp || 0) !== 0
+    recoilPush: (m.recoilPushForward || 0) !== 0 || (m.recoilPushRight || 0) !== 0 || (m.recoilPushUp || 0) !== 0,
+    attackEffects: (m.attackEffects || []).length > 0 || (m.attackEffectPresetIds || []).length > 0
   };
 
   const moduleCards = [];
@@ -2474,6 +2475,19 @@ function renderMeleeForm(m) {
       </div>
     </div>`);
   }
+  if (activeModules.attackEffects) {
+    moduleCards.push(renderSkillEffectModule({
+      asSubcard: true,
+      title: '命中時効果',
+      tip: '近接攻撃が命中したとき、当たったモブ・自分・味方・周囲の敵に効果を発動します。',
+      headerActionsHtml: `<button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="attackEffects" data-enable="false">×</button>`,
+      presetIdsPath: `${pfx}.attackEffectPresetIds`,
+      listPath: `${pfx}.attackEffects`,
+      list: m.attackEffects,
+      kind: 'skillEffect',
+      includeHitTarget: true
+    }));
+  }
 
   const addModuleButtons = [
     ['sweep', '薙ぎ払い', '命中時に周囲の敵へ範囲斬撃ダメージを与えます'],
@@ -2483,7 +2497,8 @@ function renderMeleeForm(m) {
     ['fire', '炎上', '命中した敵を炎上させます'],
     ['typeEffective', '特効', '特定のモブIDへのダメージ倍率を設定します'],
     ['recoil', 'リコイル', '攻撃ごとにプレイヤーの視点を跳ねさせます'],
-    ['recoilPush', '反動吹き飛び', '攻撃時に視点基準の方向へ踏み込み・跳ね返りを与えます']
+    ['recoilPush', '反動吹き飛び', '攻撃時に視点基準の方向へ踏み込み・跳ね返りを与えます'],
+    ['attackEffects', '命中時効果', '命中時に当たったモブや自分・周囲へ効果を発動します']
   ].filter(([k]) => !activeModules[k])
    .map(([k, label, titleText]) => btn('toggle-weapon-module', `＋ ${label}`, 'secondary small', `data-path="${pfx}" data-module="${k}" data-enable="true" title="${esc(titleText)}"`))
    .join('');
@@ -2556,9 +2571,13 @@ function renderMeleeForm(m) {
       ${numberInput(`${pfx}.rightClickSoundPitch`, '右クリピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05 })}
     ` : ''}
   </div>
-  ${rcAction === 'SKILL_EFFECTS' ? renderSkillEffectList(`${pfx}.rightClickEffects`, m.rightClickEffects, 'skillEffect') : ''}
+  ${rcAction === 'SKILL_EFFECTS' ? renderSkillEffectModule({
+    presetIdsPath: `${pfx}.rightClickPresetIds`,
+    listPath: `${pfx}.rightClickEffects`,
+    list: m.rightClickEffects,
+    kind: 'skillEffect'
+  }) : ''}
 
-  ${renderWeaponPotionEffects(pfx, m.onHitPotionEffects)}
   ${renderWeaponItemAttributes(pfx, m.itemAttributes)}
   ${renderWeaponHeldPotionEffects(pfx, m.heldPotionEffects)}
   ${renderWeaponHeldSounds(pfx, m.heldSounds)}
@@ -3107,7 +3126,10 @@ function renderWeaponForm(w, i) {
     fire: (w.fireTicks || 0) > 0,
     typeEffective: (w.targetMobIds || []).length > 0 || (w.targetMultiplier != null && w.targetMultiplier !== 1),
     recoil: (w.recoilYaw || 0) !== 0 || (w.recoilPitch || 0) !== 0 || (w.recoilYawSpread || 0) > 0 || (w.recoilPitchSpread || 0) > 0,
-    recoilPush: (w.recoilPushForward || 0) !== 0 || (w.recoilPushRight || 0) !== 0 || (w.recoilPushUp || 0) !== 0
+    recoilPush: (w.recoilPushForward || 0) !== 0 || (w.recoilPushRight || 0) !== 0 || (w.recoilPushUp || 0) !== 0,
+    fireEffects: (w.fireEffects || []).length > 0 || (w.fireEffectPresetIds || []).length > 0,
+    onHitEffects: (w.onHitEffects || []).length > 0 || (w.onHitEffectPresetIds || []).length > 0,
+    terrainTriggers: (w.terrainTriggers || []).length > 0
   };
 
   const moduleCards = [];
@@ -3219,6 +3241,37 @@ function renderWeaponForm(w, i) {
       </div>
     </div>`);
   }
+  if (activeModules.fireEffects) {
+    moduleCards.push(renderSkillEffectModule({
+      asSubcard: true,
+      title: '発射時効果',
+      tip: 'この銃を発射したとき、自分・味方・周囲の敵に効果を発動します。',
+      headerActionsHtml: `<button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="fireEffects" data-enable="false">×</button>`,
+      presetIdsPath: `${pfx}.fireEffectPresetIds`,
+      listPath: `${pfx}.fireEffects`,
+      list: w.fireEffects,
+      kind: 'skillEffect'
+    }));
+  }
+  if (activeModules.onHitEffects) {
+    moduleCards.push(renderSkillEffectModule({
+      asSubcard: true,
+      title: '命中時効果',
+      tip: '弾が敵に命中したとき、当たったモブ・自分・味方・周囲に効果を発動します。',
+      headerActionsHtml: `<button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="onHitEffects" data-enable="false">×</button>`,
+      presetIdsPath: `${pfx}.onHitEffectPresetIds`,
+      listPath: `${pfx}.onHitEffects`,
+      list: w.onHitEffects,
+      kind: 'skillEffect',
+      includeHitTarget: true
+    }));
+  }
+  if (activeModules.terrainTriggers) {
+    moduleCards.push(`<div class="subcard">
+      <div class="subcard-head"><strong>射撃時・ランダム地形発動 ${helpTip('銃を撃ったとき、設定した確率と揺らぎ幅で壁や足場などを生成できます。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="terrainTriggers" data-enable="false">×</button></div>
+      ${renderWeaponTerrainTriggersEditor(`${pfx}.terrainTriggers`, w.terrainTriggers)}
+    </div>`);
+  }
 
   const addModuleButtons = [
     ['shotgun', '散弾', '1回の射撃で複数ペレットを拡散発射します'],
@@ -3230,7 +3283,9 @@ function renderWeaponForm(w, i) {
     ['fire', '炎上', '命中した敵を炎上させます'],
     ['typeEffective', '特効', '特定のモブIDへのダメージ倍率を設定します'],
     ['recoil', 'リコイル', '発射ごとにプレイヤーの視点を跳ねさせます'],
-    ['recoilPush', '反動吹き飛び', '発射時に視点基準の方向へ自分を吹き飛ばします']
+    ['recoilPush', '反動吹き飛び', '発射時に視点基準の方向へ自分を吹き飛ばします'],
+    ['fireEffects', '発射時効果', '発射時に自分や周囲へ効果を発動します'],
+    ['onHitEffects', '命中時効果', '命中時に当たったモブや自分・周囲へ効果を発動します']
   ].filter(([k]) => !activeModules[k])
    .map(([k, label, titleText]) => btn('toggle-weapon-module', `＋ ${label}`, 'secondary small', `data-path="${pfx}" data-module="${k}" data-enable="true" title="${esc(titleText)}"`))
    .join('');
@@ -3270,7 +3325,6 @@ function renderWeaponForm(w, i) {
   ${moduleCards.length ? moduleCards.join('') : '<div class="muted-row">追加モジュールはありません（下のボタンから追加できます）。</div>'}
   ${addModuleButtons ? `<div class="header-actions" style="margin-top:8px">${addModuleButtons}</div>` : ''}
 
-  ${renderWeaponPotionEffects(pfx, w.onHitPotionEffects)}
   ${renderWeaponItemAttributes(pfx, w.itemAttributes)}
   ${renderWeaponHeldPotionEffects(pfx, w.heldPotionEffects)}
   ${renderWeaponHeldSounds(pfx, w.heldSounds)}
@@ -3330,8 +3384,7 @@ function renderWeaponForm(w, i) {
     ${numberInput(`${pfx}.criticalHitParticleSize`, 'HSヒット粒子サイズ (DUST用)', { min: 0.1, step: 0.1, max: 4, default: 1 })}
     ${numberInput(`${pfx}.criticalHitParticleCount`, 'HSヒット粒子数', { min: 1, default: 5 })}
   </div>
-  ${renderEffectCuesEditor(pfx, w.criticalHitEffectCues, 'HSヒット時追加演出キュー（空で通常ヒット継承）', null, 'criticalHitEffectCues')}
-  ${renderWeaponTerrainTriggersEditor(`${pfx}.terrainTriggers`, w.terrainTriggers)}`;
+  ${renderEffectCuesEditor(pfx, w.criticalHitEffectCues, 'HSヒット時追加演出キュー（空で通常ヒット継承）', null, 'criticalHitEffectCues')}`;
 }
 
 function resolveUltimateStats(baseWeapon, u) {
@@ -3622,7 +3675,9 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
     chainDamageMultiplier: -1, fireTicks: -1, targetMultiplier: -1,
     explosionRadius: -1, explosionDamage: -1, specialRadius: -1,
     specialMaxTargets: -1, specialCooldownTicks: -1, specialKnockback: -1,
-    recoilYawSpread: -1, recoilPitchSpread: -1, projectileSpeed: -1
+    recoilYawSpread: -1, recoilPitchSpread: -1, projectileSpeed: -1,
+    fireEffects: null, fireEffectPresetIds: null,
+    onHitEffects: null, onHitEffectPresetIds: null
   };
   const isComparingToBase = prevSource && prevSource === baseWeapon;
   const restoreTargetFor = key => {
@@ -3663,7 +3718,9 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
     fire: u.fireTicks != null && u.fireTicks >= 0,
     typeEffective: (u.targetMobIds || []).length > 0 || (u.targetMultiplier != null && u.targetMultiplier >= 0),
     recoil: u.recoilYaw != null || u.recoilPitch != null || (u.recoilYawSpread != null && u.recoilYawSpread >= 0) || (u.recoilPitchSpread != null && u.recoilPitchSpread >= 0),
-    recoilPush: u.recoilPushForward != null || u.recoilPushRight != null || u.recoilPushUp != null
+    recoilPush: u.recoilPushForward != null || u.recoilPushRight != null || u.recoilPushUp != null,
+    fireEffects: u.fireEffects != null || u.fireEffectPresetIds != null,
+    onHitEffects: u.onHitEffects != null || u.onHitEffectPresetIds != null
   };
 
   const moduleFieldGroups = {
@@ -3677,7 +3734,9 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
     fire: ['fireTicks'],
     typeEffective: ['targetMobIds', 'targetMultiplier'],
     recoil: ['recoilYaw', 'recoilPitch', 'recoilYawSpread', 'recoilPitchSpread'],
-    recoilPush: ['recoilPushForward', 'recoilPushRight', 'recoilPushUp']
+    recoilPush: ['recoilPushForward', 'recoilPushRight', 'recoilPushUp'],
+    fireEffects: ['fireEffects', 'fireEffectPresetIds'],
+    onHitEffects: ['onHitEffects', 'onHitEffectPresetIds']
   };
   const buildRestorePatch = keys => {
     if (!prevSource) return null;
@@ -3809,6 +3868,33 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
       </div>
     </div>`);
   }
+  if (activeModules.fireEffects) {
+    moduleCards.push(renderSkillEffectModule({
+      asSubcard: true,
+      title: '発射時効果',
+      tip: '×で元武器からの継承（null）に戻します。',
+      headerActionsHtml: `<div class="inline-actions">${moduleRestoreBtn('fireEffects')}<button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="fireEffects" data-enable="false" data-ultimate="true">×</button></div>`,
+      presetIdsPath: `${pfx}.fireEffectPresetIds`,
+      presetIdsFieldOpts: fOpts('fireEffectPresetIds'),
+      listPath: `${pfx}.fireEffects`,
+      list: u.fireEffects || [],
+      kind: 'skillEffect'
+    }));
+  }
+  if (activeModules.onHitEffects) {
+    moduleCards.push(renderSkillEffectModule({
+      asSubcard: true,
+      title: '命中時効果',
+      tip: '×で元武器からの継承（null）に戻します。',
+      headerActionsHtml: `<div class="inline-actions">${moduleRestoreBtn('onHitEffects')}<button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="onHitEffects" data-enable="false" data-ultimate="true">×</button></div>`,
+      presetIdsPath: `${pfx}.onHitEffectPresetIds`,
+      presetIdsFieldOpts: fOpts('onHitEffectPresetIds'),
+      listPath: `${pfx}.onHitEffects`,
+      list: u.onHitEffects || [],
+      kind: 'skillEffect',
+      includeHitTarget: true
+    }));
+  }
 
   const allModuleKeys = Object.values(moduleFieldGroups).flat();
   const allModulesPatch = buildRestorePatch(allModuleKeys);
@@ -3826,7 +3912,9 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
     ['fire', '炎上', '炎上時間を上書き設定します'],
     ['typeEffective', '特効', '特効対象モブと倍率を上書き設定します'],
     ['recoil', 'リコイル', '発射ごとの視点跳ねを上書き設定します'],
-    ['recoilPush', '反動吹き飛び', '発射時の自分への吹き飛びを上書き設定します']
+    ['recoilPush', '反動吹き飛び', '発射時の自分への吹き飛びを上書き設定します'],
+    ['fireEffects', '発射時効果', '発射時に発動する効果を上書き設定します'],
+    ['onHitEffects', '命中時効果', '命中時に発動する効果を上書き設定します']
   ].filter(([k]) => !activeModules[k])
    .map(([k, label, titleText]) => btn('toggle-weapon-module', `＋ ${label}`, 'secondary small', `data-path="${pfx}" data-module="${k}" data-enable="true" data-ultimate="true" title="${esc(titleText)}"`))
    .join('');
@@ -3884,7 +3972,6 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
   ${moduleCards.length ? moduleCards.join('') : '<div class="muted-row">上書きモジュールはありません（元武器のモジュール設定を継承中）。</div>'}
   ${addModuleButtons ? `<div class="header-actions" style="margin-top:8px">${addModuleButtons}</div>` : ''}
 
-  ${renderWeaponPotionEffects(pfx, u.onHitPotionEffects, '空の場合は元武器の効果を継承します。', prevArrInfo('onHitPotionEffects'))}
   ${renderWeaponItemAttributes(pfx, u.itemAttributes, prevArrInfo('itemAttributes'))}
   ${renderWeaponHeldPotionEffects(pfx, u.heldPotionEffects, prevArrInfo('heldPotionEffects'))}
   ${renderWeaponHeldSounds(pfx, u.heldSounds, prevArrInfo('heldSounds'))}
@@ -4138,64 +4225,6 @@ function renderEffectConditionSection(itemPath, item, includeRangeBonus = true) 
     ${mode === 'MODIFY' && includeRangeBonus ? numberInput(`${itemPath}.conditionalRangeBonus`, '条件時 範囲加算', { step: 0.5 }) : ''}
   </div>` : '';
   return `${modeFields}${renderConditionEditor(`${itemPath}.condition`, cond, '発動/変化条件', summarizeEffectOutcome(item))}`;
-}
-
-function renderSkillEffectList(listPath, list, kind = 'skillEffect') {
-  const isPowerUp = kind === 'powerUpEffect';
-  const types = isPowerUp ? ENUMS.powerUpEffectType : ENUMS.skillEffectType;
-  const targets = isPowerUp ? ENUMS.powerUpEffectTarget : ENUMS.skillEffectTarget;
-  const typeTip = isPowerUp ? POWERUP_EFFECT_TYPE_TIP : SKILL_EFFECT_TYPE_TIP;
-  const rows = (list || []).map((e, ei) => {
-    const t = String(e.type || '').toUpperCase();
-    const isWeaponBuff = [
-      'DAMAGE_MULTIPLIER', 'DAMAGE_BONUS', 'QUICK_FIRE', 'RELOAD_SPEED', 'ACCURACY',
-      'BURST_COUNT', 'BURST_INTERVAL', 'PELLET_COUNT', 'PIERCE_COUNT', 'RANGE_MULTIPLIER',
-      'KNOCKBACK_MULTIPLIER', 'HEADSHOT_DAMAGE_MULTIPLIER', 'GOLD_MULTIPLIER',
-      'FIRE_BULLETS', 'FROZEN_BULLETS', 'NO_AMMO_CONSUME', 'SELF_REVIVE'
-    ].includes(t);
-    const isTerrainPlace = t === 'TERRAIN_PLACE';
-    const needsTarget = !isTerrainPlace && (['HEAL', 'IGNITE', 'DAMAGE_OVER_TIME', 'KNOCKBACK', 'POTION_EFFECT', 'REFILL_AMMO', 'MAX_AMMO', 'CARPENTER', 'BONUS_GOLD'].includes(t) || isWeaponBuff);
-    const needsRange = !isTerrainPlace && (['HEAL', 'LIGHTNING', 'AOE_DAMAGE', 'EXPLOSION', 'IGNITE', 'DAMAGE_OVER_TIME', 'KNOCKBACK', 'NUKE', 'POTION_EFFECT', 'REVIVE_NEARBY', 'REFILL_AMMO'].includes(t) || isWeaponBuff);
-    const needsAmount = !isTerrainPlace && !['IGNITE', 'KNOCKBACK', 'POTION_EFFECT', 'REVIVE_ALL', 'REVIVE_NEARBY', 'INSTA_KILL', 'DOUBLE_GOLD', 'MAX_AMMO', 'FIRE_BULLETS', 'FROZEN_BULLETS', 'SELF_REVIVE'].includes(t);
-    const needsAllyAmount = !isPowerUp && ['HEAL', 'DASH'].includes(t);
-    const needsDuration = ['POTION_EFFECT', 'IGNITE', 'DAMAGE_OVER_TIME', 'KNOCKBACK', 'FIRE_BULLETS', 'FROZEN_BULLETS', 'INSTA_KILL', 'DOUBLE_GOLD'].includes(t) || isWeaponBuff;
-    const needsInterval = t === 'DAMAGE_OVER_TIME' || (t === 'KNOCKBACK' && Number(e.durationTicks || 0) > 0);
-    const needsAmplifier = ['POTION_EFFECT', 'FROZEN_BULLETS'].includes(t);
-    const needsPotionType = t === 'POTION_EFFECT';
-    const needsMobControls = ['LIGHTNING', 'AOE_DAMAGE', 'EXPLOSION', 'IGNITE', 'DAMAGE_OVER_TIME', 'KNOCKBACK', 'POTION_EFFECT', 'NUKE'].includes(t);
-    const needsKnockback = ['AOE_DAMAGE', 'EXPLOSION', 'KNOCKBACK', 'DASH'].includes(t);
-    const needsFireTicks = ['AOE_DAMAGE', 'EXPLOSION'].includes(t);
-    const needsOverTimeOptions = t === 'DAMAGE_OVER_TIME' || (t === 'KNOCKBACK' && Number(e.durationTicks || 0) > 0);
-    return `<div class="subcard">
-      <div class="subcard-head"><strong>効果 #${ei + 1}: ${esc(e.type || '未設定')}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${listPath}" data-index="${ei}">×</button></div>
-      <div class="field-grid four">
-        ${selectInput(`${listPath}.${ei}.type`, '効果種別', types, { tip: typeTip })}
-        ${needsTarget ? selectInput(`${listPath}.${ei}.target`, '対象範囲', targets) : ''}
-        ${needsRange ? numberInput(`${listPath}.${ei}.range`, '効果半径 (-1で全体/親値)', { min: -1, step: 0.5 }) : ''}
-        ${needsAmount ? numberInput(`${listPath}.${ei}.amount`, t === 'DAMAGE_OVER_TIME' ? '1回ダメージ量' : '効果量 / 倍率', { step: 0.05 }) : ''}
-        ${needsAllyAmount ? numberInput(`${listPath}.${ei}.allyAmount`, t === 'DASH' ? '上方向速度' : '味方回復量 (-1でamountと同値)', { min: -1, step: 0.1 }) : ''}
-        ${needsDuration ? numberInput(`${listPath}.${ei}.durationTicks`, t === 'KNOCKBACK' ? '持続時間 (tick / 0=単発)' : '持続時間 (tick)', { min: t === 'KNOCKBACK' ? 0 : 1, hint: ticks(e.durationTicks) }) : ''}
-        ${needsInterval ? numberInput(`${listPath}.${ei}.intervalTicks`, t === 'KNOCKBACK' ? 'ノックバック間隔 (tick)' : 'ダメージ間隔 (tick)', { min: 1, hint: ticks(e.intervalTicks), tip: t === 'KNOCKBACK' ? '持続ノックバックを繰り返し与える間隔（20tick = 1秒）。' : '継続ダメージを与える間隔（20tick = 1秒）。' }) : ''}
-        ${needsAmplifier ? numberInput(`${listPath}.${ei}.amplifier`, 'ポーションLv (0=Lv1)', { min: 0 }) : ''}
-        ${needsPotionType ? textInput(`${listPath}.${ei}.potionType`, 'ポーション種別', { mono: true, datalist: 'dl-potions', placeholder: 'SPEED / REGENERATION' }) : ''}
-        ${needsMobControls ? numberInput(`${listPath}.${ei}.maxTargets`, '最大対象数 (0で無制限)', { min: 0, tip: '範囲内モブへの最大適用数。0で無制限。' }) : ''}
-        ${needsKnockback ? numberInput(`${listPath}.${ei}.knockback`, 'ノックバック', { min: 0, step: 0.1 }) : ''}
-        ${needsFireTicks ? numberInput(`${listPath}.${ei}.fireTicks`, '炎上時間 (tick)', { min: 0 }) : ''}
-        ${needsOverTimeOptions ? checkInput(`${listPath}.${ei}.lockInitialTargets`, '対象固定', { default: true, text: '発動時のみに固定' }) : ''}
-        ${needsOverTimeOptions ? checkInput(`${listPath}.${ei}.followCaster`, '範囲追従', { default: true, text: 'プレイヤーに追従' }) : ''}
-        ${isWeaponBuff ? arrayInput(`${listPath}.${ei}.targetWeaponIds`, '対象武器ID (空で全武器)', { mono: true }) : ''}
-        ${isWeaponBuff ? arrayInput(`${listPath}.${ei}.targetFireModes`, '対象fireMode (空で全種)', { mono: true }) : ''}
-        ${isTerrainPlace ? selectInput(`${listPath}.${ei}.terrainPlacementMode`, '配置基準', ENUMS.terrainPlacementMode, { tip: 'LOOK_AT=視線の先のブロック面 / FEET=プレイヤーの足元 / AROUND=周囲ランダム / FIXED=下の固定座標。' }) : ''}
-        ${isTerrainPlace ? numberInput(`${listPath}.${ei}.terrainMaxDistance`, '視線最大距離 (ブロック)', { min: 1, max: 32, step: 0.5, tip: 'LOOK_ATモード時に最大何ブロック先まで設置できるか。' }) : ''}
-        ${isTerrainPlace && String(e.terrainPlacementMode || 'LOOK_AT').toUpperCase() === 'LOOK_AT' ? checkInput(`${listPath}.${ei}.terrainLookAtIncludeEntities`, 'エンティティも視線判定', { text: 'Mob/プレイヤーにも当てる', tip: 'ONにすると、ブロックだけでなく視線上のモブにもレイキャストが当たり、その足元に設置します。' }) : ''}
-        ${needsMobControls ? arrayInput(`${listPath}.${ei}.targetMobIds`, '対象モブID (空で全モブ)', { mono: true }) : ''}
-      </div>
-      ${isTerrainPlace ? renderTerrainSpecEditor(`${listPath}.${ei}.terrain`, e.terrain || defaultTerrainSpecObj(), { forSkill: true }) : ''}
-      ${renderEffectConditionSection(`${listPath}.${ei}`, e, true)}
-    </div>`;
-  }).join('');
-  return `<div class="section-title" style="margin-top:10px"><div><h2>効果リスト (${(list || []).length})</h2></div>${btn('add-nested-arr', '＋ 効果追加', 'secondary small', `data-path="${listPath}" data-kind="${kind}"`)}</div>
-  ${rows || '<div class="muted-row">追加効果はありません（上の「効果追加」から自由に組み合わせられます）。</div>'}`;
 }
 
 function renderTeamMachineForm(tm, i) {
@@ -4918,6 +4947,32 @@ function renderRolesView() {
         ${(unknownDisabled.length || state.detailMode) ? `<div style="margin-top:8px">${arrayInput(`${pfx}.disabledWeaponIds`, '使用禁止武器ID (直接編集・カンマ区切り)', { mono: true })}</div>` : ''}
       </div>
 
+      ${(state.project?.content?.friendlyFire || baseContent.friendlyFire || ov.friendlyFire) ? (() => {
+        const ownAttackable = new Set((role.attackableRoleIds || []).map(x => String(x || '').trim().toLowerCase()).filter(Boolean));
+        const knownRoleIds = new Set(roles.map(r => String(r.roleId || '').trim().toLowerCase()).filter(Boolean));
+        const unknownAttackable = (role.attackableRoleIds || []).filter(id => id && !knownRoleIds.has(String(id).trim().toLowerCase()));
+        const rolePillsHtml = roles.filter(r => r.roleId).length
+          ? roles.filter(r => r.roleId).map(r => {
+              const rKey = String(r.roleId || '').trim().toLowerCase();
+              const checked = ownAttackable.has(rKey);
+              return `<label class="check-pill ${checked ? 'is-checked-warn' : ''}" title="役職ID: ${esc(r.roleId)}">
+                <input type="checkbox" data-toggle-role-attackable-role="${esc(r.roleId)}" data-role-index="${i}" ${checked ? 'checked' : ''}>
+                <span>${esc(r.displayName || r.roleId)}</span>
+              </label>`;
+            }).join('')
+          : '<span class="muted-note">役職が定義されていません。</span>';
+        return `<div class="subcard" style="margin-top:12px">
+          <div class="subcard-head">
+            <div>
+              <strong>攻撃可能な役職 (FF=ON 時) (${(role.attackableRoleIds || []).length ? `${(role.attackableRoleIds || []).length}件選択` : '制限なし・全役職'})</strong>
+              <span class="muted-note" style="margin-left:8px">未選択（0件）なら全役職を攻撃可能。1件以上選ぶと選択した役職のみ攻撃できます。</span>
+            </div>
+          </div>
+          <div class="check-pills">${rolePillsHtml}</div>
+          ${(unknownAttackable.length || state.detailMode) ? `<div style="margin-top:8px">${arrayInput(`${pfx}.attackableRoleIds`, '攻撃可能役職ID (直接編集・カンマ区切り)', { mono: true })}</div>` : ''}
+        </div>`;
+      })() : ''}
+
       <div class="subcard" style="margin-top:12px">
         <div class="subcard-head">
           <div>
@@ -5615,6 +5670,8 @@ function renderRulesView() {
       <div class="field-grid">
         ${selectInput('content.arenaRules.boundaryBehavior', '境界逸脱時の動作', ENUMS.boundaryBehavior, { tip: 'マップ境界（bounds）から外へ出たときの動作です。\n・CANCEL: 移動をキャンセルして引き戻す\n・TELEPORT_TO_SPAWN: スポーン地点へ戻す\n・ELIMINATE: 即脱落させる' })}
         ${checkInput('content.arenaRules.suppressNaturalMobSpawns', '自然スポーン抑止', { text: 'バニラの自然湧きを禁止する' })}
+        ${checkInput('content.friendlyFire', 'フレンドリーファイア (FF)', { text: 'プレイヤー同士の攻撃・銃撃ダメージを有効にする', tip: 'OFF（既定）にすると味方への攻撃は無効になります。ON にすると殴りや銃撃が味方にも当たるようになります（概要・基本設定の項目と連動）。' })}
+        ${checkInput('content.playerCollision', 'プレイヤー同士のぶつかり合い', { text: 'プレイヤー同士の押し出し (Collision) を有効にする', tip: 'OFF（既定）にすると味方同士ですり抜けます（概要・基本設定の項目と連動）。' })}
         ${arrayInput('content.arenaRules.allowedCommands', '許可コマンド', { mono: true, tip: 'アリーナでプレイしている最中でも実行を許可するコマンドの先頭名です（スラッシュ不要・カンマ区切り。例: msg, tell, me）。ここにないコマンドはプレイ中制限されます。' })}
         ${textInput('content.arenaRules.commandDeniedMessage', 'コマンド拒否メッセージ')}
         ${textInput('content.arenaRules.boundaryMessage', '境界警告メッセージ', { span: 2 })}
@@ -6255,11 +6312,11 @@ function makeDefaultObject(kind) {
   const mob0 = allMobs()[0]?.mobId || 'normal_zombie';
   const map = {
     difficultyProfiles: () => ({ difficultyId: nextId('diff', contentArr('difficultyProfiles').map(x => x.difficultyId)), mobHealthMultiplier: 1, mobSpeedMultiplier: 1, mobDamageMultiplier: 1, spawnCountMultiplier: 1, advanced: false, overrides: null }),
-    roleProfiles: () => ({ roleId: nextId('role', contentArr('roleProfiles').map(x => x.roleId)), displayName: '新しい役職', description: '', iconMaterial: 'IRON_SWORD', modifiers: defaultRoleModifiers(), disabledWeaponIds: [], advanced: false, overrides: null }),
+    roleProfiles: () => ({ roleId: nextId('role', contentArr('roleProfiles').map(x => x.roleId)), displayName: '新しい役職', description: '', iconMaterial: 'IRON_SWORD', modifiers: defaultRoleModifiers(), disabledWeaponIds: [], attackableRoleIds: [], advanced: false, overrides: null }),
     alwaysActivePotionEffects: () => ({ type: 'SPEED', amplifier: 0 }),
     mobs: () => defaultMob(nextId('mob', contentArr('mobs').map(x => x.mobId))),
     weapons: () => defaultWeapon(nextId('weapon', contentArr('weapons').map(x => x.weaponId))),
-    ultimates: () => ({ weaponId: weapon0, level: 1, displayName: 'Ultimate Weapon', lore: [], fireMode: '', deliveryMode: '', magazineSize: 15, reserveAmmo: 120, infiniteAmmo: null, damage: 10, fireCooldownTicks: 8, reloadTicks: 25, range: 50, pierceCount: -2, knockback: -1, goldPerHit: 10, headshotGold: -2, headshotDamageMultiplier: -1, headshotKnockbackMultiplier: -1, autoReloadOnEmpty: null, headshotArmorPierce: null, canHitPlayersDisguisedAsZombies: null, particle: 'CRIT', particleColor: '', particleSize: -1, sound: 'ENTITY_FIREWORK_ROCKET_BLAST', soundVolume: -1, soundPitch: -1, pelletCount: -1, spreadDegrees: -1, centerYawSpread: -1, centerPitchSpread: -1, sneakSpreadMultiplier: -1, burstCount: -1, burstIntervalTicks: -1, chainTargets: -1, chainRadius: -1, chainDamageMultiplier: -1, chainDamage: -2, chainKnockback: -2, chainGold: null, fireTicks: -1, targetMobIds: [], targetMultiplier: -1, explosionRadius: -1, explosionDamage: -1, specialRadius: -1, specialMaxTargets: -1, specialCooldownTicks: -1, specialKnockback: -1, recoilYaw: null, recoilPitch: null, recoilYawSpread: -1, recoilPitchSpread: -1, recoilPushForward: null, recoilPushRight: null, recoilPushUp: null, projectileVisualMaterial: '', projectileSpeed: -1, onHitPotionEffects: [], itemAttributes: [], heldPotionEffects: [], effectCues: [] }),
+    ultimates: () => ({ weaponId: weapon0, level: 1, displayName: 'Ultimate Weapon', lore: [], fireMode: '', deliveryMode: '', magazineSize: 15, reserveAmmo: 120, infiniteAmmo: null, damage: 10, fireCooldownTicks: 8, reloadTicks: 25, range: 50, pierceCount: -2, knockback: -1, goldPerHit: 10, headshotGold: -2, headshotDamageMultiplier: -1, headshotKnockbackMultiplier: -1, autoReloadOnEmpty: null, headshotArmorPierce: null, canHitPlayersDisguisedAsZombies: null, particle: 'CRIT', particleColor: '', particleSize: -1, sound: 'ENTITY_FIREWORK_ROCKET_BLAST', soundVolume: -1, soundPitch: -1, pelletCount: -1, spreadDegrees: -1, centerYawSpread: -1, centerPitchSpread: -1, sneakSpreadMultiplier: -1, burstCount: -1, burstIntervalTicks: -1, chainTargets: -1, chainRadius: -1, chainDamageMultiplier: -1, chainDamage: -2, chainKnockback: -2, chainGold: null, fireTicks: -1, targetMobIds: [], targetMultiplier: -1, explosionRadius: -1, explosionDamage: -1, specialRadius: -1, specialMaxTargets: -1, specialCooldownTicks: -1, specialKnockback: -1, recoilYaw: null, recoilPitch: null, recoilYawSpread: -1, recoilPitchSpread: -1, recoilPushForward: null, recoilPushRight: null, recoilPushUp: null, projectileVisualMaterial: '', projectileSpeed: -1, itemAttributes: [], heldPotionEffects: [], effectCues: [] }),
     armorTiers: () => ({ tier: (contentArr('armorTiers').reduce((m, t) => Math.max(m, t.tier || 0), 0) + 1), price: 1000, armorPieces: { helmet: 'IRON_HELMET', chestplate: 'IRON_CHESTPLATE', leggings: 'IRON_LEGGINGS', boots: 'IRON_BOOTS' } }),
     perks: () => ({ perkId: nextId('perk', contentArr('perks').map(x => x.perkId)), displayName: '新しいパーク', icon: 'NETHER_STAR', effects: [], presetIds: [], price: 1000, enabled: true, requiresPower: false, maxLevel: 1, maxUses: 0, consumeOnTrigger: false }),
     skills: () => ({ skillId: nextId('skill', contentArr('skills').map(x => x.skillId)), displayName: '新しいスキル', icon: 'BLAZE_POWDER', type: 'HEAL', price: 1000, usePrice: 0, cooldownTicks: 400, range: 5, healAmount: 16, allyHealAmount: 8, damage: 0, enabled: true, requiresPower: false, effects: [], presetIds: [], maxUses: 0, consumeOnUse: false, restoreUsesOnRepurchase: true, sound: '', soundVolume: 1, soundPitch: 1 }),
@@ -6290,7 +6347,7 @@ function makeDefaultObject(kind) {
     itemAttribute: () => ({ attribute: 'MOVEMENT_SPEED', amount: 0.0, operation: 'ADD_NUMBER', slot: 'MAINHAND' }),
     heldPotion: () => ({ type: 'SPEED', amplifier: 0, ambient: true, particles: false, icon: true }),
     heldSound: () => ({ sound: 'BLOCK_NOTE_BLOCK_HAT', volume: 0.5, pitch: 1.0, volumeRandom: 0.0, pitchRandom: 0.0, intervalTicks: 20, intervalRandomTicks: 0, chance: 1.0, selfOnly: false }),
-    skillEffect: () => ({ type: 'POTION_EFFECT', target: 'SELF', range: -1, amount: 1.0, allyAmount: -1, durationTicks: 100, intervalTicks: 20, amplifier: 0, potionType: 'SPEED', maxTargets: 0, knockback: 0, fireTicks: 0, lockInitialTargets: true, followCaster: true, targetWeaponIds: [], targetFireModes: [], targetMobIds: [], conditionMode: 'GATE', conditionalAmountMultiplier: 1.0, conditionalAmountBonus: 0, conditionalDurationMultiplier: 1.0, conditionalRangeBonus: 0, condition: null }),
+    skillEffect: () => defaultSkillEffectConfig(),
     powerUpEffect: () => ({ type: 'POTION_EFFECT', target: 'TEAM', range: -1, amount: 1.0, durationTicks: 200, intervalTicks: 20, amplifier: 0, potionType: 'SPEED', maxTargets: 0, knockback: 0, fireTicks: 0, lockInitialTargets: true, followCaster: true, targetWeaponIds: [], targetFireModes: [], targetMobIds: [], conditionMode: 'GATE', conditionalAmountMultiplier: 1.0, conditionalAmountBonus: 0, conditionalDurationMultiplier: 1.0, conditionalRangeBonus: 0, condition: null }),
     teamOption: () => ({ optionId: 'opt', displayName: 'New Option', type: 'AMMO_SUPPLY', material: 'NETHER_STAR', slot: 13, price: 1000, priceIncreasePerUse: 0, delayTicks: 0, cooldownTicks: 0, range: 0, damage: 0, lore: [], effects: [], presetIds: [], sound: '', soundVolume: 1, soundPitch: 1.5 }),
     chestWeapon: () => ({ weaponId: weapon0, weight: 1 }),
@@ -6429,6 +6486,20 @@ function bindDynamic() {
       const filtered = list.filter(x => String(x || '').trim().toLowerCase() !== key);
       if (cb.checked) filtered.push(weaponId);
       role.disabledWeaponIds = filtered;
+    });
+  }));
+
+  document.querySelectorAll('[data-toggle-role-attackable-role]').forEach(cb => cb.addEventListener('change', () => {
+    const targetRoleId = cb.dataset.toggleRoleAttackableRole;
+    const ri = Number(cb.dataset.roleIndex);
+    mutate(p => {
+      const role = p.content.roleProfiles?.[ri];
+      if (!role) return;
+      const list = Array.isArray(role.attackableRoleIds) ? [...role.attackableRoleIds] : [];
+      const key = String(targetRoleId || '').trim().toLowerCase();
+      const filtered = list.filter(x => String(x || '').trim().toLowerCase() !== key);
+      if (cb.checked) filtered.push(targetRoleId);
+      role.attackableRoleIds = filtered;
     });
   }));
 
@@ -6950,11 +7021,13 @@ document.addEventListener('click', e => {
     return;
   }
   if (act === 'add-nested-arr') {
-    const path = el.dataset.path, kind = el.dataset.kind;
+    const path = el.dataset.path, kind = el.dataset.kind, defaultTarget = el.dataset.defaultTarget;
     mutate(() => {
       let arrRef = pathGet(state.project, path);
       if (!Array.isArray(arrRef)) { pathSet(state.project, path, []); arrRef = pathGet(state.project, path); }
-      arrRef.push(makeDefaultObject(kind));
+      const obj = makeDefaultObject(kind);
+      if (defaultTarget && obj && typeof obj === 'object') obj.target = defaultTarget;
+      arrRef.push(obj);
     });
     return;
   }
@@ -6981,7 +7054,11 @@ document.addEventListener('click', e => {
         fire: { fireTicks: 80 },
         typeEffective: { targetMultiplier: 1.5 },
         recoil: { recoilYaw: 0, recoilPitch: 2.5, recoilYawSpread: 3, recoilPitchSpread: 1 },
-        recoilPush: { recoilPushForward: -0.6, recoilPushRight: 0, recoilPushUp: 0.25 }
+        recoilPush: { recoilPushForward: -0.6, recoilPushRight: 0, recoilPushUp: 0.25 },
+        fireEffects: { fireEffects: [defaultSkillEffectConfig()], fireEffectPresetIds: [] },
+        onHitEffects: { onHitEffects: [defaultSkillEffectConfig('HIT_TARGET')], onHitEffectPresetIds: [] },
+        attackEffects: { attackEffects: [defaultSkillEffectConfig('HIT_TARGET')], attackEffectPresetIds: [] },
+        terrainTriggers: { terrainTriggers: [makeDefaultObject('weaponTerrainTrigger')] }
       } : isUltimate ? {
         shotgun: { pelletCount: -1, spreadDegrees: -1 },
         centerSpread: { centerYawSpread: -1, centerPitchSpread: -1, sneakSpreadMultiplier: -1 },
@@ -6992,7 +7069,9 @@ document.addEventListener('click', e => {
         fire: { fireTicks: -1 },
         typeEffective: { targetMobIds: [], targetMultiplier: -1 },
         recoil: { recoilYaw: null, recoilPitch: null, recoilYawSpread: -1, recoilPitchSpread: -1 },
-        recoilPush: { recoilPushForward: null, recoilPushRight: null, recoilPushUp: null }
+        recoilPush: { recoilPushForward: null, recoilPushRight: null, recoilPushUp: null },
+        fireEffects: { fireEffects: null, fireEffectPresetIds: null },
+        onHitEffects: { onHitEffects: null, onHitEffectPresetIds: null }
       } : {
         shotgun: { pelletCount: 1, spreadDegrees: 0 },
         centerSpread: { centerYawSpread: 0, centerPitchSpread: 0, sneakSpreadMultiplier: 1 },
@@ -7005,7 +7084,11 @@ document.addEventListener('click', e => {
         fire: { fireTicks: 0 },
         typeEffective: { targetMobIds: [], targetMultiplier: 1 },
         recoil: { recoilYaw: 0, recoilPitch: 0, recoilYawSpread: 0, recoilPitchSpread: 0 },
-        recoilPush: { recoilPushForward: 0, recoilPushRight: 0, recoilPushUp: 0 }
+        recoilPush: { recoilPushForward: 0, recoilPushRight: 0, recoilPushUp: 0 },
+        fireEffects: { fireEffects: [], fireEffectPresetIds: [] },
+        onHitEffects: { onHitEffects: [], onHitEffectPresetIds: [] },
+        attackEffects: { attackEffects: [], attackEffectPresetIds: [] },
+        terrainTriggers: { terrainTriggers: [] }
       };
       Object.assign(target, defaults[mod] || {});
     });
@@ -7113,7 +7196,10 @@ document.addEventListener('click', e => {
           });
           if (modActive.typeEffective) obj.targetMobIds = clone(baseWeapon.targetMobIds || []);
           obj.lore = clone(baseWeapon.lore || []);
-          obj.onHitPotionEffects = clone(baseWeapon.onHitPotionEffects || []);
+          obj.fireEffects = null;
+          obj.fireEffectPresetIds = null;
+          obj.onHitEffects = null;
+          obj.onHitEffectPresetIds = null;
           obj.itemAttributes = clone(baseWeapon.itemAttributes || []);
           obj.heldPotionEffects = clone(baseWeapon.heldPotionEffects || []);
           obj.effectCues = clone(baseWeapon.effectCues || []);
