@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>Zombies Map Editor</title>
-  <link rel="stylesheet" href="./styles.css?v=7">
+  <link rel="stylesheet" href="./styles.css?v=9">
 </head>
 <body>
   <div class="app-shell">
@@ -16,9 +16,13 @@
       </div>
       <div class="top-actions">
         <div id="saveState" class="save-state"><span class="status-dot"></span>Ready.</div>
-        <label class="diff-scope-picker" title="編集対象のプロファイル（ベース設定 / アドバンスド難易度）を切り替えます">
-          <span>プロファイル:</span>
+        <label class="diff-scope-picker" title="編集対象の難易度を切り替えます">
+          <span>難易度:</span>
           <select id="difficultyScopeSelect" class="control"></select>
+        </label>
+        <label class="diff-scope-picker" title="編集対象の役職を切り替えます">
+          <span>役職:</span>
+          <select id="roleScopeSelect" class="control"></select>
         </label>
         <button class="button ghost" data-action="undo" title="Ctrl+Z">↶ <span>元に戻す</span></button>
         <button class="button ghost" data-action="redo" title="Ctrl+Y">↷ <span>やり直す</span></button>
@@ -46,6 +50,7 @@
             <button class="nav-item" data-view="weapons"><span class="nav-icon">⌁</span>武器・近接・アルティメット <span class="nav-count" id="weaponsBadge">0</span></button>
             <button class="nav-item" data-view="facilities"><span class="nav-icon">▣</span>ショップ・設置物 <span class="nav-count" id="facilitiesBadge">0</span></button>
             <button class="nav-item" data-view="progression"><span class="nav-icon">✦</span>パーク・スキル・防具 <span class="nav-count" id="progressionBadge">0</span></button>
+            <button class="nav-item" data-view="roles"><span class="nav-icon">♛</span>役職 (Roles) <span class="nav-count" id="rolesBadge">0</span></button>
             <button class="nav-item" data-view="rules"><span class="nav-icon">☷</span>ルール・UI・窓設定 <span class="nav-count" id="rulesBadge">•</span></button>
             <p class="nav-label nav-label-spaced">WORLD &amp; SPATIAL</p>
             <button class="nav-item" data-view="spatial"><span class="nav-icon">⌖</span>エリア・ドア・窓・AI <span class="nav-count" id="spatialBadge">0</span></button>
@@ -81,6 +86,13 @@
   <datalist id="dl-potions"></datalist>
   <datalist id="dl-attributes"></datalist>
   <datalist id="dl-firemodes"></datalist>
-  <script src="./app.js?v=16"></script>
+  <script src="./validation-data.js?v=2"></script>
+  <script src="./schema-validator.js?v=1"></script>
+  <script src="./checks-weapons.js?v=1"></script>
+  <script src="./checks-mobs.js?v=1"></script>
+  <script src="./checks-spatial.js?v=1"></script>
+  <script src="./checks-progression.js?v=1"></script>
+  <script src="./checks-global.js?v=1"></script>
+  <script src="./app.js?v=22"></script>
 </body>
 </html>

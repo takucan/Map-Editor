@@ -10,9 +10,10 @@ const PASTE_API = 'https://dpaste.com/api/v2/';
 const PASTE_ORIGIN = 'https://dpaste.com';
 
 const state = {
-  project: null,       // Active view project (base or merged advanced difficulty view)
+  project: null,       // Active view project (base or merged advanced difficulty/role view)
   baseProject: null,   // Canonical base MapProjectConfig (always serialized/saved)
-  activeDifficultyId: '', // '' = base map, non-empty = editing that advanced difficulty profile
+  activeDifficultyId: '', // '' = base difficulty, non-empty = selected difficulty
+  activeRoleId: '',       // '' = no role, non-empty = selected role (combined with activeDifficultyId for Role x Difficulty)
   original: null,
   filename: '',
   shared: {
@@ -32,6 +33,7 @@ const state = {
   query: '',
   sort: 'default',
   detailMode: false,
+  roleMatrixDetailed: false,
   history: [],
   future: [],
   lastIssues: { errors: [], warnings: [] }
@@ -70,7 +72,7 @@ const ENUMS = {
   abilityType: ['EXPLOSION', 'DAMAGE_AREA', 'SPAWN_MOBS', 'SPAWN_AT_TARGET', 'SUMMON_DECOYS', 'IGNITE_TARGET', 'POTION_EFFECT', 'BEAM', 'GUN_SHOT', 'PROJECTILE_BURST', 'TELEPORT_TO_TARGET', 'FIRE_TRAIL', 'ACCELERATE', 'DISGUISE_PLAYERS_AS_ZOMBIE'],
   abilityTrigger: ['DEATH', 'TICK', 'ATTACK', 'DAMAGE', 'PROJECTILE_HIT'],
   legacyMobHooks: ['FIRE_IMMUNE', 'EXPLODE_ON_DEATH', 'IGNITE_TARGET'],
-  shopType: ['WEAPON', 'AMMO', 'ARMOR', 'PERK', 'SKILL', 'REPAIR'],
+  shopType: ['WEAPON', 'AMMO', 'ARMOR', 'PERK', 'SKILL', 'REPAIR', 'ROLE'],
   victoryConditionType: [
     ['final_round', 'final_round (最終ラウンドクリア)'],
     ['total_gold', 'total_gold (チーム合計ゴールド達成)'],
@@ -111,7 +113,7 @@ const ENUMS = {
     'HEAL', 'LIGHTNING', 'AOE_DAMAGE', 'EXPLOSION', 'IGNITE', 'DAMAGE_OVER_TIME', 'KNOCKBACK', 'POTION_EFFECT', 'DASH', 'REFILL_AMMO', 'REVIVE_NEARBY',
     'DAMAGE_MULTIPLIER', 'DAMAGE_BONUS', 'QUICK_FIRE', 'RELOAD_SPEED', 'ACCURACY', 'BURST_COUNT',
     'BURST_INTERVAL', 'PELLET_COUNT', 'PIERCE_COUNT', 'RANGE_MULTIPLIER', 'KNOCKBACK_MULTIPLIER',
-    'HEADSHOT_DAMAGE_MULTIPLIER', 'GOLD_MULTIPLIER', 'FIRE_BULLETS', 'FROZEN_BULLETS', 'NO_AMMO_CONSUME', 'SELF_REVIVE'
+    'HEADSHOT_DAMAGE_MULTIPLIER', 'GOLD_MULTIPLIER', 'FIRE_BULLETS', 'FROZEN_BULLETS', 'NO_AMMO_CONSUME', 'SELF_REVIVE', 'TERRAIN_PLACE'
   ],
   skillEffectTarget: [
     ['SELF', 'SELF (自分のみ)'],
@@ -137,7 +139,35 @@ const ENUMS = {
     ['ALL', 'ALL (全体)']
   ],
   oneTimeScope: ['NONE', 'ARENA', 'PLAYER'],
-  scriptedActionType: ['MESSAGE', 'GOLD', 'RANDOM_GOLD', 'POTION', 'TELEPORT', 'SOUND', 'TITLE'],
+  scriptedActionType: ['MESSAGE', 'GOLD', 'RANDOM_GOLD', 'POTION', 'TELEPORT', 'SOUND', 'TITLE', 'TERRAIN_PLACE', 'TERRAIN_TOGGLE', 'TERRAIN_REVERT'],
+  terrainSourceType: [
+    ['BOX', 'BOX (範囲ボックス)'],
+    ['TEMPLATE', 'TEMPLATE (アセット配置)'],
+    ['PROCEDURAL', 'PROCEDURAL (ランダム生成)']
+  ],
+  terrainBuildOrder: ['INSTANT', 'BOTTOM_UP', 'TOP_DOWN', 'DIRECTIONAL', 'RANDOM_ORDER'],
+  terrainPlacementFilter: ['AIR_ONLY', 'WHITELIST', 'BLACKLIST', 'ANY'],
+  terrainLifecycleType: [
+    ['PERMANENT', 'PERMANENT (試合終了まで維持)'],
+    ['DURATION', 'DURATION (時限消滅)'],
+    ['DURABILITY', 'DURABILITY (耐久値・破壊/修復)'],
+    ['TOGGLE', 'TOGGLE (開閉トグル)'],
+    ['ROUND_COUNT', 'ROUND_COUNT (ラウンド経過で消滅)']
+  ],
+  terrainTemplateRotation: ['NONE', 'CW_90', 'CW_180', 'CW_270', 'PLAYER_FACING'],
+  terrainPlacementMode: [
+    ['LOOK_AT', 'LOOK_AT (視線の先)'],
+    ['FEET', 'FEET (自分の足元)'],
+    ['AROUND', 'AROUND (周囲ランダム位置)'],
+    ['FIXED', 'FIXED (固定座標)']
+  ],
+  weaponTerrainPlacementMode: [
+    ['HIT', 'HIT (着弾地点)'],
+    ['LOOK_AT', 'LOOK_AT (視線の先)'],
+    ['FEET', 'FEET (自分の足元)'],
+    ['AROUND', 'AROUND (周囲ランダム位置)'],
+    ['FIXED', 'FIXED (固定座標)']
+  ],
   boundaryBehavior: ['CANCEL', 'TELEPORT_TO_SPAWN', 'ELIMINATE'],
   ammoPolicy: ['KEEP', 'FULL_REFILL', 'PARTIAL_REFILL'],
   goldPolicy: ['KEEP', 'LOSE_ALL'],
@@ -287,12 +317,12 @@ function createEmptyProject(mapId = 'new_map', displayName = '新しいマップ
       schemaVersion: 2, maxRounds: 1, barricadeTickIntervalTicks: 20, windowBreakPower: 100, windowBreakRange: 2.0,
       windowEscapeTicks: 300, interruptRepairWhenMobNearBarricade: true, repairIntervalTicks: 20,
       repairGold: 10, barricadeMaterial: 'OAK_SLAB', mobSpawnRange: 50, requiredPlayers: 1, maxPlayers: 4, lobbyCountdownSeconds: 90,
-      defaultDifficulty: 'normal', difficultyProfiles: [], mobAttackDamageMode: 'CONFIGURED_ONLY',
+      defaultDifficulty: 'normal', difficultyProfiles: [], defaultRole: '', roleProfiles: [], mobAttackDamageMode: 'CONFIGURED_ONLY',
       initialAreas: ['spawn'], initialGunSlots: [2, 3], initialWeaponId: 'pistol',
       initialWeaponIds: [], initialArmorTier: 0, initialArmorPieces: null,
       armorMaterialPriority: ['LEATHER', 'COPPER', 'GOLDEN', 'CHAINMAIL', 'IRON', 'DIAMOND', 'NETHERITE'],
       initialPerkIds: [], initialSkillId: '',
-      resetInventory: true, playerCollision: false, friendlyFire: false, trackStats: false, roundSetId: '', proceduralGeneratorId: '', alwaysActivePotionEffects: [], effectPresets: [],
+      resetInventory: true, playerCollision: false, friendlyFire: false, trackStats: false, roundSetId: '', proceduralGeneratorId: '', alwaysActivePotionEffects: [], effectPresets: [], terrainEffectPresets: [],
       meleeWeapon: { enabled: true, meleeId: 'knife', displayName: '&fKnife', material: 'IRON_SWORD', slot: 0, damage: 6, cooldownTicks: 10, goldPerHit: 10, knockback: 0.4, blockEnabled: true, blockDamageFactor: 0.5 },
       rounds: [{ roundNumber: 1, waves: [{ spawnAtTick: 40, entries: [{ mobId: 'normal_zombie', count: 5, fixedSpawn: null }] }] }],
       weapons: [defaultWeapon('pistol')],
@@ -313,7 +343,7 @@ function createEmptyProject(mapId = 'new_map', displayName = '新しいマップ
       playerSpawnFallbackToWorldSpawn: false, spectatorLocation: { ...defaultLocation(world), y: 70 },
       areas: [{ areaId: 'spawn', displayName: 'Spawn', bounds: [] }],
       doors: [], windows: [], mobSpawns: [], shops: [], powerSwitches: [],
-      teamMachines: [], ultimateMachines: [], luckyChests: [], leaderboardHolograms: [], scriptedInteractions: [],
+      teamMachines: [], ultimateMachines: [], luckyChests: [], leaderboardHolograms: [], scriptedInteractions: [], terrainTemplates: [], roundTerrainEvents: [],
       aiGraph: {
         enabled: true,
         settings: { directChaseRange: 16, localPathChaseRange: 20, nodeReachDistance: 1.4, repathIntervalTicks: 30, moveUpdateIntervalTicks: 10, stuckCheckIntervalTicks: 20, stuckDistanceThreshold: 0.4 },
@@ -352,7 +382,7 @@ function normalizeProjectInput(raw) {
   base.content.victoryCondition = { type: 'final_round', ...(base.content.victoryCondition || {}) };
   base.content.defeatCondition = { type: 'all_players_down_or_dead', ...(base.content.defeatCondition || {}) };
   base.content.mapRules = base.content.mapRules || {};
-  ['rounds', 'weapons', 'mobs', 'difficultyProfiles', 'initialAreas', 'initialGunSlots', 'initialWeaponIds', 'initialPerkIds', 'alwaysActivePotionEffects', 'armorTiers', 'perks', 'skills', 'ultimates', 'powerUps', 'powerUpRoundPatterns', 'effectPresets'].forEach(k => {
+  ['rounds', 'weapons', 'mobs', 'difficultyProfiles', 'roleProfiles', 'initialAreas', 'initialGunSlots', 'initialWeaponIds', 'initialPerkIds', 'alwaysActivePotionEffects', 'armorTiers', 'perks', 'skills', 'ultimates', 'powerUps', 'powerUpRoundPatterns', 'effectPresets', 'terrainEffectPresets'].forEach(k => {
     base.content[k] ??= [];
   });
   if (!Array.isArray(base.content.armorMaterialPriority) || base.content.armorMaterialPriority.length === 0) {
@@ -360,7 +390,7 @@ function normalizeProjectInput(raw) {
   }
   base.content.initialArmorTier ??= 0;
   base.content.initialSkillId ??= '';
-  ['playerSpawns', 'areas', 'doors', 'windows', 'mobSpawns', 'shops', 'powerSwitches', 'teamMachines', 'ultimateMachines', 'luckyChests', 'leaderboardHolograms', 'scriptedInteractions'].forEach(k => {
+  ['playerSpawns', 'areas', 'doors', 'windows', 'mobSpawns', 'shops', 'powerSwitches', 'teamMachines', 'ultimateMachines', 'luckyChests', 'leaderboardHolograms', 'scriptedInteractions', 'terrainTemplates', 'roundTerrainEvents'].forEach(k => {
     base.spatial[k] ??= [];
   });
   base.spatial.areas.forEach(a => { a.bounds ??= []; });
@@ -470,10 +500,88 @@ function deepMergeInto(target, source) {
   return target;
 }
 
-function applyFlatOverridesToProject(baseProj, flatOverrides) {
+const ROLE_FORBIDDEN_ROOT_KEYS = new Set([
+  'schemaVersion', 'mapId', 'displayName', 'ownerUuid', 'ownerName', 'collaborators', 'trackStats', 'proceduralGeneratorId',
+  'world', 'bounds', 'lobbyLocation', 'playerSpawns', 'playerSpawnFallbackToWorldSpawn', 'spectatorLocation',
+  'areas', 'doors', 'windows', 'mobSpawns', 'shops', 'powerSwitches', 'teamMachines', 'ultimateMachines',
+  'luckyChests', 'leaderboardHolograms', 'scriptedInteractions', 'aiGraph', 'terrainTemplates', 'terrainEffectPresets', 'roundTerrainEvents',
+  'maxRounds', 'rounds', 'roundSetId', 'mobs', 'mobSpawnRange', 'mobAttackDamageMode',
+  'requiredPlayers', 'maxPlayers', 'lobbyCountdownSeconds', 'defaultDifficulty', 'difficultyProfiles', 'defaultRole', 'roleProfiles',
+  'barricadeTickIntervalTicks', 'windowBreakPower', 'windowBreakRange', 'windowEscapeTicks',
+  'interruptRepairWhenMobNearBarricade', 'repairIntervalTicks', 'barricadeMaterial',
+  'powerUps', 'powerUpRoundPatterns', 'powerUpDropRules', 'victoryCondition', 'defeatCondition',
+  'arenaRules', 'mapRules', 'ui', 'playerCollision', 'friendlyFire', 'initialAreas', 'resetInventory'
+]);
+
+const ROLE_BLACKLISTED_VIEWS = new Set(['rounds', 'mobs', 'spatial', 'rules']);
+
+function defaultRoleModifiers() {
+  return {
+    meleeDamageMultiplier: 1, meleeDamageBonus: 0,
+    gunDamageMultiplier: 1, gunDamageBonus: 0,
+    reviveTimeMultiplier: 1, moveSpeedMultiplier: 1,
+    maxHealthBonus: 0, maxHealthMultiplier: 1,
+    goldMultiplier: 1
+  };
+}
+
+function findRoleProfile(base, roleId) {
+  const key = String(roleId || '').trim().toLowerCase();
+  if (!key) return null;
+  return (base?.content?.roleProfiles || []).find(r => String(r.roleId || '').trim().toLowerCase() === key) || null;
+}
+
+function resolveRoleInheritanceChain(base, roleId) {
+  const start = findRoleProfile(base, roleId);
+  if (!start) return [];
+  const chainRev = [];
+  const visited = new Set();
+  let cur = start;
+  while (cur) {
+    const id = String(cur.roleId || '').trim().toLowerCase();
+    if (!id || visited.has(id)) break;
+    visited.add(id);
+    chainRev.push(cur);
+    cur = cur.parentRoleId ? findRoleProfile(base, cur.parentRoleId) : null;
+  }
+  return chainRev.reverse();
+}
+
+function combineRoleModifiers(a, b) {
+  const ma = { ...defaultRoleModifiers(), ...(a || {}) };
+  const mb = { ...defaultRoleModifiers(), ...(b || {}) };
+  return {
+    meleeDamageMultiplier: Number(ma.meleeDamageMultiplier || 1) * Number(mb.meleeDamageMultiplier || 1),
+    meleeDamageBonus: Number(ma.meleeDamageBonus || 0) + Number(mb.meleeDamageBonus || 0),
+    gunDamageMultiplier: Number(ma.gunDamageMultiplier || 1) * Number(mb.gunDamageMultiplier || 1),
+    gunDamageBonus: Number(ma.gunDamageBonus || 0) + Number(mb.gunDamageBonus || 0),
+    reviveTimeMultiplier: Number(ma.reviveTimeMultiplier || 1) * Number(mb.reviveTimeMultiplier || 1),
+    moveSpeedMultiplier: Number(ma.moveSpeedMultiplier || 1) * Number(mb.moveSpeedMultiplier || 1),
+    maxHealthBonus: Number(ma.maxHealthBonus || 0) + Number(mb.maxHealthBonus || 0),
+    maxHealthMultiplier: Number(ma.maxHealthMultiplier || 1) * Number(mb.maxHealthMultiplier || 1),
+    goldMultiplier: Number(ma.goldMultiplier || 1) * Number(mb.goldMultiplier || 1)
+  };
+}
+
+function resolveEffectiveRoleModifiers(base, roleId, difficultyId = '') {
+  const chain = resolveRoleInheritanceChain(base, roleId);
+  let acc = defaultRoleModifiers();
+  const diffKey = String(difficultyId || '').trim().toLowerCase();
+  chain.forEach(role => {
+    acc = combineRoleModifiers(acc, role.modifiers);
+    if (diffKey) {
+      const adj = (role.difficultyModifiers || []).find(a => String(a.difficultyId || '').trim().toLowerCase() === diffKey);
+      if (adj) acc = combineRoleModifiers(acc, adj.modifiers);
+    }
+  });
+  return acc;
+}
+
+function applyFlatOverridesToProject(baseProj, flatOverrides, forbiddenKeys = null) {
   const copy = clone(baseProj);
   Object.entries(flatOverrides || {}).forEach(([k, val]) => {
-    if (k === 'difficultyProfiles') return;
+    if (k === 'difficultyProfiles' || k === 'roleProfiles') return;
+    if (forbiddenKeys && forbiddenKeys.has(k)) return;
     const container = Object.prototype.hasOwnProperty.call(copy.spatial, k) ? copy.spatial : copy.content;
     if (isPlainObj(val) && isPlainObj(container[k])) {
       deepMergeInto(container[k], val);
@@ -498,19 +606,65 @@ function diffValues(baseVal, editedVal) {
   return clone(editedVal);
 }
 
-function computeFlatOverrides(baseProj, editedProj) {
+function computeFlatOverrides(baseProj, editedProj, forbiddenKeys = null) {
   const out = {};
   ['content', 'spatial'].forEach(section => {
     const bSec = baseProj[section] || {};
     const eSec = editedProj[section] || {};
     const keys = new Set([...Object.keys(bSec), ...Object.keys(eSec)]);
     keys.forEach(k => {
-      if (section === 'content' && k === 'difficultyProfiles') return;
+      if (section === 'content' && (k === 'difficultyProfiles' || k === 'roleProfiles')) return;
+      if (forbiddenKeys && forbiddenKeys.has(k)) return;
       const d = diffValues(bSec[k], eSec[k]);
       if (d !== undefined) out[k] = d;
     });
   });
   return out;
+}
+
+function resolveRoleReferenceProject(base, roleId, roleDiffId = '') {
+  let ref = clone(base);
+  if (roleDiffId) {
+    const diffProf = (base.content.difficultyProfiles || []).find(d => d.difficultyId === roleDiffId && d.advanced);
+    if (diffProf) ref = applyFlatOverridesToProject(ref, diffProf.overrides || {});
+  }
+  const chain = resolveRoleInheritanceChain(base, roleId);
+  const parentChain = chain.slice(0, -1);
+  parentChain.forEach(parentRole => {
+    if (parentRole.advanced && parentRole.overrides) {
+      ref = applyFlatOverridesToProject(ref, parentRole.overrides, ROLE_FORBIDDEN_ROOT_KEYS);
+    }
+    if (roleDiffId) {
+      const adj = (parentRole.difficultyModifiers || []).find(a => a.difficultyId === roleDiffId && a.advanced);
+      if (adj && adj.overrides) ref = applyFlatOverridesToProject(ref, adj.overrides, ROLE_FORBIDDEN_ROOT_KEYS);
+    }
+  });
+  if (roleDiffId && chain.length) {
+    const selfRole = chain[chain.length - 1];
+    if (selfRole.advanced && selfRole.overrides) {
+      ref = applyFlatOverridesToProject(ref, selfRole.overrides, ROLE_FORBIDDEN_ROOT_KEYS);
+    }
+  }
+  return ref;
+}
+
+function isCurrentScopeAdvancedEnabled() {
+  const base = state.baseProject;
+  if (!base) return false;
+  if (state.activeRoleId) {
+    const role = findRoleProfile(base, state.activeRoleId);
+    if (!role) return false;
+    if (state.activeDifficultyId) {
+      const adj = (role.difficultyModifiers || []).find(a => a.difficultyId === state.activeDifficultyId);
+      return Boolean(adj && adj.advanced);
+    }
+    return Boolean(role.advanced);
+  }
+  if (state.activeDifficultyId) {
+    const prof = (base.content.difficultyProfiles || []).find(d => d.difficultyId === state.activeDifficultyId);
+    return Boolean(prof && prof.advanced);
+  }
+  return true;
 }
 
 function rebuildActiveProjectView() {
@@ -519,13 +673,30 @@ function rebuildActiveProjectView() {
     state.project = null;
     return;
   }
+  if (state.activeRoleId) {
+    const role = findRoleProfile(base, state.activeRoleId);
+    const hasRoleAdv = role && (state.activeDifficultyId
+      ? (role.difficultyModifiers || []).some(a => a.difficultyId === state.activeDifficultyId && a.advanced)
+      : Boolean(role.advanced));
+    if (!hasRoleAdv) {
+      state.activeRoleId = '';
+    } else {
+      let view = resolveRoleReferenceProject(base, state.activeRoleId, state.activeDifficultyId);
+      if (state.activeDifficultyId) {
+        const adj = (role.difficultyModifiers || []).find(a => a.difficultyId === state.activeDifficultyId && a.advanced);
+        if (adj) view = applyFlatOverridesToProject(view, adj.overrides || {}, ROLE_FORBIDDEN_ROOT_KEYS);
+      } else if (role.advanced) {
+        view = applyFlatOverridesToProject(view, role.overrides || {}, ROLE_FORBIDDEN_ROOT_KEYS);
+      }
+      state.project = view;
+      return;
+    }
+  }
   if (!state.activeDifficultyId) {
     state.project = base;
     return;
   }
-  const prof = (base.content.difficultyProfiles || []).find(
-    d => d.difficultyId === state.activeDifficultyId && d.advanced
-  );
+  const prof = (base.content.difficultyProfiles || []).find(d => d.difficultyId === state.activeDifficultyId && d.advanced);
   if (!prof) {
     state.activeDifficultyId = '';
     state.project = base;
@@ -536,8 +707,33 @@ function rebuildActiveProjectView() {
 
 function switchDifficultyScope(difficultyId) {
   state.activeDifficultyId = difficultyId || '';
+  state.activeRoleId = '';
   rebuildActiveProjectView();
   render();
+}
+
+function setScopePair(difficultyId, roleId) {
+  state.activeDifficultyId = difficultyId || '';
+  state.activeRoleId = roleId || '';
+  rebuildActiveProjectView();
+  render();
+}
+
+function switchProfileScope(scopeValue) {
+  const raw = String(scopeValue || '');
+  if (raw.startsWith('diff:')) {
+    setScopePair(raw.slice(5), '');
+  } else if (raw.startsWith('rolediff:')) {
+    const rest = raw.slice(9);
+    const sep = rest.indexOf(':');
+    if (sep > 0) setScopePair(rest.slice(sep + 1), rest.slice(0, sep));
+  } else if (raw.startsWith('role:')) {
+    setScopePair('', raw.slice(5));
+  } else if (raw) {
+    setScopePair(raw, '');
+  } else {
+    setScopePair('', '');
+  }
 }
 
 function pushHistory() {
@@ -548,15 +744,53 @@ function pushHistory() {
   state.future = [];
 }
 
+function syncSharedProfileDefinitionsToBase() {
+  if (!state.baseProject || !state.project) return;
+  if (JSON.stringify(state.project.content.roleProfiles) !== JSON.stringify(state.baseProject.content.roleProfiles)) {
+    state.baseProject.content.roleProfiles = clone(state.project.content.roleProfiles || []);
+  }
+  if ((state.project.content.defaultRole || '') !== (state.baseProject.content.defaultRole || '')) {
+    state.baseProject.content.defaultRole = state.project.content.defaultRole || '';
+  }
+  if (JSON.stringify(state.project.content.difficultyProfiles) !== JSON.stringify(state.baseProject.content.difficultyProfiles)) {
+    state.baseProject.content.difficultyProfiles = clone(state.project.content.difficultyProfiles || []);
+  }
+}
+
 function mutate(fn) {
   pushHistory();
   fn(state.project);
-  if (state.activeDifficultyId && state.baseProject) {
+  if (state.activeRoleId && state.baseProject) {
+    syncSharedProfileDefinitionsToBase();
+    const role = findRoleProfile(state.baseProject, state.activeRoleId);
+    if (role) {
+      const ref = resolveRoleReferenceProject(state.baseProject, state.activeRoleId, state.activeDifficultyId);
+      const ov = computeFlatOverrides(ref, state.project, ROLE_FORBIDDEN_ROOT_KEYS);
+      if (state.activeDifficultyId) {
+        const adj = (role.difficultyModifiers || []).find(a => a.difficultyId === state.activeDifficultyId && a.advanced);
+        if (adj) {
+          adj.overrides = Object.keys(ov).length ? ov : null;
+          const viewAdj = (findRoleProfile(state.project, state.activeRoleId)?.difficultyModifiers || []).find(a => a.difficultyId === state.activeDifficultyId);
+          if (viewAdj) viewAdj.overrides = clone(adj.overrides);
+        }
+      } else if (role.advanced) {
+        role.overrides = Object.keys(ov).length ? ov : null;
+        const viewRole = findRoleProfile(state.project, state.activeRoleId);
+        if (viewRole) viewRole.overrides = clone(role.overrides);
+      }
+    }
+  } else if (state.activeDifficultyId && state.baseProject) {
+    syncSharedProfileDefinitionsToBase();
     const prof = (state.baseProject.content.difficultyProfiles || []).find(
       d => d.difficultyId === state.activeDifficultyId && d.advanced
     );
     if (prof) {
-      prof.overrides = computeFlatOverrides(state.baseProject, state.project);
+      const ov = computeFlatOverrides(state.baseProject, state.project);
+      prof.overrides = Object.keys(ov).length ? ov : null;
+      const viewProf = (state.project.content.difficultyProfiles || []).find(
+        d => d.difficultyId === state.activeDifficultyId && d.advanced
+      );
+      if (viewProf) viewProf.overrides = clone(prof.overrides);
     }
   } else {
     state.baseProject = state.project;
@@ -762,7 +996,9 @@ function fieldBox(path, title, controlHtml, opts = {}) {
     state.baseProject &&
     path &&
     (path.startsWith('content.') || path.startsWith('spatial.')) &&
-    !path.startsWith('content.difficultyProfiles')
+    !path.startsWith('content.difficultyProfiles') &&
+    !path.startsWith('content.roleProfiles') &&
+    path !== 'content.defaultRole'
   ) {
     const baseVal = pathGet(state.baseProject, path);
     const curVal = pathGet(state.project, path);
@@ -872,6 +1108,22 @@ function locationEditor(prefix, title, locObj, opts = {}) {
       ${numberInput(`${prefix}.y`, 'Y座標', { step: 0.1, tip: '高さ方向の座標。' })}
       ${numberInput(`${prefix}.z`, 'Z座標', { step: 0.1, tip: '南北方向の座標。' })}
       ${rotHtml}
+    </div>
+  </div>`;
+}
+
+function regionEditor(prefix, title, regObj, tip) {
+  return `<div class="subcard">
+    <div class="subcard-head"><strong>${esc(title)} ${helpTip(tip || '対角となる2つの座標（min と max）で囲まれた直方体の範囲を指定します。ゲーム内エディタの斧（pos1/pos2）でも設定できます。')}</strong></div>
+    <div class="field-grid four">
+      ${textInput(`${prefix}.world`, 'ワールド名', { mono: true, placeholder: state.project?.spatial?.world || 'world', tip: '空欄時はマップのデフォルトワールドを使用します。' })}
+      ${numberInput(`${prefix}.min.x`, '最小 X (minX)', { tip: '範囲の始点X座標（整数）。' })}
+      ${numberInput(`${prefix}.min.y`, '最小 Y (minY)', { tip: '範囲の始点Y座標（高さ）。' })}
+      ${numberInput(`${prefix}.min.z`, '最小 Z (minZ)', { tip: '範囲の始点Z座標（整数）。' })}
+      <span></span>
+      ${numberInput(`${prefix}.max.x`, '最大 X (maxX)', { tip: '範囲の終点X座標（整数）。' })}
+      ${numberInput(`${prefix}.max.y`, '最大 Y (maxY)', { tip: '範囲の終点Y座標（高さ）。' })}
+      ${numberInput(`${prefix}.max.z`, '最大 Z (maxZ)', { tip: '範囲の終点Z座標（整数）。' })}
     </div>
   </div>`;
 }
@@ -1035,23 +1287,48 @@ function render() {
     weapons: renderWeaponsView,
     facilities: renderFacilitiesView,
     progression: renderProgressionView,
+    roles: renderRolesView,
     rules: renderRulesView,
     spatial: renderSpatialView,
     review: renderReview
   };
-  const bannerHtml = state.activeDifficultyId
-    ? `<div class="diff-scope-banner">
+  let bannerHtml = '';
+  const advEnabled = isCurrentScopeAdvancedEnabled();
+  if (state.activeRoleId) {
+    const scopeTitle = state.activeDifficultyId
+      ? `役職「${esc(state.activeRoleId)}」× 難易度「${esc(state.activeDifficultyId)}」`
+      : `役職「${esc(state.activeRoleId)}」`;
+    bannerHtml = `<div class="diff-scope-banner">
+      <div>
+        <strong>♛ ${scopeTitle} モードで表示中</strong><br>
+        <span>${advEnabled ? 'ここで変更した内容（ブラックリスト外の項目のみ）はこのプロファイルだけに記録されます。' : '現在このプロファイルの「詳細上書き（アドバンスド）」は OFF です。詳細編集するには右のボタンで有効にしてください。'}</span>
+      </div>
+      <div class="inline-actions">
+        ${!advEnabled ? btn('enable-scope-advanced', '⚡ 詳細上書きを有効化', 'primary small') : btn('reset-role-overrides', '↺ この役職の専用変更をリセット', 'secondary small')}
+        ${btn('switch-profile-scope', 'ベース設定 (共通) に戻る', 'secondary small', 'data-scope=""')}
+      </div>
+    </div>`;
+    if (ROLE_BLACKLISTED_VIEWS.has(state.view)) {
+      bannerHtml += `<div class="role-blacklist-banner">
+        <strong>⚠ ブラックリスト対象セクション（役職では変更不可）</strong><br>
+        このタブの項目（マップ配置・ラウンド・モブ・空間・全体ルール）はゲームが成立しなくなるため、役職プロファイルでは上書きできません。ベース設定に戻って編集してください。
+      </div>`;
+    }
+  } else if (state.activeDifficultyId) {
+    bannerHtml = `<div class="diff-scope-banner">
         <div>
-          <strong>⚡ アドバンスド難易度「${esc(state.activeDifficultyId)}」専用モードで編集中</strong><br>
-          <span>ここで変更した内容はこの難易度（<code>${esc(state.activeDifficultyId)}</code>）だけに記録されます。元の「ベース設定 (共通)」は変更されません。</span>
+          <strong>⚡ 難易度「${esc(state.activeDifficultyId)}」モードで表示中</strong><br>
+          <span>${advEnabled ? `ここで変更した内容はこの難易度（<code>${esc(state.activeDifficultyId)}</code>）だけに記録されます。元の「ベース設定 (共通)」は変更されません。` : '現在この難易度の「アドバンスド設定」は OFF です。詳細編集するには右のボタンで有効にしてください。'}</span>
         </div>
         <div class="inline-actions">
-          ${btn('reset-difficulty-overrides', '↺ この難易度の専用変更をリセット', 'secondary small')}
-          ${btn('switch-difficulty-scope', 'ベース設定 (共通) に戻る', 'primary small', 'data-difficulty=""')}
+          ${!advEnabled ? btn('enable-scope-advanced', '⚡ 詳細上書きを有効化', 'primary small') : btn('reset-difficulty-overrides', '↺ この難易度の専用変更をリセット', 'secondary small')}
+          ${btn('switch-difficulty-scope', 'ベース設定 (共通) に戻る', 'secondary small', 'data-difficulty=""')}
         </div>
-      </div>`
-    : '';
-  app.innerHTML = bannerHtml + (pages[state.view] || renderOverview)();
+      </div>`;
+  }
+  const pageHtml = (pages[state.view] || renderOverview)();
+  const isLocked = Boolean(state.activeRoleId && ROLE_BLACKLISTED_VIEWS.has(state.view));
+  app.innerHTML = bannerHtml + (isLocked ? `<div class="role-blacklist-locked">${pageHtml}</div>` : pageHtml);
   const mobTitle = document.querySelector('#mobileViewName');
   if (mobTitle) mobTitle.textContent = viewTitle(state.view);
   bindDynamic();
@@ -1071,6 +1348,7 @@ function viewTitle(view) {
     weapons: '武器・近接・アルティメット',
     facilities: 'ショップ・設置物',
     progression: 'パーク・スキル・防具',
+    roles: '役職 (Roles)',
     rules: 'ルール・UI・窓設定',
     spatial: 'エリア・ドア・窓・AI',
     review: '検証・保存前レビュー'
@@ -1097,8 +1375,9 @@ function renderNav() {
       rounds: contentArr('rounds').length,
       mobs: contentArr('mobs').length,
       weapons: contentArr('weapons').length + contentArr('ultimates').length,
-      facilities: spatialArr('shops').length + spatialArr('powerSwitches').length + spatialArr('teamMachines').length + spatialArr('ultimateMachines').length + spatialArr('luckyChests').length + spatialArr('leaderboardHolograms').length + spatialArr('scriptedInteractions').length,
+      facilities: spatialArr('shops').length + spatialArr('powerSwitches').length + spatialArr('teamMachines').length + spatialArr('ultimateMachines').length + spatialArr('luckyChests').length + spatialArr('leaderboardHolograms').length + spatialArr('scriptedInteractions').length + spatialArr('terrainTemplates').length + spatialArr('roundTerrainEvents').length,
       progression: contentArr('armorTiers').length + contentArr('perks').length + contentArr('skills').length + contentArr('powerUps').length,
+      roles: contentArr('roleProfiles').length,
       spatial: spatialArr('areas').length + spatialArr('doors').length + spatialArr('windows').length + spatialArr('mobSpawns').length + (p.spatial.aiGraph?.nodes?.length || 0),
       review: issue.errors.length + issue.warnings.length
     };
@@ -1113,20 +1392,54 @@ function renderNav() {
     el.classList.toggle('active', el.dataset.view === state.view);
   });
 
-  const scopeSel = document.querySelector('#difficultyScopeSelect');
-  if (scopeSel) {
-    const base = canonicalProject();
-    const pickerWrap = scopeSel.closest('.diff-scope-picker');
+  const diffSel = document.querySelector('#difficultyScopeSelect');
+  const roleSel = document.querySelector('#roleScopeSelect');
+  const base = canonicalProject();
+  if (diffSel) {
+    const pickerWrap = diffSel.closest('.diff-scope-picker');
     if (!base) {
-      scopeSel.innerHTML = '<option value="">-- マップ未読込 --</option>';
-      scopeSel.disabled = true;
+      diffSel.innerHTML = '<option value="">-- マップ未読込 --</option>';
+      diffSel.disabled = true;
       pickerWrap?.classList.remove('active');
     } else {
-      const advProfiles = (base.content.difficultyProfiles || []).filter(d => d.advanced && d.difficultyId);
-      const opts = [['', 'ベース設定 (共通)'], ...advProfiles.map(d => [d.difficultyId, `⚡ ${d.difficultyId} (この難易度専用)`])];
-      scopeSel.innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}" ${v === state.activeDifficultyId ? 'selected' : ''}>${esc(l)}</option>`).join('');
-      scopeSel.disabled = false;
+      const activeRole = state.activeRoleId ? findRoleProfile(base, state.activeRoleId) : null;
+      const diffs = (base.content.difficultyProfiles || []).filter(d => {
+        if (!d.difficultyId) return false;
+        if (activeRole) {
+          return (activeRole.difficultyModifiers || []).some(a => a.difficultyId === d.difficultyId && a.advanced);
+        }
+        return Boolean(d.advanced);
+      });
+      const opts = [
+        ['', 'ベース (共通)'],
+        ...diffs.map(d => [d.difficultyId, `⚡ ${d.difficultyId}`])
+      ];
+      diffSel.innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}" ${v === state.activeDifficultyId ? 'selected' : ''}>${esc(l)}</option>`).join('');
+      diffSel.disabled = false;
       pickerWrap?.classList.toggle('active', !!state.activeDifficultyId);
+    }
+  }
+  if (roleSel) {
+    const pickerWrap = roleSel.closest('.diff-scope-picker');
+    if (!base) {
+      roleSel.innerHTML = '<option value="">-- マップ未読込 --</option>';
+      roleSel.disabled = true;
+      pickerWrap?.classList.remove('active');
+    } else {
+      const roles = (base.content.roleProfiles || []).filter(r => {
+        if (!r.roleId) return false;
+        if (state.activeDifficultyId) {
+          return (r.difficultyModifiers || []).some(a => a.difficultyId === state.activeDifficultyId && a.advanced);
+        }
+        return Boolean(r.advanced);
+      });
+      const opts = [
+        ['', '役職なし (共通)'],
+        ...roles.map(r => [r.roleId, `♛ ${r.roleId}`])
+      ];
+      roleSel.innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}" ${v === state.activeRoleId ? 'selected' : ''}>${esc(l)}</option>`).join('');
+      roleSel.disabled = false;
+      pickerWrap?.classList.toggle('active', !!state.activeRoleId);
     }
   }
 }
@@ -1613,7 +1926,7 @@ function renderMobGunEditor(gunPath, gun) {
     <div class="field-grid four">
       ${textInput(`${gunPath}.particle`, '弾道パーティクル', { mono: true, datalist: 'dl-particles' })}
       ${colorInput(`${gunPath}.particleColor`, 'パーティクル色')}
-      ${numberInput(`${gunPath}.particleSize`, '粒子サイズ (-1で継承)', { min: -1, step: 0.1 })}
+      ${numberInput(`${gunPath}.particleSize`, '粒子サイズ (-1で継承)', { min: -1, max: 4, step: 0.1 })}
       ${textInput(`${gunPath}.sound`, '射撃サウンド', { mono: true, datalist: 'dl-sounds' })}
       ${numberInput(`${gunPath}.soundVolume`, '音量', { min: -1, step: 0.05 })}
       ${numberInput(`${gunPath}.soundPitch`, 'ピッチ (0.5-2.0)', { min: -1, max: 2, step: 0.05 })}
@@ -1781,7 +2094,7 @@ function renderAbilityCard(ab, prefix, onDeleteAttr) {
       ${textInput(`${prefix}.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds', tip: '発動時のBukkit Sound名。' })}
       ${textInput(`${prefix}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: '発動時のBukkit Particle名（DUST等で色指定可）。' })}
       ${colorInput(`${prefix}.particleColor`, 'パーティクル色')}
-      ${numberInput(`${prefix}.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, step: 0.1, default: 1 })}
+      ${numberInput(`${prefix}.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, max: 4, step: 0.1, default: 1 })}
       ${['DAMAGE_AREA', 'BEAM', 'PROJECTILE_BURST'].includes(t) ? checkInput(`${prefix}.setFire`, '炎上付与', { text: '命中時に相手を燃やす', tip: '発動時にターゲットへ炎上を付与します。' }) : ''}
     </div>
     ${t === 'GUN_SHOT' ? renderWeaponPotionEffects(prefix, ab.onHitPotionEffects, '命中時ポーション効果はありません（空欄時は銃の設定を継承）。') : ''}
@@ -1930,7 +2243,7 @@ function renderMobForm(m, i) {
           ${textInput(`${pfx}.explosion.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds' })}
           ${textInput(`${pfx}.explosion.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles' })}
           ${colorInput(`${pfx}.explosion.particleColor`, 'パーティクル色')}
-          ${numberInput(`${pfx}.explosion.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, step: 0.1, default: 1 })}
+          ${numberInput(`${pfx}.explosion.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, max: 4, step: 0.1, default: 1 })}
         </div>
         ${renderEffectCuesEditor(`${pfx}.explosion`, m.explosion.effectCues, '爆発演出キュー')}
       </div>`);
@@ -1949,7 +2262,7 @@ function renderMobForm(m, i) {
           ${textInput(`${pfx}.beam.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds' })}
           ${textInput(`${pfx}.beam.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles' })}
           ${colorInput(`${pfx}.beam.particleColor`, 'パーティクル色')}
-          ${numberInput(`${pfx}.beam.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, step: 0.1, default: 1 })}
+          ${numberInput(`${pfx}.beam.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, max: 4, step: 0.1, default: 1 })}
         </div>
         ${renderEffectCuesEditor(`${pfx}.beam`, m.beam.effectCues, 'ビーム演出キュー')}
       </div>`);
@@ -1967,7 +2280,7 @@ function renderMobForm(m, i) {
           ${numberInput(`${pfx}.fire.damage`, 'ダメージ', { min: 0, step: 0.5 })}
           ${textInput(`${pfx}.fire.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles' })}
           ${colorInput(`${pfx}.fire.particleColor`, 'パーティクル色')}
-          ${numberInput(`${pfx}.fire.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, step: 0.1, default: 1 })}
+          ${numberInput(`${pfx}.fire.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, max: 4, step: 0.1, default: 1 })}
         </div>
         ${renderEffectCuesEditor(`${pfx}.fire`, m.fire.effectCues, '火炎演出キュー')}
       </div>`);
@@ -1984,7 +2297,7 @@ function renderMobForm(m, i) {
           ${textInput(`${pfx}.deathSummon.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds' })}
           ${textInput(`${pfx}.deathSummon.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles' })}
           ${colorInput(`${pfx}.deathSummon.particleColor`, 'パーティクル色')}
-          ${numberInput(`${pfx}.deathSummon.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, step: 0.1, default: 1 })}
+          ${numberInput(`${pfx}.deathSummon.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, max: 4, step: 0.1, default: 1 })}
         </div>
         ${renderEffectCuesEditor(`${pfx}.deathSummon`, m.deathSummon.effectCues, '召喚演出キュー')}
       </div>`);
@@ -2283,7 +2596,7 @@ function renderMeleeForm(m) {
       ${numberInput(`${pfx}.rightClickRecoilPitch`, '右クリPitch反動', { step: 0.5 })}
       ${textInput(`${pfx}.rightClickParticle`, '右クリパーティクル', { mono: true, datalist: 'dl-particles' })}
       ${colorInput(`${pfx}.rightClickParticleColor`, '右クリパーティクル色')}
-      ${numberInput(`${pfx}.rightClickParticleSize`, '右クリ粒子サイズ (DUST用)', { min: 0.1, step: 0.1, default: 1 })}
+      ${numberInput(`${pfx}.rightClickParticleSize`, '右クリ粒子サイズ (DUST用)', { min: 0.1, step: 0.1, max: 4, default: 1 })}
       ${textInput(`${pfx}.rightClickSound`, '右クリサウンド', { mono: true, datalist: 'dl-sounds' })}
       ${numberInput(`${pfx}.rightClickSoundVolume`, '右クリ音量', { min: 0, step: 0.05 })}
       ${numberInput(`${pfx}.rightClickSoundPitch`, '右クリピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05 })}
@@ -2311,7 +2624,7 @@ function renderMeleeForm(m) {
   <div class="field-grid three">
     ${textInput(`${pfx}.particle`, '命中パーティクル', { mono: true, datalist: 'dl-particles', tip: 'Bukkit Particle名。色付きにする場合は DUST 等を指定してください。' })}
     ${colorInput(`${pfx}.particleColor`, 'パーティクル色')}
-    ${numberInput(`${pfx}.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, step: 0.1, default: 1 })}
+    ${numberInput(`${pfx}.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, max: 4, step: 0.1, default: 1 })}
     ${textInput(`${pfx}.sound`, '命中サウンド', { mono: true, datalist: 'dl-sounds', tip: 'Bukkit Sound名。' })}
     ${numberInput(`${pfx}.soundVolume`, '命中音量', { min: 0, step: 0.05 })}
     ${numberInput(`${pfx}.soundPitch`, '命中ピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05 })}
@@ -2764,7 +3077,7 @@ function renderEffectCuesEditor(pfx, cues, title = '追加演出キュー（複�
         ${numberInput(`${cuePath}.${ci}.soundPitchRandom`, 'ピッチランダム (±)', { min: 0, step: 0.05, tip: '音程に ± のランダム幅を加えます。', ...f('soundPitchRandom') })}
         ${textInput(`${cuePath}.${ci}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: '発生させる Bukkit Particle 名（空欄でパーティクルなし）。色付きにする場合は DUST 等を指定してください。', ...f('particle') })}
         ${colorInput(`${cuePath}.${ci}.particleColor`, 'パーティクル色', f('particleColor'))}
-        ${numberInput(`${cuePath}.${ci}.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, step: 0.1, default: 1, ...f('particleSize') })}
+        ${numberInput(`${cuePath}.${ci}.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, max: 4, step: 0.1, default: 1, ...f('particleSize') })}
         ${numberInput(`${cuePath}.${ci}.particleCount`, '粒子数', { min: 1, ...f('particleCount') })}
         ${numberInput(`${cuePath}.${ci}.particleOffsetX`, '拡散 X', { min: 0, step: 0.1, ...f('particleOffsetX') })}
         ${numberInput(`${cuePath}.${ci}.particleOffsetY`, '拡散 Y', { min: 0, step: 0.1, ...f('particleOffsetY') })}
@@ -3025,7 +3338,7 @@ function renderWeaponForm(w, i) {
     ${selectInput(`${pfx}.projectile.type`, '弾道トレイル演出', ENUMS.projectileType, { tip: '銃弾パーティクルの見た目プリセット。' })}
     ${textInput(`${pfx}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: 'Bukkit Particle名。色付きにする場合は DUST 等を指定してください。' })}
     ${colorInput(`${pfx}.particleColor`, 'パーティクル色')}
-    ${numberInput(`${pfx}.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, step: 0.1, default: 1 })}
+    ${numberInput(`${pfx}.particleSize`, '粒子サイズ (DUST用)', { min: 0.1, max: 4, step: 0.1, default: 1 })}
     ${textInput(`${pfx}.sound`, '射撃サウンド', { mono: true, datalist: 'dl-sounds', tip: 'Bukkit Sound名。' })}
     ${numberInput(`${pfx}.soundVolume`, '射撃音量', { min: 0, step: 0.05 })}
     ${numberInput(`${pfx}.soundPitch`, '射撃ピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05 })}
@@ -3045,7 +3358,7 @@ function renderWeaponForm(w, i) {
     ${numberInput(`${pfx}.hitWorldSoundPitch`, '場所ヒットピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05, default: 1 })}
     ${textInput(`${pfx}.hitParticle`, 'ヒットパーティクル', { mono: true, datalist: 'dl-particles', placeholder: '空欄でなし', tip: '命中地点で発生させる Bukkit Particle 名。' })}
     ${colorInput(`${pfx}.hitParticleColor`, 'ヒットパーティクル色')}
-    ${numberInput(`${pfx}.hitParticleSize`, 'ヒット粒子サイズ (DUST用)', { min: 0.1, step: 0.1, default: 1 })}
+    ${numberInput(`${pfx}.hitParticleSize`, 'ヒット粒子サイズ (DUST用)', { min: 0.1, step: 0.1, max: 4, default: 1 })}
     ${numberInput(`${pfx}.hitParticleCount`, 'ヒット粒子数', { min: 1, default: 5 })}
   </div>
   ${renderEffectCuesEditor(pfx, w.hitEffectCues, 'ヒット時追加演出キュー（ヒット場所）', null, 'hitEffectCues')}
@@ -3060,10 +3373,11 @@ function renderWeaponForm(w, i) {
     ${numberInput(`${pfx}.criticalHitWorldSoundPitch`, 'HS場所ヒットピッチ (0.5-2.0)', { min: 0.5, max: 2, step: 0.05, default: 1 })}
     ${textInput(`${pfx}.criticalHitParticle`, 'HSヒットパーティクル', { mono: true, datalist: 'dl-particles', placeholder: '空欄=通常ヒット継承 / NONE=なし' })}
     ${colorInput(`${pfx}.criticalHitParticleColor`, 'HSヒットパーティクル色')}
-    ${numberInput(`${pfx}.criticalHitParticleSize`, 'HSヒット粒子サイズ (DUST用)', { min: 0.1, step: 0.1, default: 1 })}
+    ${numberInput(`${pfx}.criticalHitParticleSize`, 'HSヒット粒子サイズ (DUST用)', { min: 0.1, step: 0.1, max: 4, default: 1 })}
     ${numberInput(`${pfx}.criticalHitParticleCount`, 'HSヒット粒子数', { min: 1, default: 5 })}
   </div>
-  ${renderEffectCuesEditor(pfx, w.criticalHitEffectCues, 'HSヒット時追加演出キュー（空で通常ヒット継承）', null, 'criticalHitEffectCues')}`;
+  ${renderEffectCuesEditor(pfx, w.criticalHitEffectCues, 'HSヒット時追加演出キュー（空で通常ヒット継承）', null, 'criticalHitEffectCues')}
+  ${renderWeaponTerrainTriggersEditor(`${pfx}.terrainTriggers`, w.terrainTriggers)}`;
 }
 
 function resolveUltimateStats(baseWeapon, u) {
@@ -3624,7 +3938,7 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
   <div class="field-grid three">
     ${textInput(`${pfx}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: '銃弾トレイルや命中時に表示する Bukkit Particle 名。色付きにする場合は DUST 等を指定してください。', ...fOpts('particle') })}
     ${colorInput(`${pfx}.particleColor`, 'パーティクル色', fOpts('particleColor'))}
-    ${numberInput(`${pfx}.particleSize`, '粒子サイズ (-1で継承)', { min: -1, step: 0.1, ...fOpts('particleSize') })}
+    ${numberInput(`${pfx}.particleSize`, '粒子サイズ (-1で継承)', { min: -1, max: 4, step: 0.1, ...fOpts('particleSize') })}
     ${textInput(`${pfx}.sound`, '射撃サウンド', { mono: true, datalist: 'dl-sounds', tip: '射撃時に再生する Bukkit Sound 名。', ...fOpts('sound') })}
     ${numberInput(`${pfx}.soundVolume`, '射撃音量 (-1で継承)', { min: -1, step: 0.05, tip: '射撃サウンドの音量（-1で元武器から継承）。', ...fOpts('soundVolume') })}
     ${numberInput(`${pfx}.soundPitch`, '射撃ピッチ (-1で継承)', { min: -1, max: 2, step: 0.05, tip: '射撃サウンドの音程 0.5〜2.0（-1で元武器から継承）。', ...fOpts('soundPitch') })}
@@ -3674,7 +3988,9 @@ function renderFacilitiesView() {
     ['ultimateMachines', 'アルティメット', spatialArr('ultimateMachines').length],
     ['luckyChests', 'ラッキーチェスト', spatialArr('luckyChests').length],
     ['leaderboardHolograms', 'ランキング表示', spatialArr('leaderboardHolograms').length],
-    ['scriptedInteractions', 'スクリプト地点', spatialArr('scriptedInteractions').length]
+    ['scriptedInteractions', 'スクリプト地点', spatialArr('scriptedInteractions').length],
+    ['terrainTemplates', '地形アセット', spatialArr('terrainTemplates').length],
+    ['roundTerrainEvents', 'ラウンド地形イベント', spatialArr('roundTerrainEvents').length]
   ];
   const tabsHtml = `<div class="subtabs">${tabs.map(([k, l, c]) =>
     `<button class="subtab ${tab === k ? 'active' : ''}" data-action="subtab" data-group="facilities" data-tab="${k}">${l} <span class="chip">${c}</span></button>`
@@ -3687,12 +4003,22 @@ function renderFacilitiesView() {
     ultimateMachines: { key: 'ultimateMachines', idKey: 'machineId', nameKey: 'machineId', icon: '★', desc: '武器強化マシンの価格と電源条件を設定します。', render: renderUltimateMachineForm },
     luckyChests: { key: 'luckyChests', idKey: 'chestId', nameKey: 'displayName', icon: '◈', desc: 'ラッキーチェストの価格・抽選武器プール・移動設定を編集します。', shared: state.shared.luckyChests, sharedLabel: '共有チェストテンプレート', render: renderLuckyChestForm },
     leaderboardHolograms: { key: 'leaderboardHolograms', idKey: 'hologramId', nameKey: 'hologramId', icon: '🏆', desc: '待機ロビーに設置するランキングホログラムを設定します。', render: renderLeaderboardForm },
-    scriptedInteractions: { key: 'scriptedInteractions', idKey: 'interactionId', nameKey: 'interactionId', icon: '✦', desc: '謎解きやシークレットルーム等のスクリプト仕掛けを設定します。', render: renderScriptedForm }
+    scriptedInteractions: { key: 'scriptedInteractions', idKey: 'interactionId', nameKey: 'interactionId', icon: '✦', desc: '謎解きや有料の跳ね橋・一時バリケード等のスイッチ仕掛けを設定します。', render: renderScriptedForm },
+    terrainTemplates: { key: 'terrainTemplates', idKey: 'templateId', nameKey: 'displayName', icon: '❖', desc: 'スキルやスクリプト地点から呼び出すマップ固有の建築アセット（設計図）を管理します。', render: renderTerrainTemplateForm },
+    roundTerrainEvents: { key: 'roundTerrainEvents', idKey: 'eventId', nameKey: 'eventId', icon: '◷', desc: '指定ラウンド開始時にランダム遮蔽物などを自動出現させるイベントを設定します。', render: renderRoundTerrainEventForm }
   };
   const cfg = configs[tab] || configs.shops;
+  let extraGuide = '';
+  if (tab === 'terrainTemplates') {
+    extraGuide = card(
+      '💡 地形アセット（テンプレート）の作り方',
+      '凝った形の橋・砦・バリケードなどを「設計図」として保存し、スキルやスクリプト地点から何度でも呼び出せます',
+      `<p class="muted-note">• <strong>ゲーム内エディタで作る（おすすめ）：</strong> <code>/zombies edit</code> → 総合メニュー「地形編集」で2点選択し、「選択範囲をアセット登録」を使うと、階段やフェンスの向きも含めて自動保存されます。<br>• <strong>Webだけで指定する：</strong> 下の「コピー元ワールド範囲」に、建築物が置いてあるワールド座標と基準点（Anchor）を入力すると、試合中にそこから形をコピーして配置します。</p>`
+    );
+  }
   return renderEntityCollection({
     root: 'spatial', key: cfg.key, idKey: cfg.idKey, nameKey: cfg.nameKey, icon: cfg.icon,
-    title: 'ショップ・設置物', desc: cfg.desc, prefixHtml: tabsHtml,
+    title: 'ショップ・設置物', desc: cfg.desc, prefixHtml: tabsHtml + extraGuide,
     sharedList: cfg.shared, sharedLabel: cfg.sharedLabel,
     renderForm: cfg.render
   });
@@ -3707,7 +4033,7 @@ function renderShopForm(s, i) {
   return `<div class="field-grid three">
     ${textInput(`${pfx}.shopId`, 'ショップID', { mono: true, tip: '一意のショップID。' })}
     ${textInput(`${pfx}.displayName`, '表示名', { tip: 'ホログラム等に表示される名前。' })}
-    ${selectInput(`${pfx}.type`, 'ショップ種別', ENUMS.shopType, { tip: 'このショップで販売する商品の種類です。\n・WEAPON: 武器（銃）\n・AMMO: 弾薬\n・ARMOR: 防具\n・PERK: パーク\n・SKILL: スキル' })}
+    ${selectInput(`${pfx}.type`, 'ショップ種別', ENUMS.shopType, { tip: 'このショップで販売する商品の種類です。\n・WEAPON: 武器（銃）\n・AMMO: 弾薬\n・ARMOR: 防具\n・PERK: パーク\n・SKILL: スキル\n・REPAIR: 修理\n・ROLE: 役職変更' })}
     ${selectInput(`${pfx}.areaId`, '所属エリア', areaChoices(true), { tip: 'このエリアが開いている時のみ有効になります。' })}
     ${numberInput(`${pfx}.price`, '購入価格 (Gold)', { min: 0, tip: '購入に必要なGoldです。\n・0: 「防具Tier」「パーク」「スキル」側の定義価格を使用\n・1以上: ショップ側のこの価格を優先' })}
     ${selectInput(`${pfx}.purchaseMode`, '購入モード', ENUMS.purchaseMode, { tip: '購入時の挙動を指定します。\n・AUTO: ショップ種別ごとの標準動作（防具はTier順に強化または指定Tier販売、パークは各パーク設定に従う）\n・SINGLE: 同じショップを1回だけ購入可能\n・UPGRADE: 防具ショップで現在Tierの次の段階を順番に購入' })}
@@ -3723,6 +4049,7 @@ function renderShopForm(s, i) {
     ${t === 'ARMOR' && !isUpgrade && (s.armorTierId || state.detailMode) ? textInput(`${pfx}.armorTierId`, '防具TierID (旧互換・通常空欄)', { mono: true, placeholder: 'tier_1 / next', tip: '旧バージョン互換用のID指定（例: tier_1, next）。通常は空欄のままにして、上の「販売する防具Tier番号」を使用してください。番号が1以上指定されている場合は番号が優先されます。' }) : ''}
     ${t === 'PERK' ? selectInput(`${pfx}.perkId`, 'パークID', perkChoices(), { tip: '販売するパーク。' }) : ''}
     ${t === 'SKILL' ? selectInput(`${pfx}.skillId`, 'スキルID', skillChoices(), { tip: '販売するアクティブスキル。' }) : ''}
+    ${t === 'ROLE' ? selectInput(`${pfx}.roleId`, '役職ID (空欄で一覧GUI)', [['', '-- 役職一覧GUIを開く --'], ...contentArr('roleProfiles').filter(r => r.roleId).map(r => [r.roleId, `${r.roleId}${r.displayName ? ` (${r.displayName})` : ''}`])], { tip: '空欄にすると役職一覧GUIを開くショップになります。特定の役職を指定するとその役職へ直接切り替えます。' }) : ''}
     ${t === 'REPAIR' ? selectInput(`${pfx}.target`, '修理対象', ENUMS.repairTarget, { tip: '手に持っているアイテムのみ修理するか、所持中の修理可能な全アイテムを一括修理するかを選びます。' }) : ''}
     ${t === 'REPAIR' ? numberInput(`${pfx}.repairAmount`, '回復耐久値 (0=全回復)', { min: 0, tip: '1回の修理で回復する耐久値。0 にすると最大値まで全回復します。' }) : ''}
     ${t === 'REPAIR' ? selectInput(`${pfx}.weaponId`, '対象武器ID限定 (空で全種)', [['', '-- すべての武器/近接を対象 --'], ...weaponChoices(true)], { tip: '特定の銃だけ修理できる専用作業台にしたい場合に指定します。' }) : ''}
@@ -3872,9 +4199,10 @@ function renderSkillEffectList(listPath, list, kind = 'skillEffect') {
       'KNOCKBACK_MULTIPLIER', 'HEADSHOT_DAMAGE_MULTIPLIER', 'GOLD_MULTIPLIER',
       'FIRE_BULLETS', 'FROZEN_BULLETS', 'NO_AMMO_CONSUME', 'SELF_REVIVE'
     ].includes(t);
-    const needsTarget = ['HEAL', 'IGNITE', 'DAMAGE_OVER_TIME', 'KNOCKBACK', 'POTION_EFFECT', 'REFILL_AMMO', 'MAX_AMMO', 'CARPENTER', 'BONUS_GOLD'].includes(t) || isWeaponBuff;
-    const needsRange = ['HEAL', 'LIGHTNING', 'AOE_DAMAGE', 'EXPLOSION', 'IGNITE', 'DAMAGE_OVER_TIME', 'KNOCKBACK', 'NUKE', 'POTION_EFFECT', 'REVIVE_NEARBY', 'REFILL_AMMO'].includes(t) || isWeaponBuff;
-    const needsAmount = !['IGNITE', 'KNOCKBACK', 'POTION_EFFECT', 'REVIVE_ALL', 'REVIVE_NEARBY', 'INSTA_KILL', 'DOUBLE_GOLD', 'MAX_AMMO', 'FIRE_BULLETS', 'FROZEN_BULLETS', 'SELF_REVIVE'].includes(t);
+    const isTerrainPlace = t === 'TERRAIN_PLACE';
+    const needsTarget = !isTerrainPlace && (['HEAL', 'IGNITE', 'DAMAGE_OVER_TIME', 'KNOCKBACK', 'POTION_EFFECT', 'REFILL_AMMO', 'MAX_AMMO', 'CARPENTER', 'BONUS_GOLD'].includes(t) || isWeaponBuff);
+    const needsRange = !isTerrainPlace && (['HEAL', 'LIGHTNING', 'AOE_DAMAGE', 'EXPLOSION', 'IGNITE', 'DAMAGE_OVER_TIME', 'KNOCKBACK', 'NUKE', 'POTION_EFFECT', 'REVIVE_NEARBY', 'REFILL_AMMO'].includes(t) || isWeaponBuff);
+    const needsAmount = !isTerrainPlace && !['IGNITE', 'KNOCKBACK', 'POTION_EFFECT', 'REVIVE_ALL', 'REVIVE_NEARBY', 'INSTA_KILL', 'DOUBLE_GOLD', 'MAX_AMMO', 'FIRE_BULLETS', 'FROZEN_BULLETS', 'SELF_REVIVE'].includes(t);
     const needsAllyAmount = !isPowerUp && ['HEAL', 'DASH'].includes(t);
     const needsDuration = ['POTION_EFFECT', 'IGNITE', 'DAMAGE_OVER_TIME', 'KNOCKBACK', 'FIRE_BULLETS', 'FROZEN_BULLETS', 'INSTA_KILL', 'DOUBLE_GOLD'].includes(t) || isWeaponBuff;
     const needsInterval = t === 'DAMAGE_OVER_TIME' || (t === 'KNOCKBACK' && Number(e.durationTicks || 0) > 0);
@@ -3903,8 +4231,12 @@ function renderSkillEffectList(listPath, list, kind = 'skillEffect') {
         ${needsOverTimeOptions ? checkInput(`${listPath}.${ei}.followCaster`, '範囲追従', { default: true, text: 'プレイヤーに追従' }) : ''}
         ${isWeaponBuff ? arrayInput(`${listPath}.${ei}.targetWeaponIds`, '対象武器ID (空で全武器)', { mono: true }) : ''}
         ${isWeaponBuff ? arrayInput(`${listPath}.${ei}.targetFireModes`, '対象fireMode (空で全種)', { mono: true }) : ''}
+        ${isTerrainPlace ? selectInput(`${listPath}.${ei}.terrainPlacementMode`, '配置基準', ENUMS.terrainPlacementMode, { tip: 'LOOK_AT=視線の先のブロック面 / FEET=プレイヤーの足元 / AROUND=周囲ランダム / FIXED=下の固定座標。' }) : ''}
+        ${isTerrainPlace ? numberInput(`${listPath}.${ei}.terrainMaxDistance`, '視線最大距離 (ブロック)', { min: 1, max: 32, step: 0.5, tip: 'LOOK_ATモード時に最大何ブロック先まで設置できるか。' }) : ''}
+        ${isTerrainPlace && String(e.terrainPlacementMode || 'LOOK_AT').toUpperCase() === 'LOOK_AT' ? checkInput(`${listPath}.${ei}.terrainLookAtIncludeEntities`, 'エンティティも視線判定', { text: 'Mob/プレイヤーにも当てる', tip: 'ONにすると、ブロックだけでなく視線上のモブにもレイキャストが当たり、その足元に設置します。' }) : ''}
         ${needsMobControls ? arrayInput(`${listPath}.${ei}.targetMobIds`, '対象モブID (空で全モブ)', { mono: true }) : ''}
       </div>
+      ${isTerrainPlace ? renderTerrainSpecEditor(`${listPath}.${ei}.terrain`, e.terrain || defaultTerrainSpecObj(), { forSkill: true }) : ''}
       ${renderEffectConditionSection(`${listPath}.${ei}`, e, true)}
     </div>`;
   }).join('');
@@ -4048,11 +4380,14 @@ function renderScriptedActionsList(actions, prefix, listKey) {
           'スクリプト発動時に実行するアクション:',
           '• MESSAGE: チャットメッセージを送信',
           '• GOLD: 固定額のゴールドを増減（負数で減少）',
-          '• RANDOM_GOLD: 指定範囲（minAmount〜maxAmount）のランダムゴールドを付与',
-          '• POTION: ポーション効果を付与（effect, durationTicks, amplifier）',
+          '• RANDOM_GOLD: 指定範囲のランダムゴールドを付与',
+          '• POTION: ポーション効果を付与',
           '• TELEPORT: 指定座標へテレポート',
           '• SOUND: 効果音を再生',
-          '• TITLE: 画面中央にタイトル・サブタイトルを表示'
+          '• TITLE: 画面中央にタイトル・サブタイトルを表示',
+          '• TERRAIN_PLACE: 地形（壁・橋・アセット）を設置',
+          '• TERRAIN_TOGGLE: 押すたびに設置/撤去を切替（跳ね橋に最適）',
+          '• TERRAIN_REVERT: 指定IDの地形を強制撤去'
         ].join('\n') })}
         ${numberInput(`${prefix}.${listKey}.${ai}.delayTicks`, '遅延時間', { min: 0, hint: ticks(a.delayTicks) })}
         ${t === 'MESSAGE' ? textInput(`${prefix}.${listKey}.${ai}.message`, 'メッセージ', { span: 2 }) : ''}
@@ -4067,6 +4402,7 @@ function renderScriptedActionsList(actions, prefix, listKey) {
         ${t === 'TITLE' ? textInput(`${prefix}.${listKey}.${ai}.subtitle`, 'サブタイトル') : ''}
       </div>
       ${t === 'TELEPORT' ? locationEditor(`${prefix}.${listKey}.${ai}.destination`, 'テレポート先座標', a.destination) : ''}
+      ${['TERRAIN_PLACE', 'TERRAIN_TOGGLE', 'TERRAIN_REVERT', 'TERRAIN_ACTIVATE'].includes(t) ? renderTerrainSpecEditor(`${prefix}.${listKey}.${ai}.terrain`, a.terrain || defaultTerrainSpecObj()) : ''}
     </div>`;
   }).join('');
   return `<div class="section-title"><div><h2>${listKey === 'actions' ? '通常/正解アクション' : '不正解アクション'} (${(actions || []).length})</h2></div>${btn('add-nested-arr', '＋ アクション追加', 'secondary small', `data-path="${prefix}.${listKey}" data-kind="scriptedAction"`)}</div>
@@ -4075,17 +4411,626 @@ function renderScriptedActionsList(actions, prefix, listKey) {
 
 function renderScriptedForm(sc, i) {
   const pfx = `spatial.scriptedInteractions.${i}`;
-  return `<div class="field-grid three">
+  return `<div class="field-grid four">
     ${textInput(`${pfx}.interactionId`, 'スクリプトID', { mono: true })}
+    ${textInput(`${pfx}.displayName`, '表示名 (任意)', { tip: 'ホログラム等に使う名前です。' })}
     ${selectInput(`${pfx}.areaId`, '所属エリア', areaChoices(true))}
-    ${numberInput(`${pfx}.interactionRange`, '反応距離', { min: 0.5, step: 0.5 })}
-    ${selectInput(`${pfx}.oneTimeScope`, '1回制限スコープ', ENUMS.oneTimeScope, { tip: '実行回数の制限範囲:\n• NONE: 制限なし（何度でも実行可能）\n• ARENA: 1ゲーム中に誰かが1回実行すると終了\n• PLAYER: 各プレイヤーにつき1回まで実行可能' })}
-    ${textInput(`${pfx}.randomGroup`, 'ランダムグループID (任意)', { mono: true, tip: '複数の選択肢をランダムに切り替えたいときに同じグループIDを入力します。同じIDを持つ要素が2件以上あると、ゲーム開始時にその中からランダムで1つだけが有効（正解）になります。' })}
     ${checkInput(`${pfx}.enabled`, '有効', { text: '有効化する' })}
+    ${numberInput(`${pfx}.price`, '必要ゴールド (0=無料)', { min: 0, tip: '有料スイッチ・跳ね橋・有料バリケードにする場合は価格を設定します。' })}
+    ${checkInput(`${pfx}.requiresPower`, '電源必須', { text: '電源ONが必要' })}
+    ${numberInput(`${pfx}.cooldownTicks`, 'クールダウン (tick)', { min: 0, hint: ticks(sc.cooldownTicks) })}
+    ${numberInput(`${pfx}.interactionRange`, '反応距離', { min: 0.5, step: 0.5 })}
+    ${selectInput(`${pfx}.oneTimeScope`, '1回制限スコープ', ENUMS.oneTimeScope, { tip: '実行回数の制限範囲:\n• NONE: 制限なし（何度でも実行可能・トグルスイッチ向け）\n• ARENA: 1ゲーム中に誰かが1回実行すると終了\n• PLAYER: 各プレイヤーにつき1回まで実行可能' })}
+    ${textInput(`${pfx}.randomGroup`, 'ランダムグループID (任意)', { mono: true, tip: '複数の選択肢をランダムに切り替えたいときに同じグループIDを入力します。' })}
+    ${checkInput(`${pfx}.showHologram`, 'ホログラム表示', { text: 'スイッチ位置に案内表示' })}
+    ${textInput(`${pfx}.hologramTitle`, 'ホログラムタイトル (任意)')}
   </div>
   ${locationEditor(`${pfx}.location`, '反応座標', sc.location)}
   ${renderScriptedActionsList(sc.actions, pfx, 'actions')}
   ${renderScriptedActionsList(sc.wrongActions, pfx, 'wrongActions')}`;
+}
+
+function renderTerrainCueHooksEditor(pfx, cues = {}, options = {}) {
+  const hooks = [
+    ['onActivate', '発動時 (onActivate) — スイッチ押下・スキル発動の瞬間に1回再生'],
+    ['onStage', '段階ごと (onStage) — 段階ビルドが1ステップ進むごとに再生'],
+    ['onBlockPlace', '1ブロック設置ごと (onBlockPlace) — ブロックが置かれた座標で再生'],
+    ['onBlockRevert', '1ブロック復元ごと (onBlockRevert) — 時間切れ等で元に戻る座標で再生'],
+    ['onActiveLoop', '維持中ループ (onActiveLoop) — 設置されている間、継続パーティクル/音を再生'],
+    ['onExpireWarning', '消滅予兆 (onExpireWarning) — 時間切れ直前に警告音を再生'],
+    ['onDamage', '被弾時 (onDamage) — 耐久ありの壁がゾンビに殴られた時に再生'],
+    ['onDestroy', '破壊時 (onDestroy) — 耐久値が0になって壊れた瞬間に再生']
+  ];
+  const throttleHtml = `<div class="subcard">
+    <div class="subcard-head"><strong>演出スロットリング・進行ピッチ設定 ${helpTip('大量のブロックを同時に置いたときの音割れ・負荷防止や、段階ビルドで音程を上げる設定です。')}</strong></div>
+    <div class="field-grid three">
+      ${numberInput(`${pfx}.options.maxSoundsPerTick`, '1tick最大サウンド数 (0=無制限)', { min: 0, tip: '同時に何十ブロックも置いたとき、1tickあたりに鳴らす音の最大数です。3〜5程度にすると音割れを防げます。' })}
+      ${numberInput(`${pfx}.options.maxParticlesPerTick`, '1tick最大パーティクル数 (0=無制限)', { min: 0, tip: '1tickあたりに出すパーティクルの最大数です。重くなりすぎないよう32前後を推奨します。' })}
+      ${numberInput(`${pfx}.options.progressPitchStart`, '進行度ピッチ開始 (0=無効)', { min: 0, max: 2, step: 0.05, tip: '段階ビルドの最初(0%)のサウンド音程(例: 0.8)。開始・終了の両方を0より大きくすると音程が徐々に変化します。' })}
+      ${numberInput(`${pfx}.options.progressPitchEnd`, '進行度ピッチ終了 (0=無効)', { min: 0, max: 2, step: 0.05, tip: '段階ビルドの完了時(100%)のサウンド音程(例: 1.5)。橋が架かりきる演出に最適です。' })}
+      ${checkInput(`${pfx}.options.emitPlacedBlockBreakParticle`, '設置時ブロック破片パーティクル', { text: '置いたブロックの破片を表示', tip: 'ONにすると、指定パーティクルとは別に、設置したブロック自身の破片(BLOCK)パーティクルが出ます。' })}
+      ${checkInput(`${pfx}.options.emitDestroyedBlockBreakParticle`, '破壊時ブロック破片パーティクル', { text: '壊れたブロックの破片を表示', default: true, tip: 'ONにすると、ゾンビに破壊されたときにそのブロックの破片が飛び散ります。' })}
+    </div>
+  </div>`;
+  const hooksHtml = hooks.map(([k, label]) => renderEffectCuesEditor(pfx, cues[k] || [], label, null, k)).join('');
+  return throttleHtml + hooksHtml;
+}
+
+function renderTerrainPaletteEditor(listPath, palette = []) {
+  const rows = (palette || []).map((entry, idx) => `<div class="subcard">
+    <div class="subcard-head"><strong>パレット #${idx + 1}: ${esc(entry.material || 'STONE')}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${listPath}" data-index="${idx}">×</button></div>
+    <div class="field-grid three">
+      ${textInput(`${listPath}.${idx}.material`, 'ブロックの種類 (Material)', { mono: true, datalist: 'dl-materials', tip: '設置するブロック名（例: OAK_PLANKS, STONE_BRICKS, IRON_BARS）。' })}
+      ${textInput(`${listPath}.${idx}.blockData`, '詳細向き等 BlockData (任意)', { mono: true, tip: '階段の向きやハーフブロックの上下などを指定したい場合のみ入力します（通常は空でOK）。' })}
+      ${numberInput(`${listPath}.${idx}.weight`, '出現比率 (重み)', { min: 1, tip: '複数登録したときの選ばれやすさ。例: 石=3, 苔石=1 なら75%が石、25%が苔石になります。' })}
+    </div>
+  </div>`).join('');
+  return `<div class="section-title"><div><h2>ブロックパレット (${(palette || []).length}) ${helpTip('配置するブロックの種類と混ぜ方のレシピです。1つだけ登録すれば単一ブロックになり、複数登録すると重み比率でランダムに混ざります。')}</h2></div>${btn('add-nested-arr', '＋ ブロック種類を追加', 'secondary small', `data-path="${listPath}" data-kind="terrainPalette"`)}</div>${rows || '<div class="muted-row">パレット未設定（デフォルトの STONE_BRICKS が使われます）。</div>'}`;
+}
+
+function renderTerrainTemplateForm(tpl, i) {
+  const pfx = `spatial.terrainTemplates.${i}`;
+  const blocks = tpl.blocks || [];
+  return `<div class="field-grid two">
+    ${textInput(`${pfx}.templateId`, 'アセットID (templateId)', { mono: true, tip: '地形ギミックの TEMPLATE 設定から参照する識別ID（例: wooden_bridge, mini_wall）。' })}
+    ${textInput(`${pfx}.displayName`, '表示名', { tip: 'エディタ上で分かりやすく表示するための名前です。' })}
+  </div>
+  <div class="subcard">
+    <div class="subcard-head"><strong>基準点 (Anchor) ${helpTip('このアセットを「どこを中心（足元）にして設置するか」の基準座標です。ゲーム内エディタでは登録時のプレイヤー位置になります。')}</strong></div>
+    <div class="field-grid four">
+      ${textInput(`${pfx}.anchor.world`, 'ワールド (空でマップ既定)', { mono: true })}
+      ${numberInput(`${pfx}.anchor.x`, 'Anchor X', { tip: '基準点のX座標（整数）。' })}
+      ${numberInput(`${pfx}.anchor.y`, 'Anchor Y', { tip: '基準点のY座標（足元の高さ）。' })}
+      ${numberInput(`${pfx}.anchor.z`, 'Anchor Z', { tip: '基準点のZ座標（整数）。' })}
+    </div>
+  </div>
+  ${regionEditor(`${pfx}.sourceRegion`, 'コピー元ワールド範囲 (任意・ゲーム内未登録時用)', tpl.sourceRegion || { world: state.project?.spatial?.world || 'world', min: { world: '', x: 0, y: 64, z: 0 }, max: { world: '', x: 2, y: 66, z: 2 } })}
+  <div class="muted-row">保存済みブロック数: <strong>${blocks.length}</strong> ブロック（ゲーム内エディタ「選択範囲をアセット登録」で保存済みなら、上のコピー元範囲は空でも動作します）</div>`;
+}
+
+function defaultTerrainSpecObj(world = state.project?.spatial?.world || 'world') {
+  return {
+    specId: '',
+    sourceType: 'BOX',
+    box: { region: { world, min: { world, x: -1, y: 0, z: -1 }, max: { world, x: 1, y: 2, z: 1 } }, palette: [{ material: 'OAK_PLANKS', blockData: '', weight: 1 }] },
+    template: { templateId: '', origin: { world, x: 0, y: 64, z: 0 }, rotation: 'PLAYER_FACING', includeAir: false },
+    procedural: { region: { world, min: { world, x: 0, y: 64, z: 0 }, max: { world, x: 10, y: 68, z: 10 } }, palette: [{ material: 'OAK_PLANKS', blockData: '', weight: 1 }], minCount: 3, maxCount: 5, clusterWidth: 1, clusterMinHeight: 1, clusterMaxHeight: 2, minSpacing: 2, seed: 0 },
+    buildOrder: 'INSTANT',
+    stageIntervalTicks: 2,
+    blocksPerStage: 4,
+    placementFilter: 'AIR_ONLY',
+    filterMaterials: [],
+    protectInteractiveAreas: true,
+    pushEntitiesUp: true,
+    avoidSelfOverlap: false,
+    positionRandomX: 0.0,
+    positionRandomY: 0.0,
+    positionRandomZ: 0.0,
+    lifecycle: 'DURATION',
+    durationTicks: 200,
+    expireWarningTicks: 60,
+    maxDurability: 100,
+    damageStages: [],
+    repairCost: 50,
+    repairAmount: 50,
+    durationRounds: 1,
+    ai: { linkedGateId: '', zombieTargetable: false, zombieAttackRange: 2.0, zombieAttackDamage: 10.0, zombieAttackIntervalTicks: 20 },
+    effectPresetIds: [],
+    effects: { onActivate: [], onStage: [], onBlockPlace: [], onBlockRevert: [], onActiveLoop: [], onExpireWarning: [], onDamage: [], onDestroy: [] },
+    effectOptions: { maxSoundsPerTick: 3, maxParticlesPerTick: 32, progressPitchStart: 0.0, progressPitchEnd: 0.0, emitPlacedBlockBreakParticle: false, emitDestroyedBlockBreakParticle: true }
+  };
+}
+
+function renderTerrainSpecEditor(pfx, spec, opts = {}) {
+  const tf = spec || defaultTerrainSpecObj();
+  const srcType = String(tf.sourceType || 'BOX').toUpperCase();
+  const lifeType = String(tf.lifecycle || 'DURATION').toUpperCase();
+  const tplChoices = [['', '--'], ...spatialArr('terrainTemplates').map(t => [t.templateId, `${t.templateId} (${t.displayName || ''})`])];
+
+  const boxHtml = srcType === 'BOX' ? `<div class="subcard">
+    <div class="subcard-head"><strong>BOX 領域設定 ${helpTip('指定した四角い範囲（min〜max）を、下のブロックパレットで埋め尽くします。通路を塞ぐ壁や平らな橋・足場に最適です。')}</strong></div>
+    ${regionEditor(`${pfx}.box.region`, opts.forSkill ? '生成サイズ・範囲 (スキル時はサイズが使用されます)' : '対象範囲 (BlockRegion)', tf.box?.region, '壁や橋を生成する範囲です。スキルから視線先に出す場合は -1〜1 のような相対サイズとして扱われます。')}
+    ${renderTerrainPaletteEditor(`${pfx}.box.palette`, tf.box?.palette)}
+  </div>` : '';
+
+  const tplHtml = srcType === 'TEMPLATE' ? `<div class="subcard">
+    <div class="subcard-head"><strong>TEMPLATE アセット配置設定 ${helpTip('「地形アセット」タブに保存した凝った建築（橋・やぐら・バリケード等）を呼び出して配置します。')}</strong></div>
+    <div class="field-grid three">
+      ${selectInput(`${pfx}.template.templateId`, '使用するアセットID', tplChoices, { tip: '「地形アセット」タブで作成したテンプレートを選択します。' })}
+      ${selectInput(`${pfx}.template.rotation`, '回転モード', ENUMS.terrainTemplateRotation, { tip: 'NONE=そのまま / CW_90・180・270=時計回りに回転 / PLAYER_FACING=発動したプレイヤーの向きに自動で合わせる。' })}
+      ${checkInput(`${pfx}.template.includeAir`, '空気も含める', { text: 'AIRブロックで上書きする', tip: 'ONにするとアセット内の「空気」部分も元のブロックを消して上書きします。通常はOFFでOKです。' })}
+    </div>
+    ${opts.forSkill ? '' : `<div class="field-grid four">
+      ${textInput(`${pfx}.template.origin.world`, '配置原点ワールド', { mono: true })}
+      ${numberInput(`${pfx}.template.origin.x`, '配置原点 X', {})}
+      ${numberInput(`${pfx}.template.origin.y`, '配置原点 Y', {})}
+      ${numberInput(`${pfx}.template.origin.z`, '配置原点 Z', {})}
+    </div>`}
+  </div>` : '';
+
+  const procHtml = srcType === 'PROCEDURAL' ? `<div class="subcard">
+    <div class="subcard-head"><strong>PROCEDURAL ランダム生成設定 ${helpTip('指定した範囲内に、毎回ランダムな位置で柱・遮蔽物・木箱などを複数生成します。')}</strong></div>
+    ${regionEditor(`${pfx}.procedural.region`, '生成範囲 (BlockRegion)', tf.procedural?.region)}
+    <div class="field-grid four">
+      ${numberInput(`${pfx}.procedural.minCount`, '最小生成数', { min: 1 })}
+      ${numberInput(`${pfx}.procedural.maxCount`, '最大生成数', { min: 1 })}
+      ${numberInput(`${pfx}.procedural.clusterWidth`, '1個の幅 (ブロック)', { min: 1, max: 5 })}
+      ${numberInput(`${pfx}.procedural.minSpacing`, '同士の最小間隔', { min: 0 })}
+      ${numberInput(`${pfx}.procedural.clusterMinHeight`, '最小高さ', { min: 1 })}
+      ${numberInput(`${pfx}.procedural.clusterMaxHeight`, '最大高さ', { min: 1 })}
+      ${numberInput(`${pfx}.procedural.seed`, 'シード値 (0=毎回ランダム)', { min: 0 })}
+    </div>
+    ${renderTerrainPaletteEditor(`${pfx}.procedural.palette`, tf.procedural?.palette)}
+  </div>` : '';
+
+  const damageStagesHtml = lifeType === 'DURABILITY' ? (() => {
+    const stages = tf.damageStages || [];
+    const rows = stages.map((st, si) => `<div class="subcard">
+      <div class="subcard-head"><strong>損傷段階 #${si + 1}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${pfx}.damageStages" data-index="${si}">×</button></div>
+      <div class="field-grid three">
+        ${numberInput(`${pfx}.damageStages.${si}.maxHealthRatio`, '発動HP割合以下 (0.0-1.0)', { min: 0, max: 1, step: 0.05 })}
+        ${textInput(`${pfx}.damageStages.${si}.material`, '変化後マテリアル', { mono: true, datalist: 'dl-materials' })}
+        ${textInput(`${pfx}.damageStages.${si}.blockData`, 'BlockData (任意)', { mono: true })}
+      </div>
+    </div>`).join('');
+    return `<div class="section-title"><div><h2>損傷見た目段階 (${stages.length})</h2></div>${btn('add-nested-arr', '＋ 損傷段階追加', 'secondary small', `data-path="${pfx}.damageStages" data-kind="terrainDamageStage"`)}</div>${rows}`;
+  })() : '';
+
+  return `<div class="subcard">
+    <div class="subcard-head"><strong>構造ソース・配置・段階ビルド ${helpTip('「何を」「どういう順番で」「どこに置いて良いか」を決める設定です。')}</strong></div>
+    <div class="field-grid four">
+      ${textInput(`${pfx}.specId`, '識別キー (任意)', { mono: true, tip: '空欄で自動割り当て。別のアクションから TERRAIN_REVERT で撤去したい場合だけ同じキーを指定します。' })}
+      ${selectInput(`${pfx}.sourceType`, '構造ソース種別', ENUMS.terrainSourceType, { tip: '• BOX: 範囲をパレットで埋める\n• TEMPLATE: 保存したアセットを置く\n• PROCEDURAL: ランダムに障害物を生やす' })}
+      ${selectInput(`${pfx}.buildOrder`, 'ビルド順序', ENUMS.terrainBuildOrder, { tip: '• INSTANT: 一瞬で全設置\n• BOTTOM_UP: 下からせり上がる\n• DIRECTIONAL: 順に伸びる（橋に最適）\n• RANDOM_ORDER: ランダム順' })}
+      ${numberInput(`${pfx}.stageIntervalTicks`, '段階間隔 (tick)', { min: 1 })}
+      ${numberInput(`${pfx}.blocksPerStage`, '1段階あたりブロック数', { min: 1 })}
+      ${selectInput(`${pfx}.placementFilter`, '置換フィルタ', ENUMS.terrainPlacementFilter, { tip: 'AIR_ONLY推奨（既存のマップ建築を壊さないための安全ルール）。' })}
+      ${arrayInput(`${pfx}.filterMaterials`, 'フィルタ対象マテリアル', { mono: true })}
+      ${checkInput(`${pfx}.protectInteractiveAreas`, '重要座標を保護', { text: 'ドア/スポーン上書き防止', default: true })}
+      ${checkInput(`${pfx}.pushEntitiesUp`, 'エンティティ押し出し', { text: '埋まり防止で上へ移動', default: true })}
+      ${checkInput(`${pfx}.avoidSelfOverlap`, '自分に被らない (AIR以外)', { text: '自分の体と重なる固体ブロックを除外', tip: 'ONにすると、設置するブロックのうちプレイヤー自身の体（足元〜頭）に重なる固体ブロックをスキップします。ランダム位置生成で埋まりを防ぎたいときに便利です。' })}
+      ${numberInput(`${pfx}.positionRandomX`, '位置揺らぎ幅 (±X)', { min: 0, step: 0.5, tip: '設置基準のX座標に ±このブロック数 のランダム揺れ幅を加えます（0で固定）。' })}
+      ${numberInput(`${pfx}.positionRandomY`, '位置揺らぎ幅 (±Y)', { min: 0, step: 0.5, tip: '設置基準のY座標（高さ）に ±このブロック数 のランダム揺れ幅を加えます（0で固定）。' })}
+      ${numberInput(`${pfx}.positionRandomZ`, '位置揺らぎ幅 (±Z)', { min: 0, step: 0.5, tip: '設置基準のZ座標に ±このブロック数 のランダム揺れ幅を加えます（0で固定）。' })}
+    </div>
+  </div>
+  ${boxHtml}${tplHtml}${procHtml}
+  <div class="subcard">
+    <div class="subcard-head"><strong>ライフサイクル・AI連携 ${helpTip('設置した地形がいつ消えるか（時間・破壊・トグル）と、ゾンビAIとの連携を設定します。')}</strong></div>
+    <div class="field-grid four">
+      ${selectInput(`${pfx}.lifecycle`, 'ライフサイクル (消え方)', ENUMS.terrainLifecycleType)}
+      ${lifeType === 'DURATION' ? numberInput(`${pfx}.durationTicks`, '持続時間 (tick)', { min: 1, hint: ticks(tf.durationTicks) }) : ''}
+      ${lifeType === 'DURATION' ? numberInput(`${pfx}.expireWarningTicks`, '消滅予兆 (残りtick)', { min: 0, hint: ticks(tf.expireWarningTicks) }) : ''}
+      ${lifeType === 'DURABILITY' ? numberInput(`${pfx}.maxDurability`, '最大耐久値 (HP)', { min: 1 }) : ''}
+      ${lifeType === 'DURABILITY' ? numberInput(`${pfx}.repairCost`, '修復コスト (Gold)', { min: 0 }) : ''}
+      ${lifeType === 'DURABILITY' ? numberInput(`${pfx}.repairAmount`, '修復量 (HP)', { min: 0 }) : ''}
+      ${lifeType === 'ROUND_COUNT' ? numberInput(`${pfx}.durationRounds`, '持続ラウンド数', { min: 1 }) : ''}
+      ${textInput(`${pfx}.ai.linkedGateId`, 'AI連動ゲートID (任意)', { mono: true, tip: 'AIエッジ側の「必要/封鎖地形ゲートID」と同じIDを書くと、橋の開閉に合わせてゾンビの経路が変わります。' })}
+      ${checkInput(`${pfx}.ai.zombieTargetable`, 'ゾンビの攻撃対象', { text: 'DURABILITY壁をゾンビが破壊' })}
+      ${tf.ai?.zombieTargetable ? numberInput(`${pfx}.ai.zombieAttackRange`, 'ゾンビ攻撃距離', { min: 0.5, step: 0.5 }) : ''}
+      ${tf.ai?.zombieTargetable ? numberInput(`${pfx}.ai.zombieAttackDamage`, 'ゾンビ攻撃ダメージ', { min: 1 }) : ''}
+      ${tf.ai?.zombieTargetable ? numberInput(`${pfx}.ai.zombieAttackIntervalTicks`, 'ゾンビ攻撃間隔 (tick)', { min: 1 }) : ''}
+    </div>
+    ${damageStagesHtml}
+  </div>
+  <div class="subcard">
+    <div class="subcard-head"><strong>演出設定 (EffectCuePlayer連携)</strong></div>
+    <div class="field-grid two">
+      ${arrayInput(`${pfx}.effectPresetIds`, '地形演出プリセットID (カンマ区切り)', { mono: true })}
+    </div>
+    ${renderTerrainCueHooksEditor(`${pfx}.effects`, tf.effects, tf.effectOptions).replaceAll(`${pfx}.effects.options.`, `${pfx}.effectOptions.`)}
+  </div>`;
+}
+
+function renderWeaponTerrainTriggersEditor(listPath, triggers = []) {
+  const rows = (triggers || []).map((tr, ti) => `<div class="subcard">
+    <div class="subcard-head"><strong>射撃時地形発動 #${ti + 1}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${listPath}" data-index="${ti}">×</button></div>
+    <div class="field-grid four">
+      ${checkInput(`${listPath}.${ti}.enabled`, '有効', { text: '有効化する', default: true })}
+      ${numberInput(`${listPath}.${ti}.chance`, '基本確率 (0.0-1.0)', { min: 0, max: 1, step: 0.05, tip: '射撃時に発動する基本の確率です。例: 0.25 = 25%。' })}
+      ${numberInput(`${listPath}.${ti}.chanceRandom`, '確率ランダム幅 (±)', { min: 0, max: 1, step: 0.05, tip: '基本確率に ±この幅 のランダム揺らぎを加えます。例: 基本0.3・幅0.1 → 20%〜40%の間で毎回変動。' })}
+      ${selectInput(`${listPath}.${ti}.placementMode`, '配置基準', ENUMS.weaponTerrainPlacementMode, { tip: 'HIT=着弾地点（銃弾が当たった場所） / LOOK_AT=視線の先 / FEET=自分の足元 / AROUND=周囲ランダム / FIXED=固定座標。' })}
+      ${String(tr.placementMode || 'HIT').toUpperCase() === 'LOOK_AT' ? checkInput(`${listPath}.${ti}.lookAtIncludeEntities`, 'エンティティも視線判定', { text: 'Mob等にも視線を当てる' }) : ''}
+      ${numberInput(`${listPath}.${ti}.maxDistance`, '最大距離 / 半径 (ブロック)', { min: 1, max: 32, step: 0.5, tip: 'LOOK_AT時の最大距離、またはAROUND時の半径。' })}
+      ${numberInput(`${listPath}.${ti}.cooldownTicks`, '基本クールダウン (tick)', { min: 0, hint: ticks(tr.cooldownTicks), tip: '1回発動した後の待機時間（20tick = 1秒）。0で連射ごとに判定。' })}
+      ${numberInput(`${listPath}.${ti}.cooldownRandomTicks`, 'クールダウン揺らぎ幅 (±tick)', { min: 0, tip: 'クールダウンに ±このtick数 のランダム幅を加えます。' })}
+    </div>
+    ${renderTerrainSpecEditor(`${listPath}.${ti}.terrain`, tr.terrain || defaultTerrainSpecObj(), { forSkill: true })}
+  </div>`).join('');
+  return `<div class="section-title" style="margin-top:12px"><div><h2>射撃時・ランダム地形発動 (${(triggers || []).length}) ${helpTip('銃を撃ったとき、設定した確率と揺らぎ幅で壁や足場などを生成できます。')}</h2></div>${btn('add-nested-arr', '＋ 地形発動を追加', 'secondary small', `data-path="${listPath}" data-kind="weaponTerrainTrigger"`)}</div>${rows || '<div class="muted-row">設定なし（通常の銃として動作します）。</div>'}`;
+}
+
+function renderPerkTerrainTriggersEditor(listPath, triggers = []) {
+  const rows = (triggers || []).map((tr, ti) => `<div class="subcard">
+    <div class="subcard-head"><strong>所持中ランダム地形発動 #${ti + 1}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${listPath}" data-index="${ti}">×</button></div>
+    <div class="field-grid four">
+      ${checkInput(`${listPath}.${ti}.enabled`, '有効', { text: '有効化する', default: true })}
+      ${numberInput(`${listPath}.${ti}.intervalTicks`, '基本発生間隔 (tick)', { min: 1, hint: ticks(tr.intervalTicks), tip: 'パーク所持中に発生する基本間隔（20tick = 1秒）。例: 200 = 10秒ごと。' })}
+      ${numberInput(`${listPath}.${ti}.intervalRandomTicks`, '間隔ランダム幅 (±tick)', { min: 0, tip: '基本間隔に ±このtick数 の揺らぎを加えます。例: 基本200・幅60 → 7秒〜13秒のランダム間隔で発生。' })}
+      ${numberInput(`${listPath}.${ti}.chance`, '基本確率 (0.0-1.0)', { min: 0, max: 1, step: 0.05, tip: '間隔が来たときに発動する基本確率です。1.0なら毎回発生。' })}
+      ${numberInput(`${listPath}.${ti}.chanceRandom`, '確率ランダム幅 (±)', { min: 0, max: 1, step: 0.05, tip: '基本確率に ±この幅 のランダム揺らぎを加えます。' })}
+      ${selectInput(`${listPath}.${ti}.placementMode`, '配置基準', ENUMS.terrainPlacementMode, { tip: 'AROUND=プレイヤー周囲のランダム位置（おすすめ） / FEET=足元 / LOOK_AT=視線の先 / FIXED=固定座標。' })}
+      ${String(tr.placementMode || 'AROUND').toUpperCase() === 'LOOK_AT' ? checkInput(`${listPath}.${ti}.lookAtIncludeEntities`, 'エンティティも視線判定', { text: 'Mob等にも視線を当てる' }) : ''}
+      ${numberInput(`${listPath}.${ti}.maxDistance`, '最大距離 / 半径 (ブロック)', { min: 1, max: 24, step: 0.5, tip: 'AROUND時の発生半径、またはLOOK_AT時の最大距離。' })}
+    </div>
+    ${renderTerrainSpecEditor(`${listPath}.${ti}.terrain`, tr.terrain || defaultTerrainSpecObj(), { forSkill: true })}
+  </div>`).join('');
+  return `<div class="section-title" style="margin-top:12px"><div><h2>所持中・ランダムtick地形発動 (${(triggers || []).length}) ${helpTip('このパークを持っている間、基本間隔±揺らぎ幅のランダムなタイミングで壁や障害物などを自動生成します。')}</h2></div>${btn('add-nested-arr', '＋ ランダム地形発動を追加', 'secondary small', `data-path="${listPath}" data-kind="perkTerrainTrigger"`)}</div>${rows || '<div class="muted-row">設定なし。</div>'}`;
+}
+
+function renderRoundTerrainEventForm(ev, i) {
+  const pfx = `spatial.roundTerrainEvents.${i}`;
+  return `<div class="field-grid four">
+    ${textInput(`${pfx}.eventId`, 'イベントID', { mono: true })}
+    ${selectInput(`${pfx}.areaId`, '必要エリア', areaChoices(true))}
+    ${arrayInput(`${pfx}.roundNumbers`, '発動ラウンド番号 (空で毎R)', { mono: true })}
+    ${numberInput(`${pfx}.chance`, '発動確率 (0.0-1.0)', { min: 0, max: 1, step: 0.05 })}
+    ${checkInput(`${pfx}.enabled`, '有効', { text: '有効化する' })}
+  </div>
+  ${renderTerrainSpecEditor(`${pfx}.terrain`, ev.terrain)}`;
+}
+
+// ---------------------------------------------------------------------------
+// 5.5 Roles & Role x Difficulty Matrix
+// ---------------------------------------------------------------------------
+const ROLE_KEYED_LIST_ID_MAP = {
+  weapons: 'weaponId',
+  skills: 'skillId',
+  perks: 'perkId',
+  ultimates: 'weaponId',
+  armorTiers: 'tier',
+  effectPresets: 'presetId',
+  alwaysActivePotionEffects: 'type'
+};
+
+function roleOverrideGroupLabel(rootKey) {
+  switch (rootKey) {
+    case 'weapons': return '武器 (weapons)';
+    case 'meleeWeapon': return '近接武器 (meleeWeapon)';
+    case 'skills': return 'スキル (skills)';
+    case 'perks': return 'パーク (perks)';
+    case 'ultimates': return 'アルティメット (ultimates)';
+    case 'progression': return '進行・スロット (progression)';
+    case 'armorTiers':
+    case 'armorMaterialPriority': return '防具 (armor)';
+    case 'alwaysActivePotionEffects':
+    case 'effectPresets': return '効果・ポーション';
+    default: return 'その他設定';
+  }
+}
+
+function formatOverrideScalar(val) {
+  if (val === null || val === undefined) return 'null';
+  if (typeof val === 'string') return val.length > 24 ? `${val.slice(0, 21)}...` : val;
+  if (typeof val === 'number' || typeof val === 'boolean') return String(val);
+  if (Array.isArray(val)) return `[${val.length}件]`;
+  return '{...}';
+}
+
+function flattenOverrideEntries(overridesObj, baseProject) {
+  const out = new Map(); // key -> { group, key, value }
+  if (!overridesObj || typeof overridesObj !== 'object') return out;
+
+  function walkObj(obj, prefix, group) {
+    Object.entries(obj).forEach(([k, v]) => {
+      const path = prefix ? `${prefix}.${k}` : k;
+      if (isPlainObj(v)) {
+        walkObj(v, path, group);
+      } else {
+        out.set(path, { group, key: path, value: formatOverrideScalar(v) });
+      }
+    });
+  }
+
+  Object.entries(overridesObj).forEach(([rootKey, val]) => {
+    const group = roleOverrideGroupLabel(rootKey);
+    const idField = ROLE_KEYED_LIST_ID_MAP[rootKey];
+    if (idField && Array.isArray(val)) {
+      const baseArr = baseProject?.content?.[rootKey] || [];
+      const baseById = new Map(baseArr.map(item => [String(item?.[idField] ?? ''), item]));
+      val.forEach((item, idx) => {
+        const itemId = String(item?.[idField] ?? idx);
+        const baseItem = baseById.get(itemId);
+        if (!baseItem) {
+          out.set(`${rootKey}[${itemId}]`, { group, key: `${rootKey}[${itemId}]`, value: '追加/置換' });
+        } else {
+          const diff = diffValues(baseItem, item);
+          if (diff && isPlainObj(diff)) {
+            walkObj(diff, `${rootKey}[${itemId}]`, group);
+          }
+        }
+      });
+    } else if (isPlainObj(val)) {
+      walkObj(val, rootKey, group);
+    } else {
+      out.set(rootKey, { group, key: rootKey, value: formatOverrideScalar(val) });
+    }
+  });
+  return out;
+}
+
+function collectAllRoleOverrideFields(roles, baseProject) {
+  const allFields = new Map(); // key -> { group, key }
+  roles.forEach(r => {
+    if (r.advanced && r.overrides) {
+      flattenOverrideEntries(r.overrides, baseProject).forEach((entry, k) => {
+        if (!allFields.has(k)) allFields.set(k, { group: entry.group, key: entry.key });
+      });
+    }
+    (r.difficultyModifiers || []).forEach(adj => {
+      if (adj.advanced && adj.overrides) {
+        flattenOverrideEntries(adj.overrides, baseProject).forEach((entry, k) => {
+          if (!allFields.has(k)) allFields.set(k, { group: entry.group, key: entry.key });
+        });
+      }
+    });
+  });
+  return Array.from(allFields.values());
+}
+
+function resolveCellOverrideMaps(base, roleId, diffId) {
+  const chain = resolveRoleInheritanceChain(base, roleId);
+  const inherited = new Map();
+  let own = new Map();
+
+  chain.forEach((role, idx) => {
+    const isSelf = idx === chain.length - 1;
+    const roleMap = role.advanced && role.overrides
+      ? flattenOverrideEntries(role.overrides, base)
+      : new Map();
+    if (!diffId && isSelf) {
+      own = roleMap;
+    } else {
+      roleMap.forEach((v, k) => inherited.set(k, v.value));
+    }
+    if (diffId) {
+      const adj = (role.difficultyModifiers || []).find(a => a.difficultyId === diffId);
+      const adjMap = adj?.advanced && adj.overrides
+        ? flattenOverrideEntries(adj.overrides, base)
+        : new Map();
+      if (isSelf) {
+        own = adjMap;
+      } else {
+        adjMap.forEach((v, k) => inherited.set(k, v.value));
+      }
+    }
+  });
+  return { own, inherited };
+}
+
+function renderCellDetailsHtml(allFields, own, inherited) {
+  if (!allFields.length) {
+    return '<span class="muted-note">詳細変更されている項目はありません</span>';
+  }
+  const byGroup = new Map();
+  allFields.forEach(f => {
+    if (!byGroup.has(f.group)) byGroup.set(f.group, []);
+    byGroup.get(f.group).push(f);
+  });
+
+  return Array.from(byGroup.entries()).map(([group, fields]) => {
+    let changedCount = 0;
+    let inheritedCount = 0;
+    const rowsHtml = fields.map(f => {
+      if (own.has(f.key)) {
+        changedCount++;
+        return `<div class="role-ov-row"><span class="role-ov-key">${esc(f.key)}</span><span class="role-ov-val is-changed">${esc(own.get(f.key).value)}</span></div>`;
+      }
+      if (inherited.has(f.key)) {
+        inheritedCount++;
+        return `<div class="role-ov-row"><span class="role-ov-key">${esc(f.key)}</span><span class="role-ov-val is-inherited">継承 (${esc(inherited.get(f.key))})</span></div>`;
+      }
+      return `<div class="role-ov-row"><span class="role-ov-key">${esc(f.key)}</span><span class="role-ov-val is-unchanged">変更なし</span></div>`;
+    }).join('');
+
+    const badgeText = changedCount
+      ? `<span class="badge blue">変更:${changedCount}</span>`
+      : (inheritedCount ? `<span class="badge green">継承:${inheritedCount}</span>` : '<span class="badge">変更なし</span>');
+
+    return `<details class="role-matrix-accordion" ${changedCount > 0 ? 'open' : ''}>
+      <summary><span>${esc(group)} (${fields.length})</span>${badgeText}</summary>
+      <div class="role-ov-list">${rowsHtml}</div>
+    </details>`;
+  }).join('');
+}
+
+function renderRolesView() {
+  const base = state.baseProject || state.project;
+  const roles = contentArr('roleProfiles');
+  const diffs = (base?.content?.difficultyProfiles || []).filter(d => d.difficultyId);
+  const roleOptions = [['', '-- なし (未選択/手動) --'], ...roles.filter(r => r.roleId).map(r => [r.roleId, `${r.roleId}${r.displayName ? ` (${r.displayName})` : ''}`])];
+  const isDetailedMatrix = Boolean(state.roleMatrixDetailed);
+  const allOverrideFields = isDetailedMatrix ? collectAllRoleOverrideFields(roles, base) : [];
+
+  function roleDepth(role) {
+    return Math.max(0, resolveRoleInheritanceChain(base, role.roleId).length - 1);
+  }
+
+  function formatModSummary(mods) {
+    const f = v => Number(v ?? 1).toFixed(2).replace(/\.?0+$/, '');
+    const parts = [];
+    if (mods.gunDamageMultiplier !== 1 || mods.gunDamageBonus !== 0) {
+      parts.push(`銃x${f(mods.gunDamageMultiplier)}${mods.gunDamageBonus ? (mods.gunDamageBonus > 0 ? `+${mods.gunDamageBonus}` : mods.gunDamageBonus) : ''}`);
+    }
+    if (mods.meleeDamageMultiplier !== 1 || mods.meleeDamageBonus !== 0) {
+      parts.push(`近x${f(mods.meleeDamageMultiplier)}${mods.meleeDamageBonus ? (mods.meleeDamageBonus > 0 ? `+${mods.meleeDamageBonus}` : mods.meleeDamageBonus) : ''}`);
+    }
+    if (mods.moveSpeedMultiplier !== 1) parts.push(`速x${f(mods.moveSpeedMultiplier)}`);
+    if (mods.reviveTimeMultiplier !== 1) parts.push(`蘇x${f(mods.reviveTimeMultiplier)}`);
+    if (mods.maxHealthMultiplier !== 1 || mods.maxHealthBonus !== 0) {
+      parts.push(`HPx${f(mods.maxHealthMultiplier)}${mods.maxHealthBonus ? (mods.maxHealthBonus > 0 ? `+${mods.maxHealthBonus}` : mods.maxHealthBonus) : ''}`);
+    }
+    if (mods.goldMultiplier !== 1) parts.push(`金x${f(mods.goldMultiplier)}`);
+    return parts.length ? parts.join(' / ') : '標準 (x1.0)';
+  }
+
+  const matrixHtml = roles.length ? `
+    <div class="role-matrix-wrap">
+      <table class="role-matrix-table">
+        <thead>
+          <tr>
+            <th>役職 (継承関係)</th>
+            <th>基本 (全難易度)</th>
+            ${diffs.map(d => `<th>難易度: ${esc(d.difficultyId)}</th>`).join('')}
+          </tr>
+        </thead>
+        <tbody>
+          ${roles.map((r, ri) => {
+            const depth = roleDepth(r);
+            const indent = depth > 0 ? `${'&nbsp;&nbsp;'.repeat(depth)}↳ ` : '';
+            const baseMods = resolveEffectiveRoleModifiers(base, r.roleId, '');
+            const ovCount = Object.keys(r.overrides || {}).length;
+            const isActive = state.activeRoleId === r.roleId && !state.activeDifficultyId;
+            const baseCellBody = isDetailedMatrix
+              ? (() => {
+                  const { own, inherited } = resolveCellOverrideMaps(base, r.roleId, '');
+                  return renderCellDetailsHtml(allOverrideFields, own, inherited);
+                })()
+              : `<div class="role-matrix-stats">${esc(formatModSummary(baseMods))}</div>
+                 <div class="role-matrix-badges">
+                   ${r.parentRoleId ? `<span class="badge">継承:${esc(r.parentRoleId)}</span>` : ''}
+                   ${r.advanced ? `<span class="badge blue">詳細:${ovCount}件</span>` : ''}
+                   ${(r.disabledWeaponIds || []).length ? `<span class="badge warn">制限:${r.disabledWeaponIds.length}</span>` : ''}
+                 </div>`;
+            const baseCell = `<td class="role-matrix-cell ${ovCount ? 'is-overridden' : ''} ${isActive ? 'is-active' : ''}" data-action="focus-role-cell" data-role="${esc(r.roleId)}" data-diff="">
+              ${baseCellBody}
+            </td>`;
+            const diffCells = diffs.map(d => {
+              const effMods = resolveEffectiveRoleModifiers(base, r.roleId, d.difficultyId);
+              const adj = (r.difficultyModifiers || []).find(a => a.difficultyId === d.difficultyId);
+              const adjOvCount = Object.keys(adj?.overrides || {}).length;
+              const isCellActive = state.activeRoleId === r.roleId && state.activeDifficultyId === d.difficultyId;
+              const diffCellBody = isDetailedMatrix
+                ? (() => {
+                    const { own, inherited } = resolveCellOverrideMaps(base, r.roleId, d.difficultyId);
+                    return renderCellDetailsHtml(allOverrideFields, own, inherited);
+                  })()
+                : `<div class="role-matrix-stats">${esc(formatModSummary(effMods))}</div>
+                   <div class="role-matrix-badges">
+                     ${adj ? '<span class="badge green">難易度補正</span>' : '<span class="badge">基本継承</span>'}
+                     ${adj?.advanced ? `<span class="badge blue">詳細:${adjOvCount}件</span>` : ''}
+                   </div>`;
+              return `<td class="role-matrix-cell ${adj ? 'is-overridden' : ''} ${isCellActive ? 'is-active' : ''}" data-action="focus-role-cell" data-role="${esc(r.roleId)}" data-diff="${esc(d.difficultyId)}">
+                ${diffCellBody}
+              </td>`;
+            }).join('');
+            return `<tr>
+              <td><strong>${indent}${esc(r.displayName || r.roleId || `role_${ri}`)}</strong><br><span class="mono" style="color:var(--muted)">${esc(r.roleId)}</span></td>
+              ${baseCell}
+              ${diffCells}
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>
+  ` : '<p class="muted-note">まだ役職がありません。「＋ 役職追加」から作成すると、ここに「役職 × 難易度」マトリックス表が表示されます。</p>';
+
+  const roleCardsHtml = roles.map((r, i) => {
+    const pfx = `content.roleProfiles.${i}`;
+    const ovCount = Object.keys(r.overrides || {}).length;
+    const parentChoices = [['', '-- 継承なし --'], ...roles.filter((x, xi) => xi !== i && x.roleId).map(x => [x.roleId, `${x.roleId}${x.displayName ? ` (${x.displayName})` : ''}`])];
+    const diffMods = r.difficultyModifiers || [];
+    const diffChoices = diffs.map(d => [d.difficultyId, d.difficultyId]);
+
+    return `<div class="card" id="role-card-${esc(r.roleId || String(i))}">
+      <div class="card-head">
+        <div>
+          <strong>♛ ${esc(r.displayName || r.roleId || '未設定')}</strong>
+          <span class="mono" style="margin-left:8px;color:var(--muted)">${esc(r.roleId)}</span>
+          ${r.parentRoleId ? `<span class="badge" style="margin-left:6px">継承: ${esc(r.parentRoleId)}</span>` : ''}
+          ${r.advanced ? `<span class="badge blue" style="margin-left:6px">詳細上書き ${ovCount}項目</span>` : ''}
+        </div>
+        <div class="inline-actions">
+          ${r.advanced && r.roleId ? btn('switch-profile-scope', '⚡ この役職を編集', 'primary small', `data-scope="role:${esc(r.roleId)}"`) : ''}
+          <button class="tiny-button" data-action="move-arr" data-root="content" data-key="roleProfiles" data-index="${i}" data-dir="-1"${i === 0 ? ' disabled' : ''}>↑</button>
+          <button class="tiny-button" data-action="move-arr" data-root="content" data-key="roleProfiles" data-index="${i}" data-dir="1"${i === roles.length - 1 ? ' disabled' : ''}>↓</button>
+          <button class="tiny-button danger" data-action="del-arr" data-root="content" data-key="roleProfiles" data-index="${i}">×</button>
+        </div>
+      </div>
+      <div class="field-grid four">
+        ${textInput(`${pfx}.roleId`, '役職ID', { mono: true, tip: 'ショップや継承で参照する一意のID（例: medic, sniper）。' })}
+        ${textInput(`${pfx}.displayName`, '表示名', { tip: 'GUIやチャットに表示される名前。' })}
+        ${textInput(`${pfx}.iconMaterial`, 'アイコンMaterial', { mono: true, datalist: 'dl-materials' })}
+        ${selectInput(`${pfx}.parentRoleId`, '継承元役職', parentChoices, { tip: '親役職の簡易数値・武器制限・詳細上書きを継承した上で、この役職の差分を重ねます。' })}
+      </div>
+      <div class="field-grid two" style="margin-top:8px">
+        ${textInput(`${pfx}.description`, '説明文', { tip: '役職選択GUIのLoreに表示されます。' })}
+        ${arrayInput(`${pfx}.disabledWeaponIds`, '使用禁止武器ID (カンマ区切り)', { mono: true, tip: 'この役職で装備・購入・発射を制限する武器IDのリスト。' })}
+      </div>
+      <div class="subcard" style="margin-top:10px">
+        <div class="subcard-head"><strong>簡易設定（数値補正）</strong></div>
+        <div class="field-grid four">
+          ${numberInput(`${pfx}.modifiers.gunDamageMultiplier`, '銃威力倍率', { step: 0.05, min: 0 })}
+          ${numberInput(`${pfx}.modifiers.gunDamageBonus`, '銃威力加算', { step: 0.5 })}
+          ${numberInput(`${pfx}.modifiers.meleeDamageMultiplier`, '近接攻撃力倍率', { step: 0.05, min: 0 })}
+          ${numberInput(`${pfx}.modifiers.meleeDamageBonus`, '近接攻撃力加算', { step: 0.5 })}
+          ${numberInput(`${pfx}.modifiers.reviveTimeMultiplier`, 'リバイブ時間倍率', { step: 0.05, min: 0.05, tip: '小さいほど速く蘇生できます（例: 0.5 で2倍速）。' })}
+          ${numberInput(`${pfx}.modifiers.moveSpeedMultiplier`, '移動速度倍率', { step: 0.05, min: 0.1 })}
+          ${numberInput(`${pfx}.modifiers.maxHealthMultiplier`, '最大体力倍率', { step: 0.05, min: 0.1 })}
+          ${numberInput(`${pfx}.modifiers.maxHealthBonus`, '最大体力加算', { step: 1 })}
+          ${numberInput(`${pfx}.modifiers.goldMultiplier`, 'ゴールド取得倍率', { step: 0.05, min: 0 })}
+        </div>
+      </div>
+      <div class="subcard" style="margin-top:10px">
+        <div class="subcard-head">
+          <strong>難易度別数値補正（この役職が全難易度で存在したまま、数値だけ難易度ごとに上乗せ）</strong>
+          ${btn('add-role-diff-mod', '＋ 難易度別補正を追加', 'secondary small', `data-role-index="${i}"`)}
+        </div>
+        ${diffMods.length ? diffMods.map((adj, ai) => {
+          const apfx = `${pfx}.difficultyModifiers.${ai}`;
+          const adjOvCount = Object.keys(adj.overrides || {}).length;
+          return `<div class="subcard" style="margin-top:8px" id="role-diff-mod-${esc(r.roleId || String(i))}-${esc(adj.difficultyId || String(ai))}">
+            <div class="subcard-head">
+              <strong>難易度: ${esc(adj.difficultyId || '未指定')} ${adj.advanced ? `<span class="badge blue">詳細:${adjOvCount}件</span>` : ''}</strong>
+              <div class="inline-actions">
+                ${adj.advanced && r.roleId && adj.difficultyId ? btn('switch-profile-scope', '⚡ 役職×難易度を編集', 'primary small', `data-scope="rolediff:${esc(r.roleId)}:${esc(adj.difficultyId)}"`) : ''}
+                <button class="tiny-button danger" data-action="del-role-diff-mod" data-role-index="${i}" data-adj-index="${ai}">×</button>
+              </div>
+            </div>
+            <div class="field-grid four">
+              ${diffChoices.length ? selectInput(`${apfx}.difficultyId`, '対象難易度', [['', '-- 選択 --'], ...diffChoices]) : textInput(`${apfx}.difficultyId`, '対象難易度ID', { mono: true })}
+              ${numberInput(`${apfx}.modifiers.gunDamageMultiplier`, '銃威力倍率', { step: 0.05, min: 0 })}
+              ${numberInput(`${apfx}.modifiers.meleeDamageMultiplier`, '近接倍率', { step: 0.05, min: 0 })}
+              ${numberInput(`${apfx}.modifiers.reviveTimeMultiplier`, 'リバイブ時間倍率', { step: 0.05, min: 0.05 })}
+              ${numberInput(`${apfx}.modifiers.moveSpeedMultiplier`, '移動速度倍率', { step: 0.05, min: 0.1 })}
+              ${numberInput(`${apfx}.modifiers.maxHealthBonus`, '最大体力加算', { step: 1 })}
+              ${numberInput(`${apfx}.modifiers.goldMultiplier`, 'ゴールド倍率', { step: 0.05, min: 0 })}
+            </div>
+            <div style="margin-top:6px">
+              ${checkInput(`${apfx}.advanced`, 'この難易度での詳細上書きを有効にする', { text: 'ONにして「⚡ 役職×難易度を編集」から変更可能' })}
+            </div>
+          </div>`;
+        }).join('') : '<p class="muted-note">難易度別の追加設定はありません（全難易度で基本設定がそのまま使われます）。</p>'}
+      </div>
+      <div style="margin-top:10px">
+        ${checkInput(`${pfx}.advanced`, 'アドバンスド設定 (詳細変更)', { text: 'この役職専用のMapConfig詳細上書き（武器・スキル・パーク等）を有効にする' })}
+      </div>
+    </div>`;
+  }).join('');
+
+  return `<div class="page-head">
+      <div><h1>役職 (Roles) ＆ マトリックス</h1><p>全難易度共通の役職プロファイルと、難易度別の数値補正・詳細設定マトリックスを管理します。</p></div>
+      <div class="inline-actions">${btn('add-arr', '＋ 役職追加', 'primary', 'data-root="content" data-key="roleProfiles"')}</div>
+    </div>
+    <div class="card">
+      <div class="field-grid two">
+        ${selectInput('content.defaultRole', 'デフォルト役職', roleOptions, { tip: 'ゲーム開始時に役職未選択のプレイヤーへ適用される初期役職。' })}
+      </div>
+    </div>
+    ${roleCardsHtml}
+    <div class="card" id="role-matrix-section">
+      <div class="card-head">
+        <div>
+          <strong>役職 × 難易度 マトリックス表（${isDetailedMatrix ? '詳細変更一覧' : 'サマリー表示'}）</strong>
+          <span class="muted-note" style="margin-left:8px">${isDetailedMatrix ? 'いずれかの役職で変更された全項目をカテゴリ別アコーディオンで比較します' : 'セルをクリックすると該当役職（または詳細編集）へ移動します'}</span>
+        </div>
+        <div class="inline-actions">
+          ${btn('set-role-matrix-mode', 'サマリー表示', isDetailedMatrix ? 'secondary small' : 'primary small', 'data-detailed="0"')}
+          ${btn('set-role-matrix-mode', '詳細変更一覧', isDetailedMatrix ? 'primary small' : 'secondary small', 'data-detailed="1"')}
+        </div>
+      </div>
+      ${matrixHtml}
+    </div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -4098,7 +5043,8 @@ function renderProgressionView() {
     ['perks', 'パーク', contentArr('perks').length],
     ['skills', 'スキル', contentArr('skills').length],
     ['powerUps', 'パワーアップ', contentArr('powerUps').length],
-    ['effectPresets', '効果プリセット', contentArr('effectPresets').length]
+    ['effectPresets', '効果プリセット', contentArr('effectPresets').length],
+    ['terrainEffectPresets', '地形演出プリセット', contentArr('terrainEffectPresets').length]
   ];
   const tabsHtml = `<div class="subtabs">${tabs.map(([k, l, c]) =>
     `<button class="subtab ${tab === k ? 'active' : ''}" data-action="subtab" data-group="progression" data-tab="${k}">${l} <span class="chip">${c}</span></button>`
@@ -4193,7 +5139,8 @@ function renderProgressionView() {
         ${levelRows || '<div class="muted-row">レベル別設定なし（下の基本効果をレベルごとに累積適用します）。</div>'}
         ${hasLevels ? '<p class="muted-note" style="margin-top:8px">※レベル別設定が存在するため、実行時は上の各レベルに定義した効果と価格が優先されます。</p>' : ''}
         <div class="section-title"><div><h2>基本パーク効果 (${(p.effects || []).length})</h2></div>${btn('add-nested-arr', '＋ 効果追加', 'secondary small', `data-path="${pfx}.effects" data-kind="perkEffect"`)}</div>
-        ${effRows || '<div class="muted-row">効果がありません。</div>'}`;
+        ${effRows || '<div class="muted-row">効果がありません。</div>'}
+        ${renderPerkTerrainTriggersEditor(`${pfx}.terrainTriggers`, p.terrainTriggers)}`;
       }
     });
   }
@@ -4248,6 +5195,21 @@ function renderProgressionView() {
           ${textInput(`${pfx}.presetId`, 'プリセットID', { mono: true, tip: '他の設定の「効果プリセットID」欄から参照するID。' })}
         </div>
         ${renderSkillEffectList(`${pfx}.effects`, pr.effects, 'skillEffect')}`;
+      }
+    });
+  }
+  if (tab === 'terrainEffectPresets') {
+    return renderEntityCollection({
+      root: 'content', key: 'terrainEffectPresets', idKey: 'presetId', nameKey: 'presetId', icon: '🧱',
+      title: 'パーク・スキル・防具・パワーアップ', desc: '地形編集ギミックで使い回せるパーティクル/サウンド演出プリセットを定義します。',
+      prefixHtml: tabsHtml,
+      labelFn: pr => pr.presetId || '新規地形演出プリセット', subLabelFn: pr => '8フック演出セット',
+      renderForm: (pr, i) => {
+        const pfx = `content.terrainEffectPresets.${i}`;
+        return `<div class="field-grid two">
+          ${textInput(`${pfx}.presetId`, 'プリセットID', { mono: true })}
+        </div>
+        ${renderTerrainCueHooksEditor(`${pfx}.cues`, pr.cues, pr.options).replaceAll(`${pfx}.cues.options.`, `${pfx}.options.`)}`;
       }
     });
   }
@@ -4969,6 +5931,8 @@ function renderSpatialView() {
       ${numberInput(`spatial.aiGraph.edges.${ei}.cost`, '移動コスト (空で距離自動)', { nullable: true, min: 0.1, step: 0.5 })}
       ${selectInput(`spatial.aiGraph.edges.${ei}.requiredOpenDoor`, '必要ドア (任意)', doorIds)}
       ${selectInput(`spatial.aiGraph.edges.${ei}.requiredOpenArea`, '必要エリア (任意)', areaChoices(true))}
+      ${textInput(`spatial.aiGraph.edges.${ei}.requiredActiveTerrainGate`, '必要地形ゲートID (任意)', { mono: true, tip: '指定したAI連動ゲートIDを持つ地形ギミック（橋など）が展開中だけ、ゾンビがこのルートを通れるようになります。' })}
+      ${textInput(`spatial.aiGraph.edges.${ei}.blockedByTerrainGate`, '封鎖地形ゲートID (任意)', { mono: true, tip: '指定したAI連動ゲートIDを持つ地形ギミック（封鎖壁など）が展開中は、ゾンビがこのルートを通らなくなります。' })}
     </div>
   </div>`).join('');
 
@@ -5120,6 +6084,17 @@ function renderEntityCollection(opts) {
 // ---------------------------------------------------------------------------
 // 9. Validation & Review
 // ---------------------------------------------------------------------------
+function viewForSchemaPath(path) {
+  const top = String(path).split(/[.\[(]/)[0];
+  const map = {
+    weapons: 'weapons', ultimates: 'weapons', meleeWeapon: 'weapons', mobs: 'mobs', rounds: 'rounds', roundSetId: 'rounds',
+    perks: 'progression', skills: 'progression', armorTiers: 'progression', powerUps: 'progression', progression: 'progression',
+    shops: 'facilities', powerSwitches: 'facilities', teamMachines: 'facilities', ultimateMachines: 'facilities', luckyChests: 'facilities',
+    doors: 'spatial', windows: 'spatial', mobSpawns: 'spatial', areas: 'spatial', aiGraph: 'spatial', bounds: 'spatial'
+  };
+  return map[top] || 'overview';
+}
+
 function validate() {
   const p = state.project;
   if (!p) return { errors: [], warnings: [] };
@@ -5190,7 +6165,7 @@ function validate() {
     }
   }
 
-  if (!(s.playerSpawns || []).length && !s.playerSpawnFallbackToWorldSpawn) err('プレイヤースポーン地点が1つ以上必要です。', 'spatial');
+  if (!(s.playerSpawns || []).length && !s.playerSpawnFallbackToWorldSpawn && !c.proceduralGeneratorId) err('プレイヤースポーン地点が1つ以上必要です。', 'spatial');
   if (!s.lobbyLocation?.world && !s.playerSpawnFallbackToWorldSpawn) err('ロビー座標 (lobbyLocation) が未設定です。', 'spatial');
   if (!s.spectatorLocation?.world && !s.playerSpawnFallbackToWorldSpawn) err('観戦座標 (spectatorLocation) が未設定です。', 'spatial');
   if (!(s.windows || []).some(w => w.enabled) && !(s.mobSpawns || []).some(sp => sp.enabled)) {
@@ -5200,7 +6175,7 @@ function validate() {
     if (!areaIds.has(d.fromAreaId)) err(`ドア "${d.doorId}" の元エリア "${d.fromAreaId}" が存在しません。`, 'spatial');
     if (!areaIds.has(d.toAreaId)) err(`ドア "${d.doorId}" の先エリア "${d.toAreaId}" が存在しません。`, 'spatial');
     if (!(d.regions || []).length) err(`ドア "${d.doorId}" に範囲がありません。`, 'spatial');
-    if (Boolean(d.fromAreaHologramLocation) !== Boolean(d.toAreaHologramLocation)) warn(`ドア "${d.doorId}" のホログラムは両側を設定してください。`, 'spatial');
+    if (Boolean(d.fromAreaHologramLocation) !== Boolean(d.toAreaHologramLocation)) err(`ドア "${d.doorId}" のホログラムは両側を設定してください。`, 'spatial');
   });
   (s.windows || []).forEach(w => {
     if (!areaIds.has(w.areaId)) err(`窓 "${w.windowId}" のエリア "${w.areaId}" が存在しません。`, 'spatial');
@@ -5273,6 +6248,37 @@ function validate() {
   const needsPower = [...s.shops, ...s.doors, ...c.perks, ...c.skills, ...s.teamMachines, ...s.luckyChests].some(x => x.requiresPower);
   if (needsPower && !s.powerSwitches.length) err('requiresPower=true の要素がありますが、パワースイッチが配置されていません。', 'facilities');
 
+  // Schema-driven checks: identical algorithm and data as the Paper plugin (schema-validator.js / validation-data.js).
+  if (window.ZombiesSchemaValidator && window.ZOMBIES_VALIDATION) {
+    const SV = window.ZombiesSchemaValidator;
+    const view = path => viewForSchemaPath(path);
+    const stripSection = path => path.replace(/^(content|spatial)\./, '');
+    const run = (data, cls, base) => {
+      const res = SV.validate(data, cls, base);
+      res.errors.forEach(e => err(`${stripSection(e.path)} ${e.msg}`, view(stripSection(e.path))));
+      res.warnings.forEach(e => warn(`${stripSection(e.path)} ${e.msg}`, view(stripSection(e.path))));
+    };
+    run(c, 'MapContentConfig', '');
+    run(s, 'MapSpatialConfig', '');
+    const sharedClasses = { weapons: 'WeaponConfig', ultimates: 'UltimateConfig', perks: 'PerkConfig', skills: 'SkillConfig', armorTiers: 'ArmorTierConfig', luckyChests: 'LuckyChestConfig', powerUps: 'PowerUpConfig', powerUpRoundPatternDefinitions: 'PowerUpRoundPatternDefinitionConfig', mobs: 'MobConfig', roundSets: 'RoundSetConfig', effectPresets: 'EffectPresetConfig' };
+    for (const [key, cls] of Object.entries(sharedClasses)) {
+      (state.shared[key] || []).forEach((item, i) => {
+        const res = SV.validate(item, cls, `shared.${key}[${i}]`);
+        res.errors.forEach(e => err(`${e.path} ${e.msg}`, view(key)));
+        res.warnings.forEach(e => warn(`${e.path} ${e.msg}`, view(key)));
+      });
+    }
+  }
+
+  if (window.ZombiesChecks) {
+    const checkCtx = { c, s, shared: state.shared, err, warn };
+    for (const name of ['weapons', 'mobs', 'spatial', 'progression', 'global']) {
+      if (typeof window.ZombiesChecks[name] === 'function') {
+        window.ZombiesChecks[name](checkCtx);
+      }
+    }
+  }
+
   return { errors, warnings };
 }
 
@@ -5333,6 +6339,7 @@ function makeDefaultObject(kind) {
   const mob0 = allMobs()[0]?.mobId || 'normal_zombie';
   const map = {
     difficultyProfiles: () => ({ difficultyId: nextId('diff', contentArr('difficultyProfiles').map(x => x.difficultyId)), mobHealthMultiplier: 1, mobSpeedMultiplier: 1, mobDamageMultiplier: 1, spawnCountMultiplier: 1, advanced: false, overrides: null }),
+    roleProfiles: () => ({ roleId: nextId('role', contentArr('roleProfiles').map(x => x.roleId)), displayName: '新しい役職', description: '', iconMaterial: 'IRON_SWORD', parentRoleId: '', modifiers: defaultRoleModifiers(), difficultyModifiers: [], disabledWeaponIds: [], advanced: false, overrides: null }),
     alwaysActivePotionEffects: () => ({ type: 'SPEED', amplifier: 0 }),
     mobs: () => defaultMob(nextId('mob', contentArr('mobs').map(x => x.mobId))),
     weapons: () => defaultWeapon(nextId('weapon', contentArr('weapons').map(x => x.weaponId))),
@@ -5342,19 +6349,26 @@ function makeDefaultObject(kind) {
     skills: () => ({ skillId: nextId('skill', contentArr('skills').map(x => x.skillId)), displayName: '新しいスキル', icon: 'BLAZE_POWDER', type: 'HEAL', price: 1000, usePrice: 0, cooldownTicks: 400, range: 5, healAmount: 16, allyHealAmount: 8, damage: 0, enabled: true, requiresPower: false, effects: [], presetIds: [], maxUses: 0, consumeOnUse: false, restoreUsesOnRepurchase: true, sound: '', soundVolume: 1, soundPitch: 1 }),
     powerUps: () => ({ powerUpId: nextId('powerup', contentArr('powerUps').map(x => x.powerUpId)), displayName: '新しいパワーアップ', color: '&a', type: 'MAX_AMMO', item: 'NETHER_STAR', enabled: true, durationTicks: 0, goldAmount: 0, despawnTicks: 1200, flashTicks: 200, teamWide: true, activationTitle: '', activationSubtitle: '&a{displayName}', activationMessage: '', expirationMessage: '', bossBarColor: '', sound: '', soundVolume: 1, soundPitch: 1, effects: [], presetIds: [] }),
     effectPresets: () => ({ presetId: nextId('preset', contentArr('effectPresets').map(x => x.presetId)), effects: [] }),
+    terrainEffectPresets: () => ({ presetId: nextId('terrain_fx', contentArr('terrainEffectPresets').map(x => x.presetId)), cues: { onActivate: [], onStage: [], onBlockPlace: [], onBlockRevert: [], onActiveLoop: [], onExpireWarning: [], onDamage: [], onDestroy: [] }, options: { maxSoundsPerTick: 3, maxParticlesPerTick: 32, progressPitchStart: 0.0, progressPitchEnd: 0.0, emitPlacedBlockBreakParticle: false, emitDestroyedBlockBreakParticle: true } }),
     powerUpRoundPatterns: () => ({ powerUpId: allPowerUps()[0]?.powerUpId || '', patternIds: [], customPatterns: [[2, 5]] }),
     playerSpawns: () => defaultLocation(world),
     areas: () => ({ areaId: nextId('area', spatialArr('areas').map(x => x.areaId)), displayName: '新しいエリア', bounds: [] }),
     doors: () => ({ doorId: nextId('door', spatialArr('doors').map(x => x.doorId)), displayName: 'Door', price: 1000, fromAreaId: area0, toAreaId: spatialArr('areas')[1]?.areaId || area0, regions: [{ world, minX: 0, minY: 64, minZ: 0, maxX: 0, maxY: 66, maxZ: 2 }], requiresPower: false, hologram: defaultHologram(), fromAreaHologramLocation: null, toAreaHologramLocation: null }),
     windows: () => ({ windowId: nextId('window', spatialArr('windows').map(x => x.windowId)), areaId: area0, barricadeRegion: { world, min: { world, x: 0, y: 64, z: 0 }, max: { world, x: 0, y: 65, z: 1 } }, zombieSpawnLocation: defaultLocation(world), targetLocation: defaultLocation(world), enabled: true }),
     mobSpawns: () => ({ spawnId: nextId('spawn', spatialArr('mobSpawns').map(x => x.spawnId)), location: defaultLocation(world), areaId: area0, enabled: true }),
-    shops: () => ({ shopId: nextId('shop', spatialArr('shops').map(x => x.shopId)), type: 'WEAPON', displayName: 'Weapon Shop', areaId: area0, location: defaultLocation(world), price: 1000, enabled: true, requiresPower: false, weaponId: weapon0, refillPrice: 500, target: 'HELD_WEAPON', armorTierId: '', armorTier: 0, armorPieces: { helmet: '', chestplate: '', leggings: '', boots: '' }, perkId: '', skillId: '', hologram: defaultHologram(), purchaseMode: 'AUTO' }),
+    shops: () => ({ shopId: nextId('shop', spatialArr('shops').map(x => x.shopId)), type: 'WEAPON', displayName: 'Weapon Shop', areaId: area0, location: defaultLocation(world), price: 1000, enabled: true, requiresPower: false, weaponId: weapon0, refillPrice: 500, target: 'HELD_WEAPON', armorTierId: '', armorTier: 0, armorPieces: { helmet: '', chestplate: '', leggings: '', boots: '' }, perkId: '', skillId: '', roleId: '', hologram: defaultHologram(), purchaseMode: 'AUTO' }),
     powerSwitches: () => ({ switchId: nextId('switch', spatialArr('powerSwitches').map(x => x.switchId)), displayName: 'Power Switch', areaId: area0, location: defaultLocation(world), price: 1000, enabled: true, oneTime: true, hologram: defaultHologram() }),
     teamMachines: () => ({ machineId: nextId('machine', spatialArr('teamMachines').map(x => x.machineId)), displayName: 'Team Machine', type: 'DEFAULT', areaId: area0, location: defaultLocation(world), price: 1000, enabled: true, requiresPower: false, cooldownTicks: 200, range: 8, damage: 100, guiTitle: 'Team Machine', guiRows: 3, options: [{ optionId: 'ammo_supply', displayName: 'Ammo Supply', type: 'AMMO_SUPPLY', material: 'NETHER_STAR', slot: 13, price: 1000, priceIncreasePerUse: 0, delayTicks: 0, cooldownTicks: 0, range: 0, damage: 0, lore: [] }], hologram: defaultHologram() }),
     ultimateMachines: () => ({ machineId: nextId('ultimate', spatialArr('ultimateMachines').map(x => x.machineId)), areaId: area0, location: defaultLocation(world), price: 1000, requiresPower: false, hologram: defaultHologram() }),
     luckyChests: () => ({ chestId: nextId('chest', spatialArr('luckyChests').map(x => x.chestId)), globalTemplateId: '', displayName: 'Lucky Chest', areaId: area0, location: defaultLocation(world), price: 1000, enabled: true, requiresPower: false, rollTicks: 80, claimTicks: 100, moveEnabled: true, moveAfterUses: 0, slotFullPolicy: 'REPLACE_HELD', weaponPool: [{ weaponId: weapon0, weight: 1 }], hologram: defaultHologram() }),
     leaderboardHolograms: () => ({ hologramId: nextId('lb', spatialArr('leaderboardHolograms').map(x => x.hologramId)), location: defaultLocation(world), metric: 'wins', difficultyId: '', period: 'lifetime', clickAction: 'period', enabled: true, hologram: defaultHologram(3.25) }),
-    scriptedInteractions: () => ({ interactionId: nextId('script', spatialArr('scriptedInteractions').map(x => x.interactionId)), areaId: area0, location: defaultLocation(world), interactionRange: 2.0, enabled: true, oneTimeScope: 'ARENA', randomGroup: '', actions: [], wrongActions: [] }),
+    scriptedInteractions: () => ({ interactionId: nextId('script', spatialArr('scriptedInteractions').map(x => x.interactionId)), displayName: '', areaId: area0, location: defaultLocation(world), interactionRange: 2.0, enabled: true, price: 0, requiresPower: false, cooldownTicks: 0, showHologram: false, hologramTitle: '', oneTimeScope: 'ARENA', randomGroup: '', actions: [], wrongActions: [] }),
+    terrainTemplates: () => ({ templateId: nextId('asset', spatialArr('terrainTemplates').map(x => x.templateId)), displayName: '新しいアセット', anchor: { world, x: 0, y: 64, z: 0 }, sourceRegion: null, blocks: [] }),
+    roundTerrainEvents: () => ({ eventId: nextId('round_terrain', spatialArr('roundTerrainEvents').map(x => x.eventId)), enabled: true, areaId: area0, roundNumbers: [], chance: 1.0, terrain: defaultTerrainSpecObj(world) }),
+    terrainPalette: () => ({ material: 'STONE_BRICKS', blockData: '', weight: 1 }),
+    terrainDamageStage: () => ({ maxHealthRatio: 0.5, material: 'CRACKED_STONE_BRICKS', blockData: '' }),
+    weaponTerrainTrigger: () => ({ enabled: true, chance: 0.25, chanceRandom: 0.0, cooldownTicks: 20, cooldownRandomTicks: 0, placementMode: 'HIT', maxDistance: 12.0, lookAtIncludeEntities: false, terrain: defaultTerrainSpecObj(world) }),
+    perkTerrainTrigger: () => ({ enabled: true, intervalTicks: 200, intervalRandomTicks: 60, chance: 1.0, chanceRandom: 0.0, placementMode: 'AROUND', maxDistance: 6.0, lookAtIncludeEntities: false, terrain: defaultTerrainSpecObj(world) }),
     weaponPotion: () => ({ type: 'SLOWNESS', durationTicks: 100, amplifier: 0, criticalOnly: false }),
     effectCue: () => ({ particle: 'CRIT', particleColor: '', particleSize: 1.0, particleCount: 5, particleOffsetX: 0.2, particleOffsetY: 0.2, particleOffsetZ: 0.2, particleSpeed: 0.02, sound: '', soundVolume: 1.0, soundPitch: 1.0, soundVolumeRandom: 0.0, soundPitchRandom: 0.0, delayTicks: 0, durationTicks: 0, intervalTicks: 2, intervalRandomTicks: 0, chance: 1.0 }),
     itemAttribute: () => ({ attribute: 'MOVEMENT_SPEED', amount: 0.0, operation: 'ADD_NUMBER', slot: 'MAINHAND' }),
@@ -5720,6 +6734,111 @@ document.addEventListener('click', e => {
     switchDifficultyScope(el.dataset.difficulty || '');
     return;
   }
+  if (act === 'switch-profile-scope') {
+    switchProfileScope(el.dataset.scope || '');
+    return;
+  }
+  if (act === 'enable-scope-advanced') {
+    if (!state.baseProject) return;
+    pushHistory();
+    if (state.activeRoleId) {
+      const role = findRoleProfile(state.baseProject, state.activeRoleId);
+      if (role) {
+        if (state.activeDifficultyId) {
+          role.difficultyModifiers ??= [];
+          let adj = role.difficultyModifiers.find(a => a.difficultyId === state.activeDifficultyId);
+          if (!adj) {
+            adj = { difficultyId: state.activeDifficultyId, modifiers: defaultRoleModifiers(), advanced: true, overrides: null };
+            role.difficultyModifiers.push(adj);
+          } else {
+            adj.advanced = true;
+          }
+        } else {
+          role.advanced = true;
+        }
+      }
+    } else if (state.activeDifficultyId) {
+      const prof = (state.baseProject.content.difficultyProfiles || []).find(d => d.difficultyId === state.activeDifficultyId);
+      if (prof) prof.advanced = true;
+    }
+    rebuildActiveProjectView();
+    toast('詳細上書き（アドバンスド設定）を有効にしました。', 'ok');
+    render();
+    return;
+  }
+  if (act === 'reset-role-overrides') {
+    if (!state.activeRoleId || !state.baseProject) return;
+    const label = state.activeDifficultyId ? `${state.activeRoleId} × ${state.activeDifficultyId}` : state.activeRoleId;
+    if (!window.confirm(`「${label}」の専用変更（overrides）をすべてリセットしますか？`)) return;
+    pushHistory();
+    const role = findRoleProfile(state.baseProject, state.activeRoleId);
+    if (role) {
+      if (state.activeDifficultyId) {
+        const adj = (role.difficultyModifiers || []).find(a => a.difficultyId === state.activeDifficultyId);
+        if (adj) adj.overrides = null;
+      } else {
+        role.overrides = null;
+      }
+    }
+    rebuildActiveProjectView();
+    toast(`「${label}」の専用変更をリセットしました。`, 'ok');
+    render();
+    return;
+  }
+  if (act === 'add-role-diff-mod') {
+    const ri = Number(el.dataset.roleIndex);
+    const diffs = (state.baseProject?.content?.difficultyProfiles || []).map(d => d.difficultyId).filter(Boolean);
+    mutate(p => {
+      const role = p.content.roleProfiles?.[ri];
+      if (!role) return;
+      role.difficultyModifiers ??= [];
+      const used = new Set(role.difficultyModifiers.map(a => a.difficultyId));
+      const nextDiff = diffs.find(d => !used.has(d)) || diffs[0] || 'normal';
+      role.difficultyModifiers.push({ difficultyId: nextDiff, modifiers: defaultRoleModifiers(), advanced: false, overrides: null });
+    });
+    return;
+  }
+  if (act === 'del-role-diff-mod') {
+    const ri = Number(el.dataset.roleIndex);
+    const ai = Number(el.dataset.adjIndex);
+    mutate(p => { p.content.roleProfiles?.[ri]?.difficultyModifiers?.splice(ai, 1); });
+    return;
+  }
+  if (act === 'set-role-matrix-mode') {
+    state.roleMatrixDetailed = el.dataset.detailed === '1';
+    render();
+    return;
+  }
+  if (act === 'focus-role-cell') {
+    if (e.target.closest('details, summary')) return;
+    const roleId = el.dataset.role || '';
+    const diffId = el.dataset.diff || '';
+    const base = state.baseProject || state.project;
+    const role = findRoleProfile(base, roleId);
+    if (!diffId) {
+      if (role && role.advanced) {
+        switchProfileScope(`role:${roleId}`);
+        return;
+      }
+      document.querySelector(`#role-card-${CSS.escape(roleId)}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    const existing = (role?.difficultyModifiers || []).find(a => a.difficultyId === diffId);
+    if (existing?.advanced) {
+      switchProfileScope(`rolediff:${roleId}:${diffId}`);
+      return;
+    }
+    if (!existing && role) {
+      mutate(p => {
+        const target = findRoleProfile(p, roleId);
+        if (!target) return;
+        target.difficultyModifiers ??= [];
+        target.difficultyModifiers.push({ difficultyId: diffId, modifiers: defaultRoleModifiers(), advanced: false, overrides: null });
+      });
+    }
+    document.querySelector(`#role-diff-mod-${CSS.escape(roleId)}-${CSS.escape(diffId)}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return;
+  }
   if (act === 'reset-difficulty-overrides') {
     if (!state.activeDifficultyId || !state.baseProject) return;
     if (!window.confirm(`難易度「${state.activeDifficultyId}」の専用変更（overrides）をすべてリセットしてベース設定と同じ状態に戻しますか？`)) return;
@@ -5755,10 +6874,14 @@ document.addEventListener('click', e => {
   if (act === 'add-arr') {
     const root = el.dataset.root, key = el.dataset.key;
     const obj = makeDefaultObject(key);
-    mutate(p => { (root === 'content' ? p.content : p.spatial)[key].push(obj); });
-    const idKey = ['areas', 'doors', 'windows', 'mobSpawns', 'shops', 'powerSwitches', 'teamMachines', 'ultimateMachines', 'luckyChests', 'leaderboardHolograms', 'scriptedInteractions', 'mobs', 'weapons', 'perks', 'skills', 'powerUps', 'armorTiers'].find(x => x === key);
+    mutate(p => {
+      const container = (root === 'content' ? p.content : p.spatial);
+      container[key] ??= [];
+      container[key].push(obj);
+    });
+    const idKey = ['areas', 'doors', 'windows', 'mobSpawns', 'shops', 'powerSwitches', 'teamMachines', 'ultimateMachines', 'luckyChests', 'leaderboardHolograms', 'scriptedInteractions', 'roundTerrainEvents', 'terrainTemplates', 'mobs', 'weapons', 'perks', 'skills', 'powerUps', 'armorTiers', 'effectPresets', 'terrainEffectPresets'].find(x => x === key);
     if (idKey) {
-      const fieldMap = { areas: 'areaId', doors: 'doorId', windows: 'windowId', mobSpawns: 'spawnId', shops: 'shopId', powerSwitches: 'switchId', teamMachines: 'machineId', ultimateMachines: 'machineId', luckyChests: 'chestId', leaderboardHolograms: 'hologramId', scriptedInteractions: 'interactionId', mobs: 'mobId', weapons: 'weaponId', perks: 'perkId', skills: 'skillId', powerUps: 'powerUpId', armorTiers: 'tier' };
+      const fieldMap = { areas: 'areaId', doors: 'doorId', windows: 'windowId', mobSpawns: 'spawnId', shops: 'shopId', powerSwitches: 'switchId', teamMachines: 'machineId', ultimateMachines: 'machineId', luckyChests: 'chestId', leaderboardHolograms: 'hologramId', scriptedInteractions: 'interactionId', roundTerrainEvents: 'eventId', terrainTemplates: 'templateId', mobs: 'mobId', weapons: 'weaponId', perks: 'perkId', skills: 'skillId', powerUps: 'powerUpId', armorTiers: 'tier', effectPresets: 'presetId', terrainEffectPresets: 'presetId' };
       state.selected[`${root}.${key}`] = obj[fieldMap[key]];
       render();
     }
@@ -6397,6 +7520,7 @@ function loadProject(raw, filename) {
   const normalized = normalizeProjectInput(raw);
   state.baseProject = normalized;
   state.activeDifficultyId = '';
+  state.activeRoleId = '';
   state.project = normalized;
   state.original = clone(normalized);
   state.filename = filename || `${normalized.mapId}.json`;
@@ -6442,7 +7566,10 @@ function showJson() {
 }
 
 document.querySelector('#difficultyScopeSelect')?.addEventListener('change', e => {
-  switchDifficultyScope(e.target.value || '');
+  setScopePair(e.target.value || '', state.activeRoleId);
+});
+document.querySelector('#roleScopeSelect')?.addEventListener('change', e => {
+  setScopePair(state.activeDifficultyId, e.target.value || '');
 });
 
 function buildDefaultVictoryCondition(type, project) {
