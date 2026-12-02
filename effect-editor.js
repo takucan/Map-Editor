@@ -28,7 +28,8 @@ function defaultSkillEffectConfig(defaultTarget = 'SELF') {
     conditionalAmountBonus: 0,
     conditionalDurationMultiplier: 1.0,
     conditionalRangeBonus: 0,
-    condition: null
+    condition: null,
+    criticalOnly: false
   };
 }
 
@@ -85,6 +86,7 @@ function renderSkillEffectList(listPath, list, kind = 'skillEffect', opts = {}) 
         ${isTerrainPlace ? numberInput(`${listPath}.${ei}.terrainMaxDistance`, '視線最大距離 (ブロック)', { min: 1, max: 32, step: 0.5, tip: 'LOOK_ATモード時に最大何ブロック先まで設置できるか。' }) : ''}
         ${isTerrainPlace && String(e.terrainPlacementMode || 'LOOK_AT').toUpperCase() === 'LOOK_AT' ? checkInput(`${listPath}.${ei}.terrainLookAtIncludeEntities`, 'エンティティも視線判定', { text: 'Mob/プレイヤーにも当てる', tip: 'ONにすると、ブロックだけでなく視線上のモブにもレイキャストが当たり、その足元に設置します。' }) : ''}
         ${needsMobControls ? arrayInput(`${listPath}.${ei}.targetMobIds`, '対象モブID (空で全モブ)', { mono: true }) : ''}
+        ${opts.includeHitTarget ? checkInput(`${listPath}.${ei}.criticalOnly`, '発動条件', { text: 'クリティカルヒット（HS）時のみ適用', tip: 'ONにするとヘッドショット（クリティカルヒット）時のみ発動します。OFFなら通常命中時にも発動します。' }) : ''}
       </div>
       ${isTerrainPlace ? renderTerrainSpecEditor(`${listPath}.${ei}.terrain`, e.terrain || defaultTerrainSpecObj(), { forSkill: true }) : ''}
       ${renderEffectConditionSection(`${listPath}.${ei}`, e, true)}

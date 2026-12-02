@@ -439,7 +439,8 @@ function migrateLegacyWeaponEffects(obj, targetField) {
       target: 'HIT_TARGET',
       potionType,
       durationTicks: ef.durationTicks ?? 100,
-      amplifier: ef.amplifier ?? 0
+      amplifier: ef.amplifier ?? 0,
+      criticalOnly: Boolean(ef.criticalOnly)
     });
   });
 }
