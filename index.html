@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>Zombies Map Editor</title>
-  <link rel="stylesheet" href="./styles.css?v=9">
+  <link rel="stylesheet" href="./styles.css?v=10">
 </head>
 <body>
   <div class="app-shell">
@@ -16,13 +16,9 @@
       </div>
       <div class="top-actions">
         <div id="saveState" class="save-state"><span class="status-dot"></span>Ready.</div>
-        <label class="diff-scope-picker" title="編集対象の難易度を切り替えます">
-          <span>難易度:</span>
-          <select id="difficultyScopeSelect" class="control"></select>
-        </label>
-        <label class="diff-scope-picker" title="編集対象の役職を切り替えます">
-          <span>役職:</span>
-          <select id="roleScopeSelect" class="control"></select>
+        <label class="diff-scope-picker" title="編集対象のプロファイル（ベース設定 / 難易度 / 役職）を切り替えます">
+          <span>プロファイル:</span>
+          <select id="profileScopeSelect" class="control"></select>
         </label>
         <button class="button ghost" data-action="undo" title="Ctrl+Z">↶ <span>元に戻す</span></button>
         <button class="button ghost" data-action="redo" title="Ctrl+Y">↷ <span>やり直す</span></button>
@@ -86,13 +82,13 @@
   <datalist id="dl-potions"></datalist>
   <datalist id="dl-attributes"></datalist>
   <datalist id="dl-firemodes"></datalist>
-  <script src="./validation-data.js?v=2"></script>
+  <script src="./validation-data.js?v=3"></script>
   <script src="./schema-validator.js?v=1"></script>
   <script src="./checks-weapons.js?v=1"></script>
   <script src="./checks-mobs.js?v=1"></script>
   <script src="./checks-spatial.js?v=1"></script>
   <script src="./checks-progression.js?v=1"></script>
   <script src="./checks-global.js?v=1"></script>
-  <script src="./app.js?v=22"></script>
+  <script src="./app.js?v=24"></script>
 </body>
 </html>

@@ -513,7 +513,23 @@ const ROLE_FORBIDDEN_ROOT_KEYS = new Set([
   'arenaRules', 'mapRules', 'ui', 'playerCollision', 'friendlyFire', 'initialAreas', 'resetInventory'
 ]);
 
-const ROLE_BLACKLISTED_VIEWS = new Set(['rounds', 'mobs', 'spatial', 'rules']);
+const ROLE_BLACKLISTED_VIEWS = new Set(['rounds', 'mobs', 'facilities', 'spatial', 'rules']);
+const ROLE_BLACKLISTED_PROGRESSION_TABS = new Set(['powerUps', 'terrainEffectPresets']);
+
+function isRoleForbiddenPath(path) {
+  if (!path) return false;
+  if (path === 'mapId' || path === 'displayName') return true;
+  if (path.startsWith('spatial.')) {
+    const rootKey = path.slice(8).split('.')[0];
+    return ROLE_FORBIDDEN_ROOT_KEYS.has(rootKey);
+  }
+  if (path.startsWith('content.')) {
+    const rootKey = path.slice(8).split('.')[0];
+    if (rootKey === 'roleProfiles' || rootKey === 'defaultRole') return false;
+    return ROLE_FORBIDDEN_ROOT_KEYS.has(rootKey);
+  }
+  return ROLE_FORBIDDEN_ROOT_KEYS.has(path.split('.')[0]);
+}
 
 function defaultRoleModifiers() {
   return {
@@ -529,52 +545,6 @@ function findRoleProfile(base, roleId) {
   const key = String(roleId || '').trim().toLowerCase();
   if (!key) return null;
   return (base?.content?.roleProfiles || []).find(r => String(r.roleId || '').trim().toLowerCase() === key) || null;
-}
-
-function resolveRoleInheritanceChain(base, roleId) {
-  const start = findRoleProfile(base, roleId);
-  if (!start) return [];
-  const chainRev = [];
-  const visited = new Set();
-  let cur = start;
-  while (cur) {
-    const id = String(cur.roleId || '').trim().toLowerCase();
-    if (!id || visited.has(id)) break;
-    visited.add(id);
-    chainRev.push(cur);
-    cur = cur.parentRoleId ? findRoleProfile(base, cur.parentRoleId) : null;
-  }
-  return chainRev.reverse();
-}
-
-function combineRoleModifiers(a, b) {
-  const ma = { ...defaultRoleModifiers(), ...(a || {}) };
-  const mb = { ...defaultRoleModifiers(), ...(b || {}) };
-  return {
-    meleeDamageMultiplier: Number(ma.meleeDamageMultiplier || 1) * Number(mb.meleeDamageMultiplier || 1),
-    meleeDamageBonus: Number(ma.meleeDamageBonus || 0) + Number(mb.meleeDamageBonus || 0),
-    gunDamageMultiplier: Number(ma.gunDamageMultiplier || 1) * Number(mb.gunDamageMultiplier || 1),
-    gunDamageBonus: Number(ma.gunDamageBonus || 0) + Number(mb.gunDamageBonus || 0),
-    reviveTimeMultiplier: Number(ma.reviveTimeMultiplier || 1) * Number(mb.reviveTimeMultiplier || 1),
-    moveSpeedMultiplier: Number(ma.moveSpeedMultiplier || 1) * Number(mb.moveSpeedMultiplier || 1),
-    maxHealthBonus: Number(ma.maxHealthBonus || 0) + Number(mb.maxHealthBonus || 0),
-    maxHealthMultiplier: Number(ma.maxHealthMultiplier || 1) * Number(mb.maxHealthMultiplier || 1),
-    goldMultiplier: Number(ma.goldMultiplier || 1) * Number(mb.goldMultiplier || 1)
-  };
-}
-
-function resolveEffectiveRoleModifiers(base, roleId, difficultyId = '') {
-  const chain = resolveRoleInheritanceChain(base, roleId);
-  let acc = defaultRoleModifiers();
-  const diffKey = String(difficultyId || '').trim().toLowerCase();
-  chain.forEach(role => {
-    acc = combineRoleModifiers(acc, role.modifiers);
-    if (diffKey) {
-      const adj = (role.difficultyModifiers || []).find(a => String(a.difficultyId || '').trim().toLowerCase() === diffKey);
-      if (adj) acc = combineRoleModifiers(acc, adj.modifiers);
-    }
-  });
-  return acc;
 }
 
 function applyFlatOverridesToProject(baseProj, flatOverrides, forbiddenKeys = null) {
@@ -622,30 +592,12 @@ function computeFlatOverrides(baseProj, editedProj, forbiddenKeys = null) {
   return out;
 }
 
-function resolveRoleReferenceProject(base, roleId, roleDiffId = '') {
-  let ref = clone(base);
-  if (roleDiffId) {
-    const diffProf = (base.content.difficultyProfiles || []).find(d => d.difficultyId === roleDiffId && d.advanced);
-    if (diffProf) ref = applyFlatOverridesToProject(ref, diffProf.overrides || {});
-  }
-  const chain = resolveRoleInheritanceChain(base, roleId);
-  const parentChain = chain.slice(0, -1);
-  parentChain.forEach(parentRole => {
-    if (parentRole.advanced && parentRole.overrides) {
-      ref = applyFlatOverridesToProject(ref, parentRole.overrides, ROLE_FORBIDDEN_ROOT_KEYS);
-    }
-    if (roleDiffId) {
-      const adj = (parentRole.difficultyModifiers || []).find(a => a.difficultyId === roleDiffId && a.advanced);
-      if (adj && adj.overrides) ref = applyFlatOverridesToProject(ref, adj.overrides, ROLE_FORBIDDEN_ROOT_KEYS);
-    }
-  });
-  if (roleDiffId && chain.length) {
-    const selfRole = chain[chain.length - 1];
-    if (selfRole.advanced && selfRole.overrides) {
-      ref = applyFlatOverridesToProject(ref, selfRole.overrides, ROLE_FORBIDDEN_ROOT_KEYS);
-    }
-  }
-  return ref;
+function getCurrentScopeReferenceProject() {
+  return state.baseProject || null;
+}
+
+function getCurrentScopeRefLabel() {
+  return 'ベース';
 }
 
 function isCurrentScopeAdvancedEnabled() {
@@ -653,12 +605,7 @@ function isCurrentScopeAdvancedEnabled() {
   if (!base) return false;
   if (state.activeRoleId) {
     const role = findRoleProfile(base, state.activeRoleId);
-    if (!role) return false;
-    if (state.activeDifficultyId) {
-      const adj = (role.difficultyModifiers || []).find(a => a.difficultyId === state.activeDifficultyId);
-      return Boolean(adj && adj.advanced);
-    }
-    return Boolean(role.advanced);
+    return Boolean(role && role.advanced);
   }
   if (state.activeDifficultyId) {
     const prof = (base.content.difficultyProfiles || []).find(d => d.difficultyId === state.activeDifficultyId);
@@ -674,35 +621,31 @@ function rebuildActiveProjectView() {
     return;
   }
   if (state.activeRoleId) {
+    state.activeDifficultyId = '';
     const role = findRoleProfile(base, state.activeRoleId);
-    const hasRoleAdv = role && (state.activeDifficultyId
-      ? (role.difficultyModifiers || []).some(a => a.difficultyId === state.activeDifficultyId && a.advanced)
-      : Boolean(role.advanced));
-    if (!hasRoleAdv) {
+    if (!role) {
       state.activeRoleId = '';
-    } else {
-      let view = resolveRoleReferenceProject(base, state.activeRoleId, state.activeDifficultyId);
-      if (state.activeDifficultyId) {
-        const adj = (role.difficultyModifiers || []).find(a => a.difficultyId === state.activeDifficultyId && a.advanced);
-        if (adj) view = applyFlatOverridesToProject(view, adj.overrides || {}, ROLE_FORBIDDEN_ROOT_KEYS);
-      } else if (role.advanced) {
-        view = applyFlatOverridesToProject(view, role.overrides || {}, ROLE_FORBIDDEN_ROOT_KEYS);
-      }
-      state.project = view;
+      state.project = base;
       return;
     }
+    state.project = role.advanced
+      ? applyFlatOverridesToProject(base, role.overrides || {}, ROLE_FORBIDDEN_ROOT_KEYS)
+      : clone(base);
+    return;
   }
   if (!state.activeDifficultyId) {
     state.project = base;
     return;
   }
-  const prof = (base.content.difficultyProfiles || []).find(d => d.difficultyId === state.activeDifficultyId && d.advanced);
+  const prof = (base.content.difficultyProfiles || []).find(d => d.difficultyId === state.activeDifficultyId);
   if (!prof) {
     state.activeDifficultyId = '';
     state.project = base;
     return;
   }
-  state.project = applyFlatOverridesToProject(base, prof.overrides || {});
+  state.project = prof.advanced
+    ? applyFlatOverridesToProject(base, prof.overrides || {})
+    : clone(base);
 }
 
 function switchDifficultyScope(difficultyId) {
@@ -712,28 +655,23 @@ function switchDifficultyScope(difficultyId) {
   render();
 }
 
-function setScopePair(difficultyId, roleId) {
-  state.activeDifficultyId = difficultyId || '';
-  state.activeRoleId = roleId || '';
-  rebuildActiveProjectView();
-  render();
-}
-
 function switchProfileScope(scopeValue) {
   const raw = String(scopeValue || '');
-  if (raw.startsWith('diff:')) {
-    setScopePair(raw.slice(5), '');
-  } else if (raw.startsWith('rolediff:')) {
-    const rest = raw.slice(9);
-    const sep = rest.indexOf(':');
-    if (sep > 0) setScopePair(rest.slice(sep + 1), rest.slice(0, sep));
-  } else if (raw.startsWith('role:')) {
-    setScopePair('', raw.slice(5));
+  if (raw.startsWith('role:')) {
+    state.activeDifficultyId = '';
+    state.activeRoleId = raw.slice(5);
+  } else if (raw.startsWith('diff:')) {
+    state.activeDifficultyId = raw.slice(5);
+    state.activeRoleId = '';
   } else if (raw) {
-    setScopePair(raw, '');
+    state.activeDifficultyId = raw;
+    state.activeRoleId = '';
   } else {
-    setScopePair('', '');
+    state.activeDifficultyId = '';
+    state.activeRoleId = '';
   }
+  rebuildActiveProjectView();
+  render();
 }
 
 function pushHistory() {
@@ -763,21 +701,11 @@ function mutate(fn) {
   if (state.activeRoleId && state.baseProject) {
     syncSharedProfileDefinitionsToBase();
     const role = findRoleProfile(state.baseProject, state.activeRoleId);
-    if (role) {
-      const ref = resolveRoleReferenceProject(state.baseProject, state.activeRoleId, state.activeDifficultyId);
-      const ov = computeFlatOverrides(ref, state.project, ROLE_FORBIDDEN_ROOT_KEYS);
-      if (state.activeDifficultyId) {
-        const adj = (role.difficultyModifiers || []).find(a => a.difficultyId === state.activeDifficultyId && a.advanced);
-        if (adj) {
-          adj.overrides = Object.keys(ov).length ? ov : null;
-          const viewAdj = (findRoleProfile(state.project, state.activeRoleId)?.difficultyModifiers || []).find(a => a.difficultyId === state.activeDifficultyId);
-          if (viewAdj) viewAdj.overrides = clone(adj.overrides);
-        }
-      } else if (role.advanced) {
-        role.overrides = Object.keys(ov).length ? ov : null;
-        const viewRole = findRoleProfile(state.project, state.activeRoleId);
-        if (viewRole) viewRole.overrides = clone(role.overrides);
-      }
+    if (role && role.advanced) {
+      const ov = computeFlatOverrides(state.baseProject, state.project, ROLE_FORBIDDEN_ROOT_KEYS);
+      role.overrides = Object.keys(ov).length ? ov : null;
+      const viewRole = findRoleProfile(state.project, state.activeRoleId);
+      if (viewRole) viewRole.overrides = clone(role.overrides);
     }
   } else if (state.activeDifficultyId && state.baseProject) {
     syncSharedProfileDefinitionsToBase();
@@ -991,26 +919,32 @@ function fieldBox(path, title, controlHtml, opts = {}) {
   }
   let baseDiffBar = '';
   let overriddenClass = '';
+  const isRoleForbidden = Boolean(state.activeRoleId && isRoleForbiddenPath(path));
+  const refProject = state._scopeRefProject || state.baseProject;
+  const refLabel = state._scopeRefLabel || 'ベース';
   if (
-    state.activeDifficultyId &&
-    state.baseProject &&
+    (state.activeDifficultyId || state.activeRoleId) &&
+    refProject &&
+    !isRoleForbidden &&
     path &&
     (path.startsWith('content.') || path.startsWith('spatial.')) &&
     !path.startsWith('content.difficultyProfiles') &&
     !path.startsWith('content.roleProfiles') &&
     path !== 'content.defaultRole'
   ) {
-    const baseVal = pathGet(state.baseProject, path);
+    const baseVal = pathGet(refProject, path);
     const curVal = pathGet(state.project, path);
     if (valuesDifferForBase(baseVal, curVal, opts)) {
       overriddenClass = 'field-overridden';
       const baseDisp = formatBaseDiffValue(baseVal);
       const payload = baseVal === undefined ? '__UNDEFINED__' : JSON.stringify(baseVal);
-      baseDiffBar = `<div class="field-base-diff-bar"><span class="base-ref" title="ベースプロファイルの設定値: ${esc(baseDisp)}">ベース: ${esc(baseDisp)}</span><button type="button" class="tiny-button restore-base-btn" data-action="restore-base-field" data-path="${path}" data-value="${esc(payload)}" title="ベースプロファイルの値 (${esc(baseDisp)}) に戻す">↺ 戻す</button></div>`;
+      baseDiffBar = `<div class="field-base-diff-bar"><span class="base-ref" title="${esc(refLabel)}の設定値: ${esc(baseDisp)}">${esc(refLabel)}: ${esc(baseDisp)}</span><button type="button" class="tiny-button restore-base-btn" data-action="restore-base-field" data-path="${path}" data-value="${esc(payload)}" title="${esc(refLabel)}の値 (${esc(baseDisp)}) に戻す">↺ 戻す</button></div>`;
     }
   }
-  return `<div class="field ${opts.span ? `span-${opts.span}` : ''} ${dangerClass} ${overriddenClass}">
-    <div class="field-label"><span class="field-title">${labelHtml}${helpTip(tipText)}</span>${hintHtml}</div>
+  const forbiddenClass = isRoleForbidden ? 'field-role-forbidden' : '';
+  const forbiddenBadge = isRoleForbidden ? '<span class="role-field-lock-badge" title="この項目はマップ共通設定のため役職では変更できません">🔒 共通</span>' : '';
+  return `<div class="field ${opts.span ? `span-${opts.span}` : ''} ${dangerClass} ${overriddenClass} ${forbiddenClass}">
+    <div class="field-label"><span class="field-title">${labelHtml}${helpTip(tipText)}${forbiddenBadge}</span>${hintHtml}</div>
     ${controlHtml}
     ${baseDiffBar}
     ${prevBar}
@@ -1292,32 +1226,55 @@ function render() {
     spatial: renderSpatialView,
     review: renderReview
   };
+  state._scopeRefProject = getCurrentScopeReferenceProject();
+  state._scopeRefLabel = getCurrentScopeRefLabel();
   let bannerHtml = '';
   const advEnabled = isCurrentScopeAdvancedEnabled();
+  const isRoleViewBlacklisted = Boolean(
+    state.activeRoleId && (
+      ROLE_BLACKLISTED_VIEWS.has(state.view) ||
+      (state.view === 'progression' && ROLE_BLACKLISTED_PROGRESSION_TABS.has(state.subtabs.progression || 'armorTiers'))
+    )
+  );
+  const isPreviewLocked = Boolean(
+    (state.activeRoleId || state.activeDifficultyId) &&
+    !advEnabled &&
+    !isRoleViewBlacklisted &&
+    state.view !== 'roles' &&
+    state.view !== 'review'
+  );
   if (state.activeRoleId) {
-    const scopeTitle = state.activeDifficultyId
-      ? `役職「${esc(state.activeRoleId)}」× 難易度「${esc(state.activeDifficultyId)}」`
-      : `役職「${esc(state.activeRoleId)}」`;
-    bannerHtml = `<div class="diff-scope-banner">
+    const roleObj = findRoleProfile(state.baseProject, state.activeRoleId);
+    const roleDisplay = roleObj?.displayName ? `${state.activeRoleId} (${roleObj.displayName})` : state.activeRoleId;
+    const scopeTitle = `役職「${esc(roleDisplay)}」`;
+    const quickLinks = `<div class="scope-quick-links">
+      <span class="scope-quick-label">編集可能タブ:</span>
+      <button type="button" class="tiny-button ${state.view === 'overview' ? 'is-current' : ''}" data-action="nav-jump" data-view="overview">初期装備・スロット</button>
+      <button type="button" class="tiny-button ${state.view === 'weapons' ? 'is-current' : ''}" data-action="nav-jump" data-view="weapons">武器・近接</button>
+      <button type="button" class="tiny-button ${state.view === 'progression' ? 'is-current' : ''}" data-action="nav-jump" data-view="progression">防具・パーク・スキル</button>
+      <button type="button" class="tiny-button ${state.view === 'roles' ? 'is-current' : ''}" data-action="nav-jump" data-view="roles">役職設定へ</button>
+    </div>`;
+    bannerHtml = `<div class="diff-scope-banner ${advEnabled ? '' : 'is-preview'}">
       <div>
-        <strong>♛ ${scopeTitle} モードで表示中</strong><br>
-        <span>${advEnabled ? 'ここで変更した内容（ブラックリスト外の項目のみ）はこのプロファイルだけに記録されます。' : '現在このプロファイルの「詳細上書き（アドバンスド）」は OFF です。詳細編集するには右のボタンで有効にしてください。'}</span>
+        <strong>♛ ${scopeTitle} ${advEnabled ? '詳細編集中' : 'プレビュー表示中（詳細上書き OFF）'}</strong><br>
+        <span>${advEnabled ? '初期装備・武器・防具・パーク・スキル等の変更はこの役職だけに記録されます。' : '現在はプレビュー表示です。この役職専用に値を上書きするには右のボタンで有効化してください。'}</span>
+        ${quickLinks}
       </div>
       <div class="inline-actions">
-        ${!advEnabled ? btn('enable-scope-advanced', '⚡ 詳細上書きを有効化', 'primary small') : btn('reset-role-overrides', '↺ この役職の専用変更をリセット', 'secondary small')}
+        ${!advEnabled ? btn('enable-scope-advanced', '⚡ 詳細上書きを有効化', 'primary small') : btn('reset-role-overrides', '↺ 専用変更をリセット', 'secondary small')}
         ${btn('switch-profile-scope', 'ベース設定 (共通) に戻る', 'secondary small', 'data-scope=""')}
       </div>
     </div>`;
-    if (ROLE_BLACKLISTED_VIEWS.has(state.view)) {
+    if (isRoleViewBlacklisted) {
       bannerHtml += `<div class="role-blacklist-banner">
-        <strong>⚠ ブラックリスト対象セクション（役職では変更不可）</strong><br>
-        このタブの項目（マップ配置・ラウンド・モブ・空間・全体ルール）はゲームが成立しなくなるため、役職プロファイルでは上書きできません。ベース設定に戻って編集してください。
+        <strong>🔒 役職では変更できないセクション（マップ共通設定）</strong><br>
+        マップ配置・ショップ・ラウンド・モブ・パワーアップ・空間・全体ルールは全プレイヤー共通のため、役職プロファイルでは上書きできません。上の「編集可能タブ」または「ベース設定 (共通) に戻る」から編集してください。
       </div>`;
     }
   } else if (state.activeDifficultyId) {
-    bannerHtml = `<div class="diff-scope-banner">
+    bannerHtml = `<div class="diff-scope-banner ${advEnabled ? '' : 'is-preview'}">
         <div>
-          <strong>⚡ 難易度「${esc(state.activeDifficultyId)}」モードで表示中</strong><br>
+          <strong>⚡ 難易度「${esc(state.activeDifficultyId)}」${advEnabled ? '詳細編集中' : 'プレビュー表示中（アドバンスド OFF）'}</strong><br>
           <span>${advEnabled ? `ここで変更した内容はこの難易度（<code>${esc(state.activeDifficultyId)}</code>）だけに記録されます。元の「ベース設定 (共通)」は変更されません。` : '現在この難易度の「アドバンスド設定」は OFF です。詳細編集するには右のボタンで有効にしてください。'}</span>
         </div>
         <div class="inline-actions">
@@ -1327,7 +1284,7 @@ function render() {
       </div>`;
   }
   const pageHtml = (pages[state.view] || renderOverview)();
-  const isLocked = Boolean(state.activeRoleId && ROLE_BLACKLISTED_VIEWS.has(state.view));
+  const isLocked = isRoleViewBlacklisted || isPreviewLocked;
   app.innerHTML = bannerHtml + (isLocked ? `<div class="role-blacklist-locked">${pageHtml}</div>` : pageHtml);
   const mobTitle = document.querySelector('#mobileViewName');
   if (mobTitle) mobTitle.textContent = viewTitle(state.view);
@@ -1389,57 +1346,46 @@ function renderNav() {
     if (rb) rb.classList.toggle('warning', issue.errors.length > 0 || issue.warnings.length > 0);
   }
   document.querySelectorAll('.nav-item').forEach(el => {
-    el.classList.toggle('active', el.dataset.view === state.view);
+    const v = el.dataset.view;
+    el.classList.toggle('active', v === state.view);
+    const lockedForRole = Boolean(state.activeRoleId && ROLE_BLACKLISTED_VIEWS.has(v));
+    el.classList.toggle('nav-role-locked', lockedForRole);
+    el.title = lockedForRole ? '役職プロファイルでは変更不可（マップ共通設定）' : '';
   });
 
-  const diffSel = document.querySelector('#difficultyScopeSelect');
-  const roleSel = document.querySelector('#roleScopeSelect');
+  const scopeSel = document.querySelector('#profileScopeSelect');
   const base = canonicalProject();
-  if (diffSel) {
-    const pickerWrap = diffSel.closest('.diff-scope-picker');
+  if (scopeSel) {
+    const pickerWrap = scopeSel.closest('.diff-scope-picker');
     if (!base) {
-      diffSel.innerHTML = '<option value="">-- マップ未読込 --</option>';
-      diffSel.disabled = true;
+      scopeSel.innerHTML = '<option value="">-- マップ未読込 --</option>';
+      scopeSel.disabled = true;
       pickerWrap?.classList.remove('active');
     } else {
-      const activeRole = state.activeRoleId ? findRoleProfile(base, state.activeRoleId) : null;
-      const diffs = (base.content.difficultyProfiles || []).filter(d => {
-        if (!d.difficultyId) return false;
-        if (activeRole) {
-          return (activeRole.difficultyModifiers || []).some(a => a.difficultyId === d.difficultyId && a.advanced);
-        }
-        return Boolean(d.advanced);
-      });
-      const opts = [
-        ['', 'ベース (共通)'],
-        ...diffs.map(d => [d.difficultyId, `⚡ ${d.difficultyId}`])
-      ];
-      diffSel.innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}" ${v === state.activeDifficultyId ? 'selected' : ''}>${esc(l)}</option>`).join('');
-      diffSel.disabled = false;
-      pickerWrap?.classList.toggle('active', !!state.activeDifficultyId);
-    }
-  }
-  if (roleSel) {
-    const pickerWrap = roleSel.closest('.diff-scope-picker');
-    if (!base) {
-      roleSel.innerHTML = '<option value="">-- マップ未読込 --</option>';
-      roleSel.disabled = true;
-      pickerWrap?.classList.remove('active');
-    } else {
-      const roles = (base.content.roleProfiles || []).filter(r => {
-        if (!r.roleId) return false;
-        if (state.activeDifficultyId) {
-          return (r.difficultyModifiers || []).some(a => a.difficultyId === state.activeDifficultyId && a.advanced);
-        }
-        return Boolean(r.advanced);
-      });
-      const opts = [
-        ['', '役職なし (共通)'],
-        ...roles.map(r => [r.roleId, `♛ ${r.roleId}`])
-      ];
-      roleSel.innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}" ${v === state.activeRoleId ? 'selected' : ''}>${esc(l)}</option>`).join('');
-      roleSel.disabled = false;
-      pickerWrap?.classList.toggle('active', !!state.activeRoleId);
+      const curVal = state.activeRoleId
+        ? `role:${state.activeRoleId}`
+        : (state.activeDifficultyId ? `diff:${state.activeDifficultyId}` : '');
+      const diffs = (base.content.difficultyProfiles || []).filter(d => d.difficultyId);
+      const roles = (base.content.roleProfiles || []).filter(r => r.roleId);
+      let html = `<option value="" ${curVal === '' ? 'selected' : ''}>ベース設定 (共通)</option>`;
+      if (diffs.length) {
+        html += `<optgroup label="難易度 (Difficulty)">${diffs.map(d => {
+          const val = `diff:${d.difficultyId}`;
+          const label = `${d.advanced ? '⚡' : '○'} ${d.difficultyId}${d.advanced ? '' : ' (簡易)'}`;
+          return `<option value="${esc(val)}" ${val === curVal ? 'selected' : ''}>${esc(label)}</option>`;
+        }).join('')}</optgroup>`;
+      }
+      if (roles.length) {
+        html += `<optgroup label="役職 (Role)">${roles.map(r => {
+          const val = `role:${r.roleId}`;
+          const name = r.displayName ? ` (${r.displayName})` : '';
+          const label = `${r.advanced ? '♛' : '○'} ${r.roleId}${name}`;
+          return `<option value="${esc(val)}" ${val === curVal ? 'selected' : ''}>${esc(label)}</option>`;
+        }).join('')}</optgroup>`;
+      }
+      scopeSel.innerHTML = html;
+      scopeSel.disabled = false;
+      pickerWrap?.classList.toggle('active', Boolean(curVal));
     }
   }
 }
@@ -1580,7 +1526,7 @@ function renderOverview() {
   }
 
   const diffProfiles = contentArr('difficultyProfiles');
-  const diffRows = state.activeDifficultyId
+  const diffRows = (state.activeDifficultyId || state.activeRoleId)
     ? `<div class="muted-row">※ 難易度プロファイル一覧の追加・削除・アドバンスド切替は「ベース設定 (共通)」に戻ってから編集してください。</div>`
     : diffProfiles.map((d, i) => {
       const ovCount = Object.keys(d.overrides || {}).length;
@@ -1669,22 +1615,11 @@ function renderOverview() {
     { tip: '近接武器を配置するスロット番号（1〜36、プレビュー番号と一致）。空欄にすると近接武器を付与しません。' }
   ) : '';
 
-  return pageHeader(
-    'MAP OVERVIEW',
-    esc(p.displayName || p.mapId || 'マップ概要'),
-    'マップの基本情報・初期装備・難易度・進行設定を管理します。',
-    btn('toggle-detail', state.detailMode ? '通常表示' : '詳細キー表示', 'secondary small') +
-    btn('show-json', '{} JSONプレビュー', 'secondary small')
-  ) + banner + `
-  <div class="stat-grid" style="margin-bottom:16px">
-    <div class="stat-card cyan"><span class="stat-label">ラウンド</span><strong class="stat-value">${contentArr('rounds').length} / ${p.content.maxRounds}</strong><span class="stat-note">現在 / 最大ラウンド</span></div>
-    <div class="stat-card"><span class="stat-label">定義モブ / 武器</span><strong class="stat-value">${contentArr('mobs').length} / ${contentArr('weapons').length}</strong><span class="stat-note">ローカル定義数</span></div>
-    <div class="stat-card"><span class="stat-label">エリア / ドア / 窓</span><strong class="stat-value">${areas.length} / ${spatialArr('doors').length} / ${spatialArr('windows').length}</strong><span class="stat-note">空間枠組み</span></div>
-    <div class="stat-card ${issue.errors.length ? 'warn' : 'ok'}"><span class="stat-label">検証状態</span><strong class="stat-value">${issue.errors.length ? issue.errors.length + ' エラー' : 'OK'}</strong><span class="stat-note">警告 ${issue.warnings.length} 件</span></div>
-  </div>
-
-  <div class="overview-grid">
-    ${card('基本メタデータ', 'マップ識別と参加人数・難易度・ワールド設定', `
+  const isRoleScope = Boolean(state.activeRoleId);
+  const metadataCardHtml = card(
+    isRoleScope ? '基本メタデータ (🔒 役職では変更不可)' : '基本メタデータ',
+    isRoleScope ? 'マップ全体で共通の設定です。変更するには「ベース設定 (共通) に戻る」を押してください。' : 'マップ識別と参加人数・難易度・ワールド設定',
+    `<div class="${isRoleScope ? 'role-blacklist-locked' : ''}">
       <div class="field-grid">
         ${textInput('mapId', 'マップID', { mono: true, tip: '半角英数字・_・- のみ使用可。コマンドの指定名になります。' })}
         ${textInput('displayName', '表示名', { tip: 'スコアボードやタイトル等に表示される名前。' })}
@@ -1705,9 +1640,10 @@ function renderOverview() {
         ${checkInput('content.playerCollision', 'プレイヤー同士のぶつかり合い', { text: 'プレイヤー同士の押し出し (Collision) を有効にする', tip: 'OFF（既定）にすると味方同士ですり抜けます。ON にすると味方同士がぶつかり合うようになります。' })}
         ${checkInput('content.friendlyFire', 'フレンドリーファイア (FF)', { text: 'プレイヤー同士の攻撃・銃撃ダメージを有効にする', tip: 'OFF（既定）にすると味方への攻撃は無効になります。ON にすると殴りや銃撃が味方にも当たるようになります。' })}
       </div>
-    `)}
+    </div>`
+  );
 
-    ${card('初期装備・インベントリ配置・初期エリア', 'ゲーム開始時の装備とスロット配置 (全項目 1〜36 / 空でなし)', `
+  const initialGearCardHtml = card('初期装備・インベントリ配置・初期エリア', 'ゲーム開始時の装備とスロット配置 (全項目 1〜36 / 空でなし)', `
       <div class="field-grid two">
         ${selectInput('content.initialArmorTier', '初期防具 Tier', armorTierChoices(), { numeric: true, tip: 'ゲーム開始時に最初から装備させる防具のTier番号です（0 で防具なし）。防具Tierを使わず、下の欄でヘルメットやチェストプレート等を1つずつ直接指定することもできます。' })}
         ${selectInput('content.initialSkillId', '初期スキル', skillChoices(), { tip: '開始時から所持するアクティブスキル。空欄でなし。' })}
@@ -1749,18 +1685,36 @@ function renderOverview() {
         </div>
         ${initArmorPiecesBody || '<div class="muted-row">未指定（初期防具Tierのみ使用）。</div>'}
       </div>
-      <div class="field" style="margin-top:12px">
-        <div class="field-label"><span class="field-title">初期開放エリア ${helpTip('ゲーム開始時点で最初から開いているエリア。少なくとも1つ選択推奨。')}</span></div>
-        <div class="check-pills">${areaPills}</div>
+      <div class="field ${isRoleScope ? 'field-role-forbidden' : ''}" style="margin-top:12px">
+        <div class="field-label"><span class="field-title">初期開放エリア ${helpTip('ゲーム開始時点で最初から開いているエリア。少なくとも1つ選択推奨。')}${isRoleScope ? '<span class="role-field-lock-badge">🔒 共通</span>' : ''}</span></div>
+        <div class="check-pills ${isRoleScope ? 'role-blacklist-locked' : ''}">${areaPills}</div>
       </div>
-    `)}
+    `);
+
+  return pageHeader(
+    'MAP OVERVIEW',
+    esc(p.displayName || p.mapId || 'マップ概要'),
+    isRoleScope ? '役職モードでは「初期装備・インベントリ配置」「近接武器」「常時ポーション効果」をこの役職専用に上書きできます。' : 'マップの基本情報・初期装備・難易度・進行設定を管理します。',
+    btn('toggle-detail', state.detailMode ? '通常表示' : '詳細キー表示', 'secondary small') +
+    btn('show-json', '{} JSONプレビュー', 'secondary small')
+  ) + banner + `
+  <div class="stat-grid" style="margin-bottom:16px">
+    <div class="stat-card cyan"><span class="stat-label">ラウンド</span><strong class="stat-value">${contentArr('rounds').length} / ${p.content.maxRounds}</strong><span class="stat-note">現在 / 最大ラウンド</span></div>
+    <div class="stat-card"><span class="stat-label">定義モブ / 武器</span><strong class="stat-value">${contentArr('mobs').length} / ${contentArr('weapons').length}</strong><span class="stat-note">ローカル定義数</span></div>
+    <div class="stat-card"><span class="stat-label">エリア / ドア / 窓</span><strong class="stat-value">${areas.length} / ${spatialArr('doors').length} / ${spatialArr('windows').length}</strong><span class="stat-note">空間枠組み</span></div>
+    <div class="stat-card ${issue.errors.length ? 'warn' : 'ok'}"><span class="stat-label">検証状態</span><strong class="stat-value">${issue.errors.length ? issue.errors.length + ' エラー' : 'OK'}</strong><span class="stat-note">警告 ${issue.warnings.length} 件</span></div>
+  </div>
+
+  <div class="overview-grid">
+    ${isRoleScope ? initialGearCardHtml : metadataCardHtml}
+    ${isRoleScope ? metadataCardHtml : initialGearCardHtml}
 
     <div class="full">${card('近接武器 (Melee)', 'スロット0に常備される近接武器の設定', meleeSummaryBody,
       (melee ? btn('nav-to-melee', '詳細を編集 →', 'primary small') : '') +
       (melee ? btn('toggle-melee', '無効にする', 'danger small') : btn('toggle-melee', '＋ 有効にする', 'secondary small')))}</div>
 
     ${card('難易度プロファイル', '投票で選べる難易度ごとの倍率設定', diffRows || '<div class="muted-row">プロファイルがありません（標準設定で動作します）。</div>',
-      btn('add-arr', '＋ 難易度追加', 'secondary small', 'data-root="content" data-key="difficultyProfiles"'))}
+      (state.activeDifficultyId || state.activeRoleId) ? '' : btn('add-arr', '＋ 難易度追加', 'secondary small', 'data-root="content" data-key="difficultyProfiles"'))}
 
     ${card('マップ常時ポーション効果', 'アリーナ滞在中に全員へ付与し続ける効果', potionRows || '<div class="muted-row">常時ポーション効果はありません。</div>',
       btn('add-arr', '＋ 効果追加', 'secondary small', 'data-root="content" data-key="alwaysActivePotionEffects"'))}
@@ -4749,287 +4703,248 @@ function flattenOverrideEntries(overridesObj, baseProject) {
   return out;
 }
 
-function collectAllRoleOverrideFields(roles, baseProject) {
-  const allFields = new Map(); // key -> { group, key }
-  roles.forEach(r => {
-    if (r.advanced && r.overrides) {
-      flattenOverrideEntries(r.overrides, baseProject).forEach((entry, k) => {
-        if (!allFields.has(k)) allFields.set(k, { group: entry.group, key: entry.key });
-      });
-    }
-    (r.difficultyModifiers || []).forEach(adj => {
-      if (adj.advanced && adj.overrides) {
-        flattenOverrideEntries(adj.overrides, baseProject).forEach((entry, k) => {
-          if (!allFields.has(k)) allFields.set(k, { group: entry.group, key: entry.key });
-        });
-      }
-    });
-  });
-  return Array.from(allFields.values());
-}
-
-function resolveCellOverrideMaps(base, roleId, diffId) {
-  const chain = resolveRoleInheritanceChain(base, roleId);
-  const inherited = new Map();
-  let own = new Map();
-
-  chain.forEach((role, idx) => {
-    const isSelf = idx === chain.length - 1;
-    const roleMap = role.advanced && role.overrides
-      ? flattenOverrideEntries(role.overrides, base)
-      : new Map();
-    if (!diffId && isSelf) {
-      own = roleMap;
-    } else {
-      roleMap.forEach((v, k) => inherited.set(k, v.value));
-    }
-    if (diffId) {
-      const adj = (role.difficultyModifiers || []).find(a => a.difficultyId === diffId);
-      const adjMap = adj?.advanced && adj.overrides
-        ? flattenOverrideEntries(adj.overrides, base)
-        : new Map();
-      if (isSelf) {
-        own = adjMap;
-      } else {
-        adjMap.forEach((v, k) => inherited.set(k, v.value));
-      }
-    }
-  });
-  return { own, inherited };
-}
-
-function renderCellDetailsHtml(allFields, own, inherited) {
-  if (!allFields.length) {
-    return '<span class="muted-note">詳細変更されている項目はありません</span>';
+function formatRoleModSummary(mods) {
+  const m = { ...defaultRoleModifiers(), ...(mods || {}) };
+  const f = v => Number(v ?? 1).toFixed(2).replace(/\.?0+$/, '');
+  const fb = v => {
+    const n = Number(v ?? 0);
+    return n > 0 ? `+${f(n)}` : f(n);
+  };
+  const parts = [];
+  if (m.gunDamageMultiplier !== 1 || m.gunDamageBonus !== 0) {
+    parts.push(`銃x${f(m.gunDamageMultiplier)}${m.gunDamageBonus ? fb(m.gunDamageBonus) : ''}`);
   }
-  const byGroup = new Map();
-  allFields.forEach(f => {
-    if (!byGroup.has(f.group)) byGroup.set(f.group, []);
-    byGroup.get(f.group).push(f);
-  });
-
-  return Array.from(byGroup.entries()).map(([group, fields]) => {
-    let changedCount = 0;
-    let inheritedCount = 0;
-    const rowsHtml = fields.map(f => {
-      if (own.has(f.key)) {
-        changedCount++;
-        return `<div class="role-ov-row"><span class="role-ov-key">${esc(f.key)}</span><span class="role-ov-val is-changed">${esc(own.get(f.key).value)}</span></div>`;
-      }
-      if (inherited.has(f.key)) {
-        inheritedCount++;
-        return `<div class="role-ov-row"><span class="role-ov-key">${esc(f.key)}</span><span class="role-ov-val is-inherited">継承 (${esc(inherited.get(f.key))})</span></div>`;
-      }
-      return `<div class="role-ov-row"><span class="role-ov-key">${esc(f.key)}</span><span class="role-ov-val is-unchanged">変更なし</span></div>`;
-    }).join('');
-
-    const badgeText = changedCount
-      ? `<span class="badge blue">変更:${changedCount}</span>`
-      : (inheritedCount ? `<span class="badge green">継承:${inheritedCount}</span>` : '<span class="badge">変更なし</span>');
-
-    return `<details class="role-matrix-accordion" ${changedCount > 0 ? 'open' : ''}>
-      <summary><span>${esc(group)} (${fields.length})</span>${badgeText}</summary>
-      <div class="role-ov-list">${rowsHtml}</div>
-    </details>`;
-  }).join('');
+  if (m.meleeDamageMultiplier !== 1 || m.meleeDamageBonus !== 0) {
+    parts.push(`近x${f(m.meleeDamageMultiplier)}${m.meleeDamageBonus ? fb(m.meleeDamageBonus) : ''}`);
+  }
+  if (m.moveSpeedMultiplier !== 1) parts.push(`速x${f(m.moveSpeedMultiplier)}`);
+  if (m.reviveTimeMultiplier !== 1) parts.push(`蘇x${f(m.reviveTimeMultiplier)}`);
+  if (m.maxHealthMultiplier !== 1 || m.maxHealthBonus !== 0) {
+    parts.push(`HPx${f(m.maxHealthMultiplier)}${m.maxHealthBonus ? fb(m.maxHealthBonus) : ''}`);
+  }
+  if (m.goldMultiplier !== 1) parts.push(`金x${f(m.goldMultiplier)}`);
+  return parts.length ? parts.join(' / ') : '標準 (x1.0)';
 }
 
 function renderRolesView() {
   const base = state.baseProject || state.project;
   const roles = contentArr('roleProfiles');
-  const diffs = (base?.content?.difficultyProfiles || []).filter(d => d.difficultyId);
-  const roleOptions = [['', '-- なし (未選択/手動) --'], ...roles.filter(r => r.roleId).map(r => [r.roleId, `${r.roleId}${r.displayName ? ` (${r.displayName})` : ''}`])];
-  const isDetailedMatrix = Boolean(state.roleMatrixDetailed);
-  const allOverrideFields = isDetailedMatrix ? collectAllRoleOverrideFields(roles, base) : [];
+  const roleOptions = [
+    ['', '-- なし (未選択/手動) --'],
+    ...roles.filter(r => r.roleId).map(r => [r.roleId, `${r.roleId}${r.displayName ? ` (${r.displayName})` : ''}`])
+  ];
 
-  function roleDepth(role) {
-    return Math.max(0, resolveRoleInheritanceChain(base, role.roleId).length - 1);
-  }
+  const headerHtml = pageHeader(
+    'ROLE PROFILES',
+    '役職 (Roles) 設定',
+    'プレイヤーが選択できる役職のステータス補正・初期装備・使用禁止武器・専用詳細上書きを管理します。',
+    btn('add-role-profile', '＋ 役職追加', 'primary')
+  );
 
-  function formatModSummary(mods) {
-    const f = v => Number(v ?? 1).toFixed(2).replace(/\.?0+$/, '');
-    const parts = [];
-    if (mods.gunDamageMultiplier !== 1 || mods.gunDamageBonus !== 0) {
-      parts.push(`銃x${f(mods.gunDamageMultiplier)}${mods.gunDamageBonus ? (mods.gunDamageBonus > 0 ? `+${mods.gunDamageBonus}` : mods.gunDamageBonus) : ''}`);
-    }
-    if (mods.meleeDamageMultiplier !== 1 || mods.meleeDamageBonus !== 0) {
-      parts.push(`近x${f(mods.meleeDamageMultiplier)}${mods.meleeDamageBonus ? (mods.meleeDamageBonus > 0 ? `+${mods.meleeDamageBonus}` : mods.meleeDamageBonus) : ''}`);
-    }
-    if (mods.moveSpeedMultiplier !== 1) parts.push(`速x${f(mods.moveSpeedMultiplier)}`);
-    if (mods.reviveTimeMultiplier !== 1) parts.push(`蘇x${f(mods.reviveTimeMultiplier)}`);
-    if (mods.maxHealthMultiplier !== 1 || mods.maxHealthBonus !== 0) {
-      parts.push(`HPx${f(mods.maxHealthMultiplier)}${mods.maxHealthBonus ? (mods.maxHealthBonus > 0 ? `+${mods.maxHealthBonus}` : mods.maxHealthBonus) : ''}`);
-    }
-    if (mods.goldMultiplier !== 1) parts.push(`金x${f(mods.goldMultiplier)}`);
-    return parts.length ? parts.join(' / ') : '標準 (x1.0)';
-  }
+  const rawIdx = state.selectedIndices.roles ?? 0;
+  const safeIdx = rawIdx >= 0 && rawIdx < roles.length ? rawIdx : (roles.length ? 0 : -1);
+  const role = safeIdx >= 0 ? roles[safeIdx] : null;
 
-  const matrixHtml = roles.length ? `
-    <div class="role-matrix-wrap">
-      <table class="role-matrix-table">
-        <thead>
-          <tr>
-            <th>役職 (継承関係)</th>
-            <th>基本 (全難易度)</th>
-            ${diffs.map(d => `<th>難易度: ${esc(d.difficultyId)}</th>`).join('')}
-          </tr>
-        </thead>
-        <tbody>
-          ${roles.map((r, ri) => {
-            const depth = roleDepth(r);
-            const indent = depth > 0 ? `${'&nbsp;&nbsp;'.repeat(depth)}↳ ` : '';
-            const baseMods = resolveEffectiveRoleModifiers(base, r.roleId, '');
-            const ovCount = Object.keys(r.overrides || {}).length;
-            const isActive = state.activeRoleId === r.roleId && !state.activeDifficultyId;
-            const baseCellBody = isDetailedMatrix
-              ? (() => {
-                  const { own, inherited } = resolveCellOverrideMaps(base, r.roleId, '');
-                  return renderCellDetailsHtml(allOverrideFields, own, inherited);
-                })()
-              : `<div class="role-matrix-stats">${esc(formatModSummary(baseMods))}</div>
-                 <div class="role-matrix-badges">
-                   ${r.parentRoleId ? `<span class="badge">継承:${esc(r.parentRoleId)}</span>` : ''}
-                   ${r.advanced ? `<span class="badge blue">詳細:${ovCount}件</span>` : ''}
-                   ${(r.disabledWeaponIds || []).length ? `<span class="badge warn">制限:${r.disabledWeaponIds.length}</span>` : ''}
-                 </div>`;
-            const baseCell = `<td class="role-matrix-cell ${ovCount ? 'is-overridden' : ''} ${isActive ? 'is-active' : ''}" data-action="focus-role-cell" data-role="${esc(r.roleId)}" data-diff="">
-              ${baseCellBody}
-            </td>`;
-            const diffCells = diffs.map(d => {
-              const effMods = resolveEffectiveRoleModifiers(base, r.roleId, d.difficultyId);
-              const adj = (r.difficultyModifiers || []).find(a => a.difficultyId === d.difficultyId);
-              const adjOvCount = Object.keys(adj?.overrides || {}).length;
-              const isCellActive = state.activeRoleId === r.roleId && state.activeDifficultyId === d.difficultyId;
-              const diffCellBody = isDetailedMatrix
-                ? (() => {
-                    const { own, inherited } = resolveCellOverrideMaps(base, r.roleId, d.difficultyId);
-                    return renderCellDetailsHtml(allOverrideFields, own, inherited);
-                  })()
-                : `<div class="role-matrix-stats">${esc(formatModSummary(effMods))}</div>
-                   <div class="role-matrix-badges">
-                     ${adj ? '<span class="badge green">難易度補正</span>' : '<span class="badge">基本継承</span>'}
-                     ${adj?.advanced ? `<span class="badge blue">詳細:${adjOvCount}件</span>` : ''}
-                   </div>`;
-              return `<td class="role-matrix-cell ${adj ? 'is-overridden' : ''} ${isCellActive ? 'is-active' : ''}" data-action="focus-role-cell" data-role="${esc(r.roleId)}" data-diff="${esc(d.difficultyId)}">
-                ${diffCellBody}
-              </td>`;
-            }).join('');
-            return `<tr>
-              <td><strong>${indent}${esc(r.displayName || r.roleId || `role_${ri}`)}</strong><br><span class="mono" style="color:var(--muted)">${esc(r.roleId)}</span></td>
-              ${baseCell}
-              ${diffCells}
-            </tr>`;
-          }).join('')}
-        </tbody>
-      </table>
-    </div>
-  ` : '<p class="muted-note">まだ役職がありません。「＋ 役職追加」から作成すると、ここに「役職 × 難易度」マトリックス表が表示されます。</p>';
+  const listHtml = roles.map((r, i) => {
+    const ovCount = r.advanced && r.overrides ? flattenOverrideEntries(r.overrides, base).size : 0;
+    const isDefault = base?.content?.defaultRole && base.content.defaultRole === r.roleId;
+    const isScopeNow = state.activeRoleId && state.activeRoleId === r.roleId;
+    return `<button class="item-row ${i === safeIdx ? 'active' : ''}" data-action="select-role" data-index="${i}">
+      <span class="item-avatar">♛</span>
+      <span class="item-main">
+        <strong>${esc(r.displayName || r.roleId || '未設定')}${isDefault ? ' <span class="badge green">標準</span>' : ''}${isScopeNow ? ' <span class="badge blue">編集中</span>' : ''}</strong>
+        <span class="mono">${esc(r.roleId || '(ID未設定)')} · ${esc(formatRoleModSummary(r.modifiers))}</span>
+        <span class="role-list-badges">
+          ${r.advanced && ovCount ? `<span class="badge blue">詳細:${ovCount}</span>` : ''}
+          ${(r.disabledWeaponIds || []).length ? `<span class="badge warn">禁止:${r.disabledWeaponIds.length}</span>` : ''}
+        </span>
+      </span>
+      <span class="item-meta">
+        <span class="tiny-button" data-action="move-arr" data-root="content" data-key="roleProfiles" data-index="${i}" data-dir="-1" title="上へ">↑</span>
+        <span class="tiny-button" data-action="move-arr" data-root="content" data-key="roleProfiles" data-index="${i}" data-dir="1" title="下へ">↓</span>
+      </span>
+    </button>`;
+  }).join('') || '<div class="empty-state"><div><strong>役職がありません</strong><p>右上の「＋ 役職追加」から作成します。</p></div></div>';
 
-  const roleCardsHtml = roles.map((r, i) => {
+  let formHtml = '<div class="card"><div class="empty-state"><div><strong>役職を選択または追加してください</strong><p>左の一覧から役職を選ぶと、ステータス補正・初期装備・使用禁止武器などを編集できます。</p></div></div></div>';
+  if (role) {
+    const i = safeIdx;
     const pfx = `content.roleProfiles.${i}`;
-    const ovCount = Object.keys(r.overrides || {}).length;
-    const parentChoices = [['', '-- 継承なし --'], ...roles.filter((x, xi) => xi !== i && x.roleId).map(x => [x.roleId, `${x.roleId}${x.displayName ? ` (${x.displayName})` : ''}`])];
-    const diffMods = r.difficultyModifiers || [];
-    const diffChoices = diffs.map(d => [d.difficultyId, d.difficultyId]);
+    const ov = (role.advanced && role.overrides) ? role.overrides : {};
 
-    return `<div class="card" id="role-card-${esc(r.roleId || String(i))}">
+    // Quick initial loadout overrides (stored directly in role.overrides)
+    const baseContent = base?.content || {};
+    const hasInitWeaponOv = Object.prototype.hasOwnProperty.call(ov, 'initialWeaponId') || Object.prototype.hasOwnProperty.call(ov, 'initialWeaponIds');
+    const quickWeaponVal = hasInitWeaponOv
+      ? (Array.isArray(ov.initialWeaponIds) && ov.initialWeaponIds.length ? ov.initialWeaponIds[0] : (ov.initialWeaponId || ''))
+      : '__BASE__';
+    const baseWeaponLabel = (Array.isArray(baseContent.initialWeaponIds) && baseContent.initialWeaponIds.length ? baseContent.initialWeaponIds[0] : baseContent.initialWeaponId) || 'なし';
+
+    const hasInitArmorOv = Object.prototype.hasOwnProperty.call(ov, 'initialArmorTier');
+    const quickArmorVal = hasInitArmorOv ? String(ov.initialArmorTier ?? 0) : '__BASE__';
+    const baseArmorLabel = Number(baseContent.initialArmorTier || 0) > 0 ? `Tier ${baseContent.initialArmorTier}` : 'なし';
+
+    const hasInitSkillOv = Object.prototype.hasOwnProperty.call(ov, 'initialSkillId');
+    const quickSkillVal = hasInitSkillOv ? String(ov.initialSkillId || '') : '__BASE__';
+    const baseSkillLabel = baseContent.initialSkillId || 'なし';
+
+    const hasGunSlotsOv = Object.prototype.hasOwnProperty.call(ov, 'initialGunSlots');
+    const quickGunSlotsVal = hasGunSlotsOv ? (Array.isArray(ov.initialGunSlots) ? ov.initialGunSlots.join(', ') : '') : '';
+    const baseGunSlotsLabel = Array.isArray(baseContent.initialGunSlots) ? baseContent.initialGunSlots.join(', ') : '2, 3';
+
+    const hasAnyQuickLoadout = hasInitWeaponOv || hasInitArmorOv || hasInitSkillOv || hasGunSlotsOv;
+
+    const weaponSelectHtml = `<select class="control" data-role-quick-ov="initialWeaponId" data-role-index="${i}">
+      <option value="__BASE__" ${quickWeaponVal === '__BASE__' ? 'selected' : ''}>-- ベース設定のまま (${esc(baseWeaponLabel)}) --</option>
+      ${weaponChoices(true).map(([v, l]) => `<option value="${esc(v)}" ${quickWeaponVal === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}
+    </select>`;
+
+    const armorSelectHtml = `<select class="control" data-role-quick-ov="initialArmorTier" data-role-index="${i}">
+      <option value="__BASE__" ${quickArmorVal === '__BASE__' ? 'selected' : ''}>-- ベース設定のまま (${esc(baseArmorLabel)}) --</option>
+      ${armorTierChoices().map(([v, l]) => `<option value="${esc(String(v))}" ${quickArmorVal === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}
+    </select>`;
+
+    const skillSelectHtml = `<select class="control" data-role-quick-ov="initialSkillId" data-role-index="${i}">
+      <option value="__BASE__" ${quickSkillVal === '__BASE__' ? 'selected' : ''}>-- ベース設定のまま (${esc(baseSkillLabel)}) --</option>
+      ${skillChoices().map(([v, l]) => `<option value="${esc(v)}" ${quickSkillVal === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}
+    </select>`;
+
+    const gunSlotsInputHtml = `<input class="control mono" type="text" data-role-quick-ov="initialGunSlots" data-role-index="${i}" value="${esc(quickGunSlotsVal)}" placeholder="空欄でベースのまま (${esc(baseGunSlotsLabel)})">`;
+
+    // Disabled weapons picker (checkbox pills)
+    const weapons = allWeapons();
+    const ownDisabled = new Set((role.disabledWeaponIds || []).map(x => String(x || '').trim().toLowerCase()).filter(Boolean));
+    const knownWeaponIds = new Set(weapons.map(w => String(w.weaponId || '').trim().toLowerCase()));
+    const unknownDisabled = (role.disabledWeaponIds || []).filter(id => id && !knownWeaponIds.has(String(id).trim().toLowerCase()));
+    const weaponPillsHtml = weapons.length
+      ? weapons.map(w => {
+          const wKey = String(w.weaponId || '').trim().toLowerCase();
+          const checked = ownDisabled.has(wKey);
+          return `<label class="check-pill ${checked ? 'is-checked-warn' : ''}" title="武器ID: ${esc(w.weaponId)}">
+            <input type="checkbox" data-toggle-role-disabled-weapon="${esc(w.weaponId)}" data-role-index="${i}" ${checked ? 'checked' : ''}>
+            <span>${esc(w.displayName || w.weaponId)}</span>
+          </label>`;
+        }).join('')
+      : '<span class="muted-note">マップに武器が定義されていません。</span>';
+
+    // Advanced overrides summary chips
+    const ownOverridesMap = role.advanced && role.overrides ? flattenOverrideEntries(role.overrides, base) : new Map();
+    const overrideSummaryHtml = ownOverridesMap.size
+      ? `<div class="role-ov-chips">${Array.from(ownOverridesMap.values()).slice(0, 12).map(e =>
+          `<span class="role-ov-chip"><span class="mono">${esc(e.key)}</span> = <strong>${esc(e.value)}</strong></span>`
+        ).join('')}${ownOverridesMap.size > 12 ? `<span class="role-ov-chip muted">ほか +${ownOverridesMap.size - 12} 件</span>` : ''}</div>`
+      : '<p class="muted-note" style="margin-top:6px">武器性能・パーク・スキル・防具・常時ポーション等をこの役職専用に調整したい場合は、右上の「⚡ 詳細編集」を押してください。</p>';
+
+    formHtml = `<div class="card">
       <div class="card-head">
         <div>
-          <strong>♛ ${esc(r.displayName || r.roleId || '未設定')}</strong>
-          <span class="mono" style="margin-left:8px;color:var(--muted)">${esc(r.roleId)}</span>
-          ${r.parentRoleId ? `<span class="badge" style="margin-left:6px">継承: ${esc(r.parentRoleId)}</span>` : ''}
-          ${r.advanced ? `<span class="badge blue" style="margin-left:6px">詳細上書き ${ovCount}項目</span>` : ''}
+          <strong>♛ ${esc(role.displayName || role.roleId || '未設定')}</strong>
+          <span class="mono" style="margin-left:8px;color:var(--muted)">${esc(role.roleId)}</span>
+          ${role.advanced && ownOverridesMap.size ? `<span class="badge blue" style="margin-left:6px">詳細上書き ${ownOverridesMap.size}件</span>` : ''}
         </div>
         <div class="inline-actions">
-          ${r.advanced && r.roleId ? btn('switch-profile-scope', '⚡ この役職を編集', 'primary small', `data-scope="role:${esc(r.roleId)}"`) : ''}
-          <button class="tiny-button" data-action="move-arr" data-root="content" data-key="roleProfiles" data-index="${i}" data-dir="-1"${i === 0 ? ' disabled' : ''}>↑</button>
-          <button class="tiny-button" data-action="move-arr" data-root="content" data-key="roleProfiles" data-index="${i}" data-dir="1"${i === roles.length - 1 ? ' disabled' : ''}>↓</button>
-          <button class="tiny-button danger" data-action="del-arr" data-root="content" data-key="roleProfiles" data-index="${i}">×</button>
+          ${role.roleId ? btn('open-role-advanced-scope', '⚡ 武器・パーク等を詳細編集', 'primary small', `data-role="${esc(role.roleId)}"`) : ''}
+          ${btn('dup-role-profile', '複製', 'secondary small', `data-index="${i}"`)}
+          <button class="tiny-button danger" data-action="del-role-profile" data-index="${i}" title="この役職を削除">削除</button>
         </div>
       </div>
-      <div class="field-grid four">
-        ${textInput(`${pfx}.roleId`, '役職ID', { mono: true, tip: 'ショップや継承で参照する一意のID（例: medic, sniper）。' })}
+
+      <div class="field-grid three">
+        ${textInput(`${pfx}.roleId`, '役職ID', { mono: true, tip: 'ショップ等で参照する一意のID（例: medic, sniper）。' })}
         ${textInput(`${pfx}.displayName`, '表示名', { tip: 'GUIやチャットに表示される名前。' })}
         ${textInput(`${pfx}.iconMaterial`, 'アイコンMaterial', { mono: true, datalist: 'dl-materials' })}
-        ${selectInput(`${pfx}.parentRoleId`, '継承元役職', parentChoices, { tip: '親役職の簡易数値・武器制限・詳細上書きを継承した上で、この役職の差分を重ねます。' })}
       </div>
-      <div class="field-grid two" style="margin-top:8px">
+      <div class="field-grid" style="margin-top:8px">
         ${textInput(`${pfx}.description`, '説明文', { tip: '役職選択GUIのLoreに表示されます。' })}
-        ${arrayInput(`${pfx}.disabledWeaponIds`, '使用禁止武器ID (カンマ区切り)', { mono: true, tip: 'この役職で装備・購入・発射を制限する武器IDのリスト。' })}
       </div>
-      <div class="subcard" style="margin-top:10px">
-        <div class="subcard-head"><strong>簡易設定（数値補正）</strong></div>
-        <div class="field-grid four">
+
+      <div class="subcard" style="margin-top:12px">
+        <div class="subcard-head">
+          <div>
+            <strong>ステータス補正（簡易設定）</strong>
+            <span class="muted-note" style="margin-left:8px"><span class="mono">${esc(formatRoleModSummary(role.modifiers))}</span></span>
+          </div>
+          ${btn('reset-role-simple-mods', '↺ 数値リセット', 'secondary small', `data-index="${i}"`)}
+        </div>
+        <div class="field-grid three">
           ${numberInput(`${pfx}.modifiers.gunDamageMultiplier`, '銃威力倍率', { step: 0.05, min: 0 })}
           ${numberInput(`${pfx}.modifiers.gunDamageBonus`, '銃威力加算', { step: 0.5 })}
           ${numberInput(`${pfx}.modifiers.meleeDamageMultiplier`, '近接攻撃力倍率', { step: 0.05, min: 0 })}
           ${numberInput(`${pfx}.modifiers.meleeDamageBonus`, '近接攻撃力加算', { step: 0.5 })}
-          ${numberInput(`${pfx}.modifiers.reviveTimeMultiplier`, 'リバイブ時間倍率', { step: 0.05, min: 0.05, tip: '小さいほど速く蘇生できます（例: 0.5 で2倍速）。' })}
           ${numberInput(`${pfx}.modifiers.moveSpeedMultiplier`, '移動速度倍率', { step: 0.05, min: 0.1 })}
+          ${numberInput(`${pfx}.modifiers.reviveTimeMultiplier`, 'リバイブ時間倍率', { step: 0.05, min: 0.05, tip: '小さいほど速く蘇生できます（例: 0.5 で2倍速）。' })}
           ${numberInput(`${pfx}.modifiers.maxHealthMultiplier`, '最大体力倍率', { step: 0.05, min: 0.1 })}
           ${numberInput(`${pfx}.modifiers.maxHealthBonus`, '最大体力加算', { step: 1 })}
           ${numberInput(`${pfx}.modifiers.goldMultiplier`, 'ゴールド取得倍率', { step: 0.05, min: 0 })}
         </div>
       </div>
-      <div class="subcard" style="margin-top:10px">
+
+      <div class="subcard" style="margin-top:12px">
         <div class="subcard-head">
-          <strong>難易度別数値補正（この役職が全難易度で存在したまま、数値だけ難易度ごとに上乗せ）</strong>
-          ${btn('add-role-diff-mod', '＋ 難易度別補正を追加', 'secondary small', `data-role-index="${i}"`)}
+          <div>
+            <strong>初期装備・スロット（この役職専用）</strong>
+            <span class="muted-note" style="margin-left:8px">変更すると自動で詳細上書きに記録されます</span>
+          </div>
+          ${hasAnyQuickLoadout ? btn('clear-role-quick-loadout', '↺ ベースに戻す', 'secondary small', `data-index="${i}"`) : ''}
         </div>
-        ${diffMods.length ? diffMods.map((adj, ai) => {
-          const apfx = `${pfx}.difficultyModifiers.${ai}`;
-          const adjOvCount = Object.keys(adj.overrides || {}).length;
-          return `<div class="subcard" style="margin-top:8px" id="role-diff-mod-${esc(r.roleId || String(i))}-${esc(adj.difficultyId || String(ai))}">
-            <div class="subcard-head">
-              <strong>難易度: ${esc(adj.difficultyId || '未指定')} ${adj.advanced ? `<span class="badge blue">詳細:${adjOvCount}件</span>` : ''}</strong>
-              <div class="inline-actions">
-                ${adj.advanced && r.roleId && adj.difficultyId ? btn('switch-profile-scope', '⚡ 役職×難易度を編集', 'primary small', `data-scope="rolediff:${esc(r.roleId)}:${esc(adj.difficultyId)}"`) : ''}
-                <button class="tiny-button danger" data-action="del-role-diff-mod" data-role-index="${i}" data-adj-index="${ai}">×</button>
-              </div>
-            </div>
-            <div class="field-grid four">
-              ${diffChoices.length ? selectInput(`${apfx}.difficultyId`, '対象難易度', [['', '-- 選択 --'], ...diffChoices]) : textInput(`${apfx}.difficultyId`, '対象難易度ID', { mono: true })}
-              ${numberInput(`${apfx}.modifiers.gunDamageMultiplier`, '銃威力倍率', { step: 0.05, min: 0 })}
-              ${numberInput(`${apfx}.modifiers.meleeDamageMultiplier`, '近接倍率', { step: 0.05, min: 0 })}
-              ${numberInput(`${apfx}.modifiers.reviveTimeMultiplier`, 'リバイブ時間倍率', { step: 0.05, min: 0.05 })}
-              ${numberInput(`${apfx}.modifiers.moveSpeedMultiplier`, '移動速度倍率', { step: 0.05, min: 0.1 })}
-              ${numberInput(`${apfx}.modifiers.maxHealthBonus`, '最大体力加算', { step: 1 })}
-              ${numberInput(`${apfx}.modifiers.goldMultiplier`, 'ゴールド倍率', { step: 0.05, min: 0 })}
-            </div>
-            <div style="margin-top:6px">
-              ${checkInput(`${apfx}.advanced`, 'この難易度での詳細上書きを有効にする', { text: 'ONにして「⚡ 役職×難易度を編集」から変更可能' })}
-            </div>
-          </div>`;
-        }).join('') : '<p class="muted-note">難易度別の追加設定はありません（全難易度で基本設定がそのまま使われます）。</p>'}
+        <div class="field-grid two">
+          <div class="field ${hasInitWeaponOv ? 'field-overridden' : ''}">
+            <div class="field-label"><span class="field-title">初期銃</span></div>
+            ${weaponSelectHtml}
+          </div>
+          <div class="field ${hasInitArmorOv ? 'field-overridden' : ''}">
+            <div class="field-label"><span class="field-title">初期防具 Tier</span></div>
+            ${armorSelectHtml}
+          </div>
+          <div class="field ${hasInitSkillOv ? 'field-overridden' : ''}">
+            <div class="field-label"><span class="field-title">初期スキル</span></div>
+            ${skillSelectHtml}
+          </div>
+          <div class="field ${hasGunSlotsOv ? 'field-overridden' : ''}">
+            <div class="field-label"><span class="field-title">銃スロット (カンマ区切り・空でベース)</span></div>
+            ${gunSlotsInputHtml}
+          </div>
+        </div>
       </div>
-      <div style="margin-top:10px">
-        ${checkInput(`${pfx}.advanced`, 'アドバンスド設定 (詳細変更)', { text: 'この役職専用のMapConfig詳細上書き（武器・スキル・パーク等）を有効にする' })}
+
+      <div class="subcard" style="margin-top:12px">
+        <div class="subcard-head">
+          <div>
+            <strong>使用禁止武器 (${(role.disabledWeaponIds || []).length}件)</strong>
+            <span class="muted-note" style="margin-left:8px">クリックで使用禁止をON/OFF</span>
+          </div>
+        </div>
+        <div class="check-pills">${weaponPillsHtml}</div>
+        ${(unknownDisabled.length || state.detailMode) ? `<div style="margin-top:8px">${arrayInput(`${pfx}.disabledWeaponIds`, '使用禁止武器ID (直接編集・カンマ区切り)', { mono: true })}</div>` : ''}
+      </div>
+
+      <div class="subcard" style="margin-top:12px">
+        <div class="subcard-head">
+          <div>
+            <strong>詳細上書き（武器性能・パーク・スキル・常時ポーション等）</strong>
+            ${role.advanced ? `<span class="badge blue" style="margin-left:6px">ON (${ownOverridesMap.size}項目)</span>` : '<span class="badge" style="margin-left:6px">OFF</span>'}
+          </div>
+          <div class="inline-actions">
+            ${role.roleId ? btn('open-role-advanced-scope', '⚡ 詳細編集モードへ', 'primary small', `data-role="${esc(role.roleId)}"`) : ''}
+            ${role.advanced && ownOverridesMap.size ? btn('clear-role-card-overrides', '↺ 詳細変更を全リセット', 'secondary small', `data-index="${i}"`) : ''}
+          </div>
+        </div>
+        ${checkInput(`${pfx}.advanced`, 'この役職専用の詳細上書きを有効にする', { text: 'ONにすると、役職プロファイルへ切り替えて武器・防具・パーク・スキル等を個別に変更できます' })}
+        ${overrideSummaryHtml}
       </div>
     </div>`;
-  }).join('');
+  }
 
-  return `<div class="page-head">
-      <div><h1>役職 (Roles) ＆ マトリックス</h1><p>全難易度共通の役職プロファイルと、難易度別の数値補正・詳細設定マトリックスを管理します。</p></div>
-      <div class="inline-actions">${btn('add-arr', '＋ 役職追加', 'primary', 'data-root="content" data-key="roleProfiles"')}</div>
-    </div>
-    <div class="card">
-      <div class="field-grid two">
+  return headerHtml + `
+    <div class="card" style="margin-bottom:12px;padding:12px 16px">
+      <div class="field-grid two" style="align-items:end">
         ${selectInput('content.defaultRole', 'デフォルト役職', roleOptions, { tip: 'ゲーム開始時に役職未選択のプレイヤーへ適用される初期役職。' })}
+        <div class="muted-note" style="padding-bottom:6px">※ 役職は全難易度共通で適用されます（難易度設定とは独立して動作します）。</div>
       </div>
     </div>
-    ${roleCardsHtml}
-    <div class="card" id="role-matrix-section">
-      <div class="card-head">
-        <div>
-          <strong>役職 × 難易度 マトリックス表（${isDetailedMatrix ? '詳細変更一覧' : 'サマリー表示'}）</strong>
-          <span class="muted-note" style="margin-left:8px">${isDetailedMatrix ? 'いずれかの役職で変更された全項目をカテゴリ別アコーディオンで比較します' : 'セルをクリックすると該当役職（または詳細編集）へ移動します'}</span>
-        </div>
-        <div class="inline-actions">
-          ${btn('set-role-matrix-mode', 'サマリー表示', isDetailedMatrix ? 'secondary small' : 'primary small', 'data-detailed="0"')}
-          ${btn('set-role-matrix-mode', '詳細変更一覧', isDetailedMatrix ? 'primary small' : 'secondary small', 'data-detailed="1"')}
-        </div>
-      </div>
-      ${matrixHtml}
+    <div class="list-layout">
+      <div class="card"><div class="item-list">${listHtml}</div></div>
+      <div class="form-card">${formHtml}</div>
     </div>`;
 }
 
@@ -5046,9 +4961,10 @@ function renderProgressionView() {
     ['effectPresets', '効果プリセット', contentArr('effectPresets').length],
     ['terrainEffectPresets', '地形演出プリセット', contentArr('terrainEffectPresets').length]
   ];
-  const tabsHtml = `<div class="subtabs">${tabs.map(([k, l, c]) =>
-    `<button class="subtab ${tab === k ? 'active' : ''}" data-action="subtab" data-group="progression" data-tab="${k}">${l} <span class="chip">${c}</span></button>`
-  ).join('')}</div>`;
+  const tabsHtml = `<div class="subtabs">${tabs.map(([k, l, c]) => {
+    const locked = Boolean(state.activeRoleId && ROLE_BLACKLISTED_PROGRESSION_TABS.has(k));
+    return `<button class="subtab ${tab === k ? 'active' : ''} ${locked ? 'subtab-role-locked' : ''}" data-action="subtab" data-group="progression" data-tab="${k}" title="${locked ? '役職では変更不可（マップ共通設定）' : ''}">${locked ? '🔒 ' : ''}${l} <span class="chip">${c}</span></button>`;
+  }).join('')}</div>`;
 
   if (tab === 'armorTiers') {
     const priorityCard = card(
@@ -6339,7 +6255,7 @@ function makeDefaultObject(kind) {
   const mob0 = allMobs()[0]?.mobId || 'normal_zombie';
   const map = {
     difficultyProfiles: () => ({ difficultyId: nextId('diff', contentArr('difficultyProfiles').map(x => x.difficultyId)), mobHealthMultiplier: 1, mobSpeedMultiplier: 1, mobDamageMultiplier: 1, spawnCountMultiplier: 1, advanced: false, overrides: null }),
-    roleProfiles: () => ({ roleId: nextId('role', contentArr('roleProfiles').map(x => x.roleId)), displayName: '新しい役職', description: '', iconMaterial: 'IRON_SWORD', parentRoleId: '', modifiers: defaultRoleModifiers(), difficultyModifiers: [], disabledWeaponIds: [], advanced: false, overrides: null }),
+    roleProfiles: () => ({ roleId: nextId('role', contentArr('roleProfiles').map(x => x.roleId)), displayName: '新しい役職', description: '', iconMaterial: 'IRON_SWORD', modifiers: defaultRoleModifiers(), disabledWeaponIds: [], advanced: false, overrides: null }),
     alwaysActivePotionEffects: () => ({ type: 'SPEED', amplifier: 0 }),
     mobs: () => defaultMob(nextId('mob', contentArr('mobs').map(x => x.mobId))),
     weapons: () => defaultWeapon(nextId('weapon', contentArr('weapons').map(x => x.weaponId))),
@@ -6500,6 +6416,71 @@ function bindDynamic() {
       if (cb.checked) set.add(id); else set.delete(id);
       p.content.initialAreas = [...set];
     });
+  }));
+
+  document.querySelectorAll('[data-toggle-role-disabled-weapon]').forEach(cb => cb.addEventListener('change', () => {
+    const weaponId = cb.dataset.toggleRoleDisabledWeapon;
+    const ri = Number(cb.dataset.roleIndex);
+    mutate(p => {
+      const role = p.content.roleProfiles?.[ri];
+      if (!role) return;
+      const list = Array.isArray(role.disabledWeaponIds) ? [...role.disabledWeaponIds] : [];
+      const key = String(weaponId || '').trim().toLowerCase();
+      const filtered = list.filter(x => String(x || '').trim().toLowerCase() !== key);
+      if (cb.checked) filtered.push(weaponId);
+      role.disabledWeaponIds = filtered;
+    });
+  }));
+
+  document.querySelectorAll('[data-role-quick-ov]').forEach(el => el.addEventListener('change', () => {
+    const key = el.dataset.roleQuickOv;
+    const ri = Number(el.dataset.roleIndex);
+    const raw = el.value;
+    mutate(p => {
+      const role = p.content.roleProfiles?.[ri];
+      if (!role) return;
+      role.overrides = role.overrides ? { ...role.overrides } : {};
+      if (key === 'initialWeaponId') {
+        if (raw === '__BASE__') {
+          delete role.overrides.initialWeaponId;
+          delete role.overrides.initialWeaponIds;
+        } else {
+          role.overrides.initialWeaponId = raw;
+          role.overrides.initialWeaponIds = raw ? [raw] : [];
+          role.advanced = true;
+        }
+      } else if (key === 'initialArmorTier') {
+        if (raw === '__BASE__') {
+          delete role.overrides.initialArmorTier;
+        } else {
+          role.overrides.initialArmorTier = Number(raw) || 0;
+          role.advanced = true;
+        }
+      } else if (key === 'initialSkillId') {
+        if (raw === '__BASE__') {
+          delete role.overrides.initialSkillId;
+        } else {
+          role.overrides.initialSkillId = raw;
+          role.advanced = true;
+        }
+      } else if (key === 'initialGunSlots') {
+        const trimmed = raw.trim();
+        if (!trimmed) {
+          delete role.overrides.initialGunSlots;
+        } else {
+          const parts = trimmed.split(',').map(s => Number(s.trim())).filter(n => Number.isInteger(n) && n >= 1 && n <= 36);
+          role.overrides.initialGunSlots = parts;
+          role.advanced = true;
+        }
+      }
+      if (!Object.keys(role.overrides).length) {
+        role.overrides = null;
+      }
+    });
+    if (state.activeRoleId) {
+      rebuildActiveProjectView();
+      render();
+    }
   }));
 
   document.querySelectorAll('[data-toggle-gun-slot]').forEach(cb => cb.addEventListener('change', () => {
@@ -6743,20 +6724,7 @@ document.addEventListener('click', e => {
     pushHistory();
     if (state.activeRoleId) {
       const role = findRoleProfile(state.baseProject, state.activeRoleId);
-      if (role) {
-        if (state.activeDifficultyId) {
-          role.difficultyModifiers ??= [];
-          let adj = role.difficultyModifiers.find(a => a.difficultyId === state.activeDifficultyId);
-          if (!adj) {
-            adj = { difficultyId: state.activeDifficultyId, modifiers: defaultRoleModifiers(), advanced: true, overrides: null };
-            role.difficultyModifiers.push(adj);
-          } else {
-            adj.advanced = true;
-          }
-        } else {
-          role.advanced = true;
-        }
-      }
+      if (role) role.advanced = true;
     } else if (state.activeDifficultyId) {
       const prof = (state.baseProject.content.difficultyProfiles || []).find(d => d.difficultyId === state.activeDifficultyId);
       if (prof) prof.advanced = true;
@@ -6768,75 +6736,137 @@ document.addEventListener('click', e => {
   }
   if (act === 'reset-role-overrides') {
     if (!state.activeRoleId || !state.baseProject) return;
-    const label = state.activeDifficultyId ? `${state.activeRoleId} × ${state.activeDifficultyId}` : state.activeRoleId;
-    if (!window.confirm(`「${label}」の専用変更（overrides）をすべてリセットしますか？`)) return;
+    if (!window.confirm(`役職「${state.activeRoleId}」の専用変更（overrides）をすべてリセットしますか？`)) return;
     pushHistory();
     const role = findRoleProfile(state.baseProject, state.activeRoleId);
-    if (role) {
-      if (state.activeDifficultyId) {
-        const adj = (role.difficultyModifiers || []).find(a => a.difficultyId === state.activeDifficultyId);
-        if (adj) adj.overrides = null;
-      } else {
-        role.overrides = null;
-      }
-    }
+    if (role) role.overrides = null;
     rebuildActiveProjectView();
-    toast(`「${label}」の専用変更をリセットしました。`, 'ok');
+    toast(`役職「${state.activeRoleId}」の専用変更をリセットしました。`, 'ok');
     render();
     return;
   }
-  if (act === 'add-role-diff-mod') {
-    const ri = Number(el.dataset.roleIndex);
-    const diffs = (state.baseProject?.content?.difficultyProfiles || []).map(d => d.difficultyId).filter(Boolean);
+  if (act === 'nav-jump') {
+    const targetView = el.dataset.view;
+    if (targetView) {
+      state.view = targetView;
+      render();
+    }
+    return;
+  }
+  if (act === 'select-role') {
+    state.selectedIndices.roles = Number(el.dataset.index);
+    render();
+    return;
+  }
+  if (act === 'add-role-profile') {
+    mutate(p => {
+      p.content.roleProfiles ??= [];
+      const item = makeDefaultObject('roleProfiles');
+      p.content.roleProfiles.push(item);
+      state.selectedIndices.roles = p.content.roleProfiles.length - 1;
+    });
+    toast('新しい役職を追加しました。', 'ok');
+    return;
+  }
+  if (act === 'dup-role-profile') {
+    const ri = Number(el.dataset.index);
+    mutate(p => {
+      const list = p.content.roleProfiles || [];
+      const src = list[ri];
+      if (!src) return;
+      const copy = clone(src);
+      copy.roleId = nextId(`${src.roleId || 'role'}_copy`, list.map(x => x.roleId));
+      copy.displayName = `${src.displayName || src.roleId || '役職'} (複製)`;
+      list.splice(ri + 1, 0, copy);
+      state.selectedIndices.roles = ri + 1;
+    });
+    toast('役職を複製しました。', 'ok');
+    return;
+  }
+  if (act === 'del-role-profile') {
+    const ri = Number(el.dataset.index);
+    const target = contentArr('roleProfiles')[ri];
+    if (!target) return;
+    if (!window.confirm(`役職「${target.displayName || target.roleId || ri}」を削除しますか？`)) return;
+    mutate(p => {
+      const list = p.content.roleProfiles || [];
+      const removed = list.splice(ri, 1)[0];
+      if (removed && state.activeRoleId === removed.roleId) {
+        state.activeRoleId = '';
+      }
+      state.selectedIndices.roles = Math.max(0, Math.min(ri, list.length - 1));
+    });
+    rebuildActiveProjectView();
+    render();
+    toast('役職を削除しました。', 'ok');
+    return;
+  }
+  if (act === 'reset-role-simple-mods') {
+    const ri = Number(el.dataset.index);
     mutate(p => {
       const role = p.content.roleProfiles?.[ri];
       if (!role) return;
-      role.difficultyModifiers ??= [];
-      const used = new Set(role.difficultyModifiers.map(a => a.difficultyId));
-      const nextDiff = diffs.find(d => !used.has(d)) || diffs[0] || 'normal';
-      role.difficultyModifiers.push({ difficultyId: nextDiff, modifiers: defaultRoleModifiers(), advanced: false, overrides: null });
+      role.modifiers = defaultRoleModifiers();
     });
+    toast('ステータス補正を初期値にリセットしました。', 'ok');
     return;
   }
-  if (act === 'del-role-diff-mod') {
-    const ri = Number(el.dataset.roleIndex);
-    const ai = Number(el.dataset.adjIndex);
-    mutate(p => { p.content.roleProfiles?.[ri]?.difficultyModifiers?.splice(ai, 1); });
+  if (act === 'clear-role-quick-loadout') {
+    const ri = Number(el.dataset.index);
+    mutate(p => {
+      const role = p.content.roleProfiles?.[ri];
+      if (!role || !role.overrides) return;
+      const ov = { ...role.overrides };
+      delete ov.initialWeaponId;
+      delete ov.initialWeaponIds;
+      delete ov.initialArmorTier;
+      delete ov.initialSkillId;
+      delete ov.initialGunSlots;
+      role.overrides = Object.keys(ov).length ? ov : null;
+    });
+    if (state.activeRoleId) {
+      rebuildActiveProjectView();
+      render();
+    }
+    toast('初期装備・スロットの上書きをベース設定に戻しました。', 'ok');
     return;
   }
-  if (act === 'set-role-matrix-mode') {
-    state.roleMatrixDetailed = el.dataset.detailed === '1';
+  if (act === 'clear-role-card-overrides') {
+    const ri = Number(el.dataset.index);
+    const role = contentArr('roleProfiles')[ri];
+    if (!role) return;
+    if (!window.confirm(`役職「${role.displayName || role.roleId}」の詳細上書き（overrides）をすべてリセットしますか？`)) return;
+    mutate(p => {
+      const target = p.content.roleProfiles?.[ri];
+      if (target) target.overrides = null;
+    });
+    rebuildActiveProjectView();
     render();
+    toast('役職の詳細上書きをリセットしました。', 'ok');
     return;
   }
-  if (act === 'focus-role-cell') {
-    if (e.target.closest('details, summary')) return;
+  if (act === 'open-role-advanced-scope') {
     const roleId = el.dataset.role || '';
-    const diffId = el.dataset.diff || '';
-    const base = state.baseProject || state.project;
-    const role = findRoleProfile(base, roleId);
-    if (!diffId) {
-      if (role && role.advanced) {
-        switchProfileScope(`role:${roleId}`);
-        return;
-      }
-      document.querySelector(`#role-card-${CSS.escape(roleId)}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      return;
+    if (!roleId || !state.baseProject) return;
+    const role = findRoleProfile(state.baseProject, roleId);
+    if (!role) return;
+    let enabledNow = false;
+    if (!role.advanced) {
+      pushHistory();
+      role.advanced = true;
+      enabledNow = true;
     }
-    const existing = (role?.difficultyModifiers || []).find(a => a.difficultyId === diffId);
-    if (existing?.advanced) {
-      switchProfileScope(`rolediff:${roleId}:${diffId}`);
-      return;
-    }
-    if (!existing && role) {
-      mutate(p => {
-        const target = findRoleProfile(p, roleId);
-        if (!target) return;
-        target.difficultyModifiers ??= [];
-        target.difficultyModifiers.push({ difficultyId: diffId, modifiers: defaultRoleModifiers(), advanced: false, overrides: null });
-      });
-    }
-    document.querySelector(`#role-diff-mod-${CSS.escape(roleId)}-${CSS.escape(diffId)}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    state.activeRoleId = roleId;
+    state.activeDifficultyId = '';
+    if (state.view === 'roles') state.view = 'weapons';
+    rebuildActiveProjectView();
+    toast(
+      enabledNow
+        ? `役職「${roleId}」の詳細上書きを有効にして編集モードへ移動しました。`
+        : `役職「${roleId}」の詳細編集モードへ切り替えました。`,
+      'ok'
+    );
+    render();
     return;
   }
   if (act === 'reset-difficulty-overrides') {
@@ -6903,6 +6933,7 @@ document.addEventListener('click', e => {
       const [item] = arrRef.splice(idx, 1);
       arrRef.splice(next, 0, item);
       if (key === 'rounds') state.selectedIndices.rounds = next;
+      if (key === 'roleProfiles') state.selectedIndices.roles = next;
     });
     return;
   }
@@ -7565,11 +7596,8 @@ function showJson() {
   </section></div>`;
 }
 
-document.querySelector('#difficultyScopeSelect')?.addEventListener('change', e => {
-  setScopePair(e.target.value || '', state.activeRoleId);
-});
-document.querySelector('#roleScopeSelect')?.addEventListener('change', e => {
-  setScopePair(state.activeDifficultyId, e.target.value || '');
+document.querySelector('#profileScopeSelect')?.addEventListener('change', e => {
+  switchProfileScope(e.target.value || '');
 });
 
 function buildDefaultVictoryCondition(type, project) {
