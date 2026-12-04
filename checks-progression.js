@@ -26,6 +26,7 @@ window.ZombiesChecks.progression = function (ctx) {
   const skillIds = new Set([...arr(c.skills), ...arr(shared.skills)].map(sk => str(sk.skillId)).filter(Boolean));
   const powerUpIds = new Set([...arr(c.powerUps), ...arr(shared.powerUps)].map(p => str(p.powerUpId)).filter(Boolean));
   const presetIds = new Set([...arr(c.effectPresets), ...arr(shared.effectPresets)].map(p => str(p.presetId)).filter(Boolean));
+  const roleIds = new Set(arr(c.roleProfiles).map(r => str(r.roleId)).filter(Boolean));
   const allExclusionIds = new Set([...weaponIds, ...perkIds, ...skillIds]);
 
   const hasIdCI = (set, target) => {
@@ -144,6 +145,8 @@ window.ZombiesChecks.progression = function (ctx) {
       if (targetId && !hasIdCI(powerUpIds, targetId)) warn(`${label} condition POWERUP_ACTIVE references unknown powerUpId: ${targetId}`, view);
     } else if (MOB_CONDS.has(nodeType)) {
       if (targetId && !hasIdCI(mobIds, targetId)) warn(`${label} condition ${nodeType} references unknown mobId: ${targetId}`, view);
+    } else if (nodeType === 'HAS_ROLE' || nodeType === 'TEAM_ROLE_COUNT') {
+      if (targetId && !hasIdCI(roleIds, targetId)) err(`${label} condition ${nodeType} references missing roleId: ${targetId}`, view);
     }
   }
 
