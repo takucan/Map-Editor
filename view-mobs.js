@@ -3,6 +3,24 @@
 // 3. Mobs
 // ---------------------------------------------------------------------------
 function renderMobs() {
+  const tab = state.subtabs.mobs || 'mobs';
+  const tabsHtml = `<div class="subtabs">
+    <button class="subtab ${tab === 'mobs' ? 'active' : ''}" data-action="subtab" data-group="mobs" data-tab="mobs">モブ定義 <span class="chip">${contentArr('mobs').length}</span></button>
+    <button class="subtab ${tab === 'motionStyles' ? 'active' : ''}" data-action="subtab" data-group="mobs" data-tab="motionStyles">カスタムモーション <span class="chip">${contentArr('motionStyles').length}</span></button>
+  </div>`;
+  if (tab === 'motionStyles') {
+    return renderEntityCollection({
+      root: 'content',
+      key: 'motionStyles',
+      idKey: 'styleId',
+      nameKey: 'displayName',
+      icon: '〰',
+      title: 'カスタムモーションスタイル',
+      desc: '複数ステップや数式速度を組み合わせた独自の移動・攻撃モーションを作成し、モブへ割り当てられます。',
+      prefixHtml: tabsHtml,
+      renderForm: (st, i) => renderMotionStyleForm(st, i)
+    });
+  }
   return renderEntityCollection({
     root: 'content',
     key: 'mobs',
@@ -11,10 +29,152 @@ function renderMobs() {
     icon: '♟',
     title: 'モブ定義',
     desc: '体力・速度・装備・特殊能力・ラウンド補正などをGUIで細かく設定できます。',
+    prefixHtml: tabsHtml,
     sharedList: state.shared.mobs,
     sharedLabel: '共有モブ定義 (globals/mobs.json)',
     renderForm: (m, i) => renderMobForm(m, i)
   });
+}
+
+function renderMotionStyleForm(st, i) {
+  const pfx = `content.motionStyles.${i}`;
+  const steps = st.steps || [];
+  const presetBar = `<div class="subcard" style="padding:8px 10px;margin-bottom:10px">
+    <div class="inline-actions" style="flex-wrap:wrap;gap:6px;align-items:center">
+      <span style="font-size:12px;opacity:.8">ワンクリック雛形:</span>
+      ${btn('apply-motion-style-preset', '⚡ 溜め→高速突進', 'secondary small', `data-path="${pfx}" data-preset="telegraph_dash"`)}
+      ${btn('apply-motion-style-preset', '🌀 軌道旋回', 'secondary small', `data-path="${pfx}" data-preset="orbit_strafe"`)}
+      ${btn('apply-motion-style-preset', '👻 背後ワープ強襲', 'secondary small', `data-path="${pfx}" data-preset="behind_blink"`)}
+      ${btn('apply-motion-style-preset', '🦋 空中ホバー波状', 'secondary small', `data-path="${pfx}" data-preset="hover_wave"`)}
+      ${btn('apply-motion-style-preset', '⚔ フェイント2連', 'secondary small', `data-path="${pfx}" data-preset="feint_zigzag"`)}
+    </div>
+  </div>`;
+
+  const stepCards = steps.map((sp, si) => {
+    const spfx = `${pfx}.steps.${si}`;
+    const kind = String(sp.kind || 'IMPULSE').toUpperCase();
+    const isTelegraph = kind === 'STOP_TELEGRAPH';
+    const isFormula = kind === 'FORMULA_VELOCITY';
+    const isTeleport = kind === 'TELEPORT';
+    const isVec = !isTelegraph && !isFormula && !isTeleport;
+    const isBlend = !isTelegraph && !isTeleport && String(sp.mode || 'SET').toUpperCase() === 'BLEND';
+    const soundOn = isSoundSet(sp.sound);
+    const partOn = isParticleSet(sp.particle);
+    const partColor = isColorableParticle(sp.particle, sp.particleColor);
+    const partDust = isDustSizedParticle(sp.particle);
+    return `<div class="subcard">
+      <div class="subcard-head">
+        <strong>ステップ #${si + 1}: ${esc(kind)} (${Number(sp.durationTicks || 1)}t)</strong>
+        <div class="inline-actions">
+          <button class="tiny-button" data-action="move-nested-arr" data-path="${pfx}.steps" data-index="${si}" data-dir="-1" title="上へ"${si === 0 ? ' disabled' : ''}>↑</button>
+          <button class="tiny-button" data-action="move-nested-arr" data-path="${pfx}.steps" data-index="${si}" data-dir="1" title="下へ"${si === steps.length - 1 ? ' disabled' : ''}>↓</button>
+          <button class="tiny-button danger" data-action="del-nested-arr" data-path="${pfx}.steps" data-index="${si}">×</button>
+        </div>
+      </div>
+      <div class="field-grid four">
+        ${selectInput(`${spfx}.kind`, '動きの種類', ENUMS.motionStepKind)}
+        ${!isTeleport ? numberInput(`${spfx}.durationTicks`, '継続時間 (tick)', { min: 1, hint: ticks(sp.durationTicks) }) : ''}
+        ${!isTelegraph ? checkInput(`${spfx}.faceTarget`, 'ターゲット基準', { default: true, text: '毎tickターゲット方向を追従' }) : ''}
+        ${isTeleport ? checkInput(`${spfx}.safeCheck`, '安全チェック', { default: true, text: '壁・窒息を避けて移動' }) : ''}
+        ${!isTelegraph && !isTeleport ? selectInput(`${spfx}.mode`, '速度適用モード', ENUMS.motionVelocityMode) : ''}
+        ${isBlend ? numberInput(`${spfx}.blendFactor`, '補間率 (0.05〜1.0)', { min: 0.05, max: 1.0, step: 0.05 }) : ''}
+        ${!isTelegraph && !isTeleport ? checkInput(`${spfx}.keepVelocityY`, '落下速度(Y)を維持', { text: '垂直速度を上書きしない' }) : ''}
+        ${(isVec || isTeleport) ? numberInput(`${spfx}.forward`, '前後 (forward)', { step: 0.1 }) : ''}
+        ${(isVec || isTeleport) ? numberInput(`${spfx}.right`, '左右 (right)', { step: 0.1 }) : ''}
+        ${(isVec || isTeleport) ? numberInput(`${spfx}.up`, '上下 (up)', { step: 0.1 }) : ''}
+        ${!isTelegraph ? checkInput(`${spfx}.alternateRight`, '左右交互反転', { text: '左右方向を交互に反転' }) : ''}
+        ${!isTelegraph && !isTeleport && sp.alternateRight && Number(sp.durationTicks || 1) > 1 ? numberInput(`${spfx}.flipIntervalTicks`, '反転間隔 (tick)', { min: 1, hint: ticks(sp.flipIntervalTicks) }) : ''}
+      </div>
+      ${isFormula ? `<div class="field-grid three" style="margin-top:8px">
+        ${textInput(`${spfx}.forwardExpr`, '前進式 (forwardExpr)', { mono: true, placeholder: '0.24' })}
+        ${textInput(`${spfx}.rightExpr`, '右方向式 (rightExpr)', { mono: true, placeholder: 'sin(step_sec*4)*0.28' })}
+        ${textInput(`${spfx}.upExpr`, '上方向式 (upExpr)', { mono: true, placeholder: '0.04 + cos(step_sec*5)*0.06' })}
+      </div>
+      <p class="muted-note" style="margin-top:4px">変数: <code>dist</code>(距離), <code>hp_ratio</code>(HP割合), <code>power</code>, <code>sign</code>(±1), <code>step_tick</code>, <code>step_sec</code>, <code>on_ground</code>, <code>los</code>, <code>alive_ticks</code></p>` : ''}
+      <div class="field-grid four" style="margin-top:8px">
+        ${textInput(`${spfx}.sound`, '開始サウンド', { mono: true, datalist: 'dl-sounds', placeholder: '空欄でなし' })}
+        ${soundOn ? numberInput(`${spfx}.soundVolume`, '音量', { min: 0, step: 0.1 }) : ''}
+        ${soundOn ? numberInput(`${spfx}.soundPitch`, 'ピッチ (0.5-2.0)', { min: 0.5, max: 2.0, step: 0.1 }) : ''}
+        ${textInput(`${spfx}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', placeholder: '空欄でなし' })}
+        ${partOn ? numberInput(`${spfx}.particleCount`, '粒子数', { min: 1, max: 64 }) : ''}
+        ${partColor ? colorInput(`${spfx}.particleColor`, '粒子色') : ''}
+        ${partDust ? numberInput(`${spfx}.particleSize`, '粒子サイズ', { min: 0.05, max: 4.0, step: 0.1 }) : ''}
+      </div>
+    </div>`;
+  }).join('');
+
+  return `${presetBar}
+  ${segment('基本設定', `
+    <div class="field-grid three">
+      ${textInput(`${pfx}.styleId`, 'スタイルID', { mono: true, tip: 'モブのモーション設定から参照するID。' })}
+      ${textInput(`${pfx}.displayName`, '表示名', { tip: 'エディタ上での分かりやすい名前。' })}
+      ${textInput(`${pfx}.description`, 'メモ・説明', { tip: 'どんな動きかのメモ。' })}
+      ${checkInput(`${pfx}.loop`, 'ループ再生', { text: '終了後に待機せず先頭から繰り返す' })}
+      ${!st.loop ? numberInput(`${pfx}.defaultIntervalTicks`, '既定間隔 (tick)', { min: 5, hint: ticks(st.defaultIntervalTicks) }) : ''}
+      ${numberInput(`${pfx}.defaultPower`, '既定強度倍率', { min: 0.1, max: 4.0, step: 0.1 })}
+    </div>
+  `)}
+  <div class="section-title" style="margin-top:12px">
+    <div><h2>ステップ列 (${steps.length})</h2><p>上から順番に実行されます</p></div>
+    ${btn('add-nested-arr', '＋ ステップ追加', 'secondary small', `data-path="${pfx}.steps" data-kind="motionStep"`)}
+  </div>
+  ${stepCards || '<div class="muted-row">ステップがありません。上のボタンか雛形から追加してください。</div>'}`;
+}
+
+function renderMobMotionRulesEditor(pfx, rules) {
+  const list = rules || [];
+  const customIds = new Set(contentArr('motionStyles').filter(s => s && s.styleId).map(s => String(s.styleId).toUpperCase()));
+  const rows = list.map((r, ri) => {
+    const rpfx = `${pfx}.motionRules.${ri}`;
+    const styleVal = String(r.style || 'LEAP_CHASE').toUpperCase();
+    const isCustom = customIds.has(styleVal);
+    const usesInterval = isCustom || ['LEAP_CHASE', 'ZIGZAG', 'CHARGE_DASH', 'HOPPING', 'BLINK_STEP'].includes(styleVal);
+    const condBadges = [
+      r.exclusive ? '排他' : '同時',
+      `優先:${Number(r.priority || 0)}`,
+      (Number(r.minHealthPercent || 0) > 0 || Number(r.maxHealthPercent ?? 100) < 100) ? `HP:${r.minHealthPercent ?? 0}〜${r.maxHealthPercent ?? 100}%` : '',
+      (Number(r.minDistance || 0) > 0 || Number(r.maxDistance || 0) > 0) ? `距離:${r.minDistance || 0}〜${r.maxDistance || '∞'}m` : ''
+    ].filter(Boolean).join(' · ');
+    return `<div class="subcard">
+      <div class="subcard-head">
+        <strong>ルール #${ri + 1}: ${esc(r.label || r.style || 'LEAP_CHASE')} <span class="hint">(${esc(condBadges)})</span></strong>
+        <div class="inline-actions">
+          <button class="tiny-button" data-action="move-nested-arr" data-path="${pfx}.motionRules" data-index="${ri}" data-dir="-1" title="上へ"${ri === 0 ? ' disabled' : ''}>↑</button>
+          <button class="tiny-button" data-action="move-nested-arr" data-path="${pfx}.motionRules" data-index="${ri}" data-dir="1" title="下へ"${ri === list.length - 1 ? ' disabled' : ''}>↓</button>
+          <button class="tiny-button danger" data-action="del-nested-arr" data-path="${pfx}.motionRules" data-index="${ri}">×</button>
+        </div>
+      </div>
+      <div class="field-grid four">
+        ${selectInput(`${rpfx}.style`, 'モーションスタイル', motionStyleChoices(false))}
+        ${textInput(`${rpfx}.label`, 'ルール名 (任意)', { placeholder: '低HP時ダッシュ / 遠距離ジグザグ' })}
+        ${numberInput(`${rpfx}.priority`, '優先度', { step: 1 })}
+        ${checkInput(`${rpfx}.exclusive`, '排他 (他ルールを止める)', { text: '発動時は後続ルールをスキップ' })}
+        ${usesInterval ? numberInput(`${rpfx}.intervalTicks`, '発動間隔 (tick)', { min: 5, hint: ticks(r.intervalTicks) }) : ''}
+        ${styleVal !== 'STANDARD' ? numberInput(`${rpfx}.power`, '強度倍率', { min: 0.1, max: 4.0, step: 0.1 }) : ''}
+        ${styleVal === 'STRAFE_RANGED' ? numberInput(`${rpfx}.preferredRange`, '適正距離 (m)', { min: 2, max: 32, step: 0.5 }) : ''}
+        ${numberInput(`${rpfx}.chance`, '発動確率 (0〜1)', { min: 0, max: 1, step: 0.05 })}
+      </div>
+      ${accordion(`mob:mrule:cond:${pfx}:${ri}`, '発動条件 (距離・HP%・視線・汎用条件)', `
+        <div class="field-grid four">
+          ${numberInput(`${rpfx}.minDistance`, '最小距離 (m)', { min: 0, step: 0.5 })}
+          ${numberInput(`${rpfx}.maxDistance`, '最大距離 (m / 0=無制限)', { min: 0, step: 0.5 })}
+          ${numberInput(`${rpfx}.minHealthPercent`, '最小HP (%)', { min: 0, max: 100, step: 5 })}
+          ${numberInput(`${rpfx}.maxHealthPercent`, '最大HP (%)', { min: 0, max: 100, step: 5 })}
+          ${triBoolInput(`${rpfx}.requireOnGround`, '接地状態')}
+          ${triBoolInput(`${rpfx}.requireLineOfSight`, '視線通過')}
+          ${triBoolInput(`${rpfx}.targetLookingAtMob`, '敵がこちらを向いている')}
+          ${numberInput(`${rpfx}.minAliveTicks`, '最小生存時間 (tick)', { min: 0 })}
+          ${numberInput(`${rpfx}.maxAliveTicks`, '最大生存時間 (0=無制限)', { min: 0 })}
+        </div>
+        ${renderConditionEditor(`${rpfx}.condition`, r.condition, '追加条件 (変数・ラウンド等)', '条件一致時にこのモーションを実行', false)}
+      `, { compact: true, defaultOpen: false })}
+    </div>`;
+  }).join('');
+  return `<div class="section-title" style="margin-top:10px">
+    <div><h2>行動モーションルール (${list.length})</h2><p>条件を満たすルールを複数同時に重ね掛けできます（排他ONで優先度順に1つだけ切替）</p></div>
+    ${btn('add-nested-arr', '＋ ルール追加', 'secondary small', `data-path="${pfx}.motionRules" data-kind="mobMotionRule"`)}
+  </div>
+  ${rows || '<div class="muted-row">ルールなし（上の基本モーションスタイルのみ使用）。</div>'}`;
 }
 
 function defaultMobGunAttack() {
@@ -55,7 +215,7 @@ function renderMobGunEditor(gunPath, gun) {
   return `
     <div class="field-grid three" style="margin-top:8px">
       ${selectInput(`${gunPath}.weaponId`, '使用する銃', [['', '-- カスタム (銃IDなし) --'], ...weaponChoices(true)], { tip: '選択した銃の見た目・性能（-1/空欄の項目）を継承して撃ちます。' })}
-      ${checkInput(`${gunPath}.equipWeaponInHand`, '銃を手に持つ', { text: 'スポーン時にメインハンドに自動装備', tip: '選択した銃のアイテムをゾンビの右手に持たせます。' })}
+      ${g.weaponId ? checkInput(`${gunPath}.equipWeaponInHand`, '銃を手に持つ', { text: 'スポーン時にメインハンドに自動装備', tip: '選択した銃のアイテムをゾンビの右手に持たせます。' }) : ''}
       ${selectInput(`${gunPath}.targetMode`, 'ターゲット方式', ['NEAREST', 'ALL'], { tip: 'NEAREST=最寄りの生存プレイヤー1人、ALL=射程内の全員。' })}
       ${checkInput(`${gunPath}.requireLineOfSight`, '視線判定', { text: '視線が通る時のみ射撃', tip: '壁越しに撃たないようにします。' })}
     </div>
@@ -146,9 +306,9 @@ function renderMobItemEditor(prefix, title, slotMap, slots, subtitle = '', mobId
       <div class="field-grid three">
         ${textInput(`${prefix}.${slot}.material`, '素材', { mono: true, datalist: 'dl-materials', tip: '装備アイテムのMaterial名。' })}
         ${textInput(`${prefix}.${slot}.displayName`, '表示名', { tip: '任意のアイテム表示名。' })}
-        ${(String(item.material || '').toUpperCase().startsWith('LEATHER_') || Boolean(item.leatherColor)) ? textInput(`${prefix}.${slot}.leatherColor`, '革防具カラー (#RRGGBB)', { mono: true, placeholder: '#000000', tip: '革防具の場合の16進カラーコード。' }) : ''}
+        ${String(item.material || '').toUpperCase().startsWith('LEATHER_') ? textInput(`${prefix}.${slot}.leatherColor`, '革防具カラー (#RRGGBB)', { mono: true, placeholder: '#000000', tip: '革防具の染色カラーコード（#RRGGBB）。' }) : ''}
         ${numberInput(`${prefix}.${slot}.customModelData`, 'CustomModelData', { nullable: true, min: 0, tip: 'リソースパック用ID。空欄で未使用。' })}
-        ${(String(item.material || '').toUpperCase() === 'PLAYER_HEAD' || Boolean(item.headTexture)) ? textInput(`${prefix}.${slot}.headTexture`, 'Skullテクスチャ', { mono: true, tip: 'PLAYER_HEAD用のテクスチャ。UUID / プレイヤー名 / Base64 / textures.minecraft.net / 任意の画像直リンクURL（MineSkin自動変換）に対応。' }) : ''}
+        ${String(item.material || '').toUpperCase() === 'PLAYER_HEAD' ? textInput(`${prefix}.${slot}.headTexture`, 'Skullテクスチャ', { mono: true, tip: 'PLAYER_HEAD用のテクスチャ。UUID / プレイヤー名 / Base64 / 画像URLに対応。' }) : ''}
         ${checkInput(`${prefix}.${slot}.glint`, 'エンチャント輝き', { text: '光らせる', tip: 'エンチャントオーラを付与します。' })}
         ${checkInput(`${prefix}.${slot}.unbreakable`, '耐久無限', { text: '耐久減らない', tip: '通常true。' })}
       </div>
@@ -175,7 +335,11 @@ const ABILITY_CARD_META = {
   TELEPORT_TO_TARGET: { title: 'テレポート', triggers: ['TICK', 'DAMAGE'], tip: 'ターゲットの近くへ瞬間移動します。' },
   FIRE_TRAIL: { title: '炎の足跡', triggers: ['TICK'], tip: '移動した足元に炎を残します。' },
   ACCELERATE: { title: '被弾加速', triggers: ['DAMAGE'], tip: 'ダメージを受けると移動速度が一時上昇します。' },
-  DISGUISE_PLAYERS_AS_ZOMBIE: { title: 'ゾンビ擬態', triggers: ['TICK', 'ATTACK', 'DAMAGE'], tip: '対象プレイヤーを他プレイヤーからゾンビ見た目にします。' }
+  DISGUISE_PLAYERS_AS_ZOMBIE: { title: 'ゾンビ擬態', triggers: ['TICK', 'ATTACK', 'DAMAGE'], tip: '対象プレイヤーを他プレイヤーからゾンビ見た目にします。' },
+  LUNGE: { title: '飛びかかり突進', triggers: ['TICK', 'DAMAGE'], tip: 'ターゲット方向へ高速で飛びかかります。' },
+  PULL_TARGET: { title: '引き寄せ', triggers: ['TICK', 'ATTACK', 'DAMAGE'], tip: '周囲のプレイヤーを自分の方へ引き寄せます。' },
+  SHOCKWAVE_JUMP: { title: '跳躍衝撃波', triggers: ['TICK', 'DAMAGE'], tip: 'ジャンプと同時に周囲へ衝撃波ダメージを与えます。' },
+  BACKSTEP: { title: '後方ステップ', triggers: ['TICK', 'DAMAGE', 'ATTACK'], tip: 'ターゲットから距離を取るため後方へ素早く跳び退きます。' }
 };
 
 function abilityTargetChoices(type, trigger) {
@@ -214,7 +378,7 @@ function renderAbilityCard(ab, prefix, onDeleteAttr) {
   const isTick = trig === 'TICK';
   const targetChoices = abilityTargetChoices(t, trig);
   const currentTargetMode = (ab.targetMode || (trig === 'ATTACK' ? 'ATTACK_TARGET' : trig === 'DAMAGE' ? 'ATTACKER' : 'NEAREST')).toUpperCase();
-  const showRadius = ['EXPLOSION', 'DAMAGE_AREA', 'SUMMON_DECOYS'].includes(t) ||
+  const showRadius = ['EXPLOSION', 'DAMAGE_AREA', 'SUMMON_DECOYS', 'PULL_TARGET', 'SHOCKWAVE_JUMP'].includes(t) ||
     (['POTION_EFFECT', 'IGNITE_TARGET', 'DISGUISE_PLAYERS_AS_ZOMBIE'].includes(t) && ['ALL', 'NEAREST'].includes(currentTargetMode));
 
   return `<div class="subcard">
@@ -225,11 +389,11 @@ function renderAbilityCard(ab, prefix, onDeleteAttr) {
     <div class="field-grid three">
       ${triggerControl}
       ${numberInput(`${prefix}.chance`, '発動確率 (0.0〜1.0)', { min: 0, max: 1, step: 0.05, default: 1.0, tip: 'トリガー発生後に実際に発動する確率（1.0 = 100%、0.25 = 25%）。' })}
-      ${isTick ? numberInput(`${prefix}.cooldownTicks`, '発動間隔 (tick)', { min: 0, hint: ticks(ab.cooldownTicks), tip: '再発動までの基本間隔（tick）。' }) : ''}
-      ${isTick ? numberInput(`${prefix}.cooldownRandomTicks`, '間隔ランダム幅 (tick)', { min: 0, hint: ticks(ab.cooldownRandomTicks), tip: '基本間隔に 0〜指定値 tick のランダムな揺らぎを加えます。' }) : ''}
+      ${isTick ? numberInput(`${prefix}.cooldownTicks`, '発動間隔 (tick)', { min: 0, hint: ticks(ab.cooldownTicks), tip: '再発動までの基本間隔（20tick=1秒）。' }) : ''}
+      ${isTick && Number(ab.cooldownTicks || 0) > 0 ? numberInput(`${prefix}.cooldownRandomTicks`, '間隔ランダム幅 (tick)', { min: 0, hint: ticks(ab.cooldownRandomTicks), tip: '基本間隔に 0〜指定値 tick のランダムな揺らぎを加えます。' }) : ''}
       ${targetChoices ? selectInput(`${prefix}.targetMode`, '対象プレイヤー', targetChoices, { tip: 'この能力を適用するプレイヤー対象を選びます。' }) : ''}
       ${showRadius ? numberInput(`${prefix}.radius`, t === 'SUMMON_DECOYS' ? '出現半径' : '範囲半径', { min: 0, step: 0.5, tip: t === 'SUMMON_DECOYS' ? '偽物を周囲に散らす半径（ブロック）。' : '効果範囲の半径（ブロック）。' }) : ''}
-      ${['EXPLOSION', 'DAMAGE_AREA', 'BEAM', 'GUN_SHOT', 'FIRE_TRAIL', 'PROJECTILE_BURST'].includes(t) ? numberInput(`${prefix}.damage`, 'ダメージ', { min: -1, step: 0.5, tip: '与えるダメージ量（GUN_SHOT時は -1 で銃の設定を使用）。' }) : ''}
+      ${['EXPLOSION', 'DAMAGE_AREA', 'BEAM', 'GUN_SHOT', 'FIRE_TRAIL', 'PROJECTILE_BURST', 'SHOCKWAVE_JUMP'].includes(t) ? numberInput(`${prefix}.damage`, 'ダメージ', { min: -1, step: 0.5, tip: '与えるダメージ量（GUN_SHOT時は -1 で銃の設定を使用）。' }) : ''}
       ${['IGNITE_TARGET', 'POTION_EFFECT', 'FIRE_TRAIL', 'ACCELERATE', 'DISGUISE_PLAYERS_AS_ZOMBIE', 'SUMMON_DECOYS'].includes(t) ? numberInput(`${prefix}.durationTicks`, t === 'SUMMON_DECOYS' ? '偽物の持続時間' : '持続時間', { min: 0, hint: ticks(ab.durationTicks), tip: t === 'SUMMON_DECOYS' ? '偽物が自動で消滅するまでの時間（tick）。' : '効果の持続時間（tick）。' }) : ''}
       ${t === 'DISGUISE_PLAYERS_AS_ZOMBIE' ? checkInput(`${prefix}.persistAfterDeath`, '撃破後も持続', { text: '発動元ゾンビが倒されても維持する', tip: 'ON（既定）でゾンビが倒されても効果時間終了まで擬態が持続します。OFFにすると発動元ゾンビの撃破時に即解除されます。' }) : ''}
       ${t === 'POTION_EFFECT' ? textInput(`${prefix}.effect`, 'ポーション効果', { mono: true, datalist: 'dl-potions', tip: 'PotionEffectType名（例: SLOWNESS, BLINDNESS）。' }) : ''}
@@ -247,6 +411,8 @@ function renderAbilityCard(ab, prefix, onDeleteAttr) {
       ${t === 'GUN_SHOT' ? numberInput(`${prefix}.explosionDamage`, '爆発ダメージ (-1で銃の設定)', { min: -1, step: 0.5, tip: '着弾爆発のダメージ。0で通常ダメージと同値、-1で銃の設定を継承。' }) : ''}
       ${t === 'GUN_SHOT' ? numberInput(`${prefix}.soundVolume`, '音量 (-1で銃の設定)', { min: -1, step: 0.05, tip: '射撃音の音量。-1で銃の設定を継承。' }) : ''}
       ${t === 'GUN_SHOT' ? numberInput(`${prefix}.soundPitch`, 'ピッチ (-1で銃の設定)', { min: -1, max: 2, step: 0.05, tip: '射撃音の高さ（0.5〜2.0）。-1で銃の設定を継承。' }) : ''}
+      ${['LUNGE', 'PULL_TARGET', 'SHOCKWAVE_JUMP', 'BACKSTEP'].includes(t) ? numberInput(`${prefix}.amount`, '跳躍・引き寄せ強度', { step: 0.1, tip: '移動速度や引き寄せ/跳躍の強さ（0.8〜2.0程度が目安）。' }) : ''}
+      ${['LUNGE', 'BACKSTEP'].includes(t) ? numberInput(`${prefix}.distance`, '発動距離 (ブロック)', { min: 0, step: 0.5, tip: 'ターゲットとの距離がこの条件に合う時に発動します。' }) : ''}
       ${t === 'ACCELERATE' ? numberInput(`${prefix}.amount`, '速度加算量', { step: 0.01, tip: '被弾ごとに加算される移動速度。' }) : ''}
       ${t === 'ACCELERATE' ? numberInput(`${prefix}.maxValue`, '最大速度上限', { step: 0.01, tip: '加速後の移動速度の上限。' }) : ''}
       ${['BEAM', 'GUN_SHOT', 'TELEPORT_TO_TARGET'].includes(t) ? numberInput(`${prefix}.distance`, '有効距離', { min: -1, step: 1, tip: '射程やテレポート反応距離（GUN_SHOT時は -1 で銃の射程）。' }) : ''}
@@ -295,24 +461,29 @@ function renderMobForm(m, i) {
     </div>
   </div>`).join('');
 
-  const isMannequin = String(m.entityType || '').toUpperCase() === 'MANNEQUIN' || m.skinUuid || m.mimicRandomPlayer || m.belowName;
+  const isMannequin = String(m.entityType || '').toUpperCase() === 'MANNEQUIN';
   const showSlimeSize = isSlimeSizedEntity(m.entityType, m.size);
-  const showNameTagAlways = m.showNameTag !== false;
+  const showNameTagAlways = m.showNameTag !== false && (m.showNameTag === true || Boolean(m.nameTag) || (isMannequin && m.mimicRandomPlayer));
+  const aiVal = String(m.aiType || 'ZOMBIE').toUpperCase();
+  const isNoAi = aiVal === 'NO_AI';
+  const targetVal = String(m.targetRule || 'NEAREST_ALIVE').toUpperCase();
+  const motionVal = String(m.motionStyle || 'STANDARD').toUpperCase();
+  const usesMotionInterval = ['LEAP_CHASE', 'ZIGZAG', 'CHARGE_DASH', 'HOPPING', 'BLINK_STEP'].includes(motionVal);
 
   const basicBody = `
   ${segment('識別・見た目・ネームタグ', `
     <div class="field-grid three">
       ${textInput(`${pfx}.mobId`, 'モブID', { mono: true, tip: 'ウェーブや召喚で参照する一意ID。' })}
       ${textInput(`${pfx}.displayName`, '表示名', { tip: 'ボスバー・メッセージ等に使う名前（&色コード可）。' })}
-      ${textInput(`${pfx}.entityType`, 'EntityType', { mono: true, datalist: 'dl-entities', tip: 'スポーンする生存EntityType（ZOMBIE, HUSK, WOLF, BLAZE, MANNEQUIN等）。MANNEQUIN を指定するとプレイヤー見た目でゾンビAIとして動きます。' })}
-      ${isMannequin ? textInput(`${pfx}.skinUuid`, 'マネキンスキン', { mono: true, placeholder: 'UUID / 名前 / Base64 / URL / RANDOM_PLAYER', tip: 'MANNEQUIN用スキン。UUID / プレイヤー名 / Base64 / textures.minecraft.net / 任意の画像直リンクURL（MineSkin自動変換） / RANDOM_PLAYER に対応。' }) : ''}
-      ${(String(m.entityType || '').toUpperCase() === 'MANNEQUIN' || m.mimicRandomPlayer) ? checkInput(`${pfx}.mimicRandomPlayer`, '参加プレイヤー模倣', { text: '参加中のランダムなプレイヤーをコピー', tip: 'ONにすると、参加中のランダムなプレイヤーのスキン・ネームタグ・belownameをマネキンに反映します。' }) : ''}
-      ${(String(m.entityType || '').toUpperCase() === 'MANNEQUIN' || m.belowName) ? textInput(`${pfx}.belowName`, 'マネキン BelowName', { tip: 'MANNEQUINのネームタグ下に表示するテキスト（&色コード、{player}可）。空欄時は模倣プレイヤーのbelownameを使用。' }) : ''}
+      ${textInput(`${pfx}.entityType`, 'EntityType', { mono: true, datalist: 'dl-entities', tip: 'スポーンする生存EntityType（ZOMBIE, HUSK, WOLF, MANNEQUIN等）。MANNEQUINでプレイヤー見た目になります。' })}
+      ${isMannequin && !m.mimicRandomPlayer ? textInput(`${pfx}.skinUuid`, 'マネキンスキン', { mono: true, placeholder: 'UUID / 名前 / Base64 / URL / RANDOM_PLAYER', tip: 'MANNEQUINに適用するスキン（UUID・プレイヤー名・Base64・URL・RANDOM_PLAYER対応）。' }) : ''}
+      ${isMannequin ? checkInput(`${pfx}.mimicRandomPlayer`, '参加プレイヤー模倣', { text: '参加中のランダムなプレイヤーをコピー', tip: 'ONにすると参加中のランダムなプレイヤーの見た目と名前をコピーします。' }) : ''}
+      ${isMannequin ? textInput(`${pfx}.belowName`, 'マネキン BelowName', { tip: 'MANNEQUINのネームタグ下に表示するサブ文字（&色コード、{player}可）。' }) : ''}
       ${numberInput(`${pfx}.scale`, 'サイズ倍率', { min: 0.1, step: 0.1, tip: '見た目のスケール倍率（標準1.0）。' })}
-      ${showSlimeSize ? numberInput(`${pfx}.size`, 'Slime系サイズ (-1で自動)', { min: -1, tip: 'スライム/マグマキューブ用サイズ。通常モブは-1。' }) : ''}
-      ${textInput(`${pfx}.nameTag`, 'ネームタグ', { tip: '頭上に表示するネームタグ（&色コード、{player}, {displayName}, {mobId}可）。空欄時はshowNameTag設定に従います。' })}
-      ${triBoolInput(`${pfx}.showNameTag`, 'ネームタグ表示', { tip: '未指定(自動)ではnameTag指定時やMANNEQUINランダムプレイヤー模倣時に表示します。' })}
-      ${showNameTagAlways ? checkInput(`${pfx}.nameTagAlwaysVisible`, 'ネームタグ常時表示', { text: '遠距離からでもネームタグを表示する', tip: 'ONで視線を合わせていなくてもネームタグが表示されます (isCustomNameVisible)。' }) : ''}
+      ${showSlimeSize ? numberInput(`${pfx}.size`, 'Slime系サイズ (-1で自動)', { min: -1, tip: 'スライム/マグマキューブ用サイズ。-1で自動。' }) : ''}
+      ${textInput(`${pfx}.nameTag`, 'ネームタグ', { tip: '頭上に表示するネームタグ（&色コード、{player}, {displayName}, {mobId}可）。' })}
+      ${triBoolInput(`${pfx}.showNameTag`, 'ネームタグ表示', { tip: '未指定(自動)ではnameTag指定時やMANNEQUIN模倣時に表示します。' })}
+      ${showNameTagAlways ? checkInput(`${pfx}.nameTagAlwaysVisible`, 'ネームタグ常時表示', { text: '遠距離からでもネームタグを表示する', tip: 'ONにすると視線を合わせていなくても常時表示されます。' }) : ''}
     </div>
   `)}
   ${segment('戦闘・行動・報酬', `
@@ -321,20 +492,16 @@ function renderMobForm(m, i) {
       ${numberInput(`${pfx}.movementSpeed`, '移動速度', { min: 0, step: 0.01, tip: '通常ゾンビは0.23程度。' })}
       ${numberInput(`${pfx}.attackDamage`, '攻撃力', { min: 0, step: 0.5, tip: '近接攻撃ダメージ（ハート0.5個=1.0）。' })}
       ${numberInput(`${pfx}.goldReward`, '撃破報酬 Gold', { min: 0, tip: '倒したプレイヤーに付与されるGold。' })}
-      ${selectInput(`${pfx}.targetRule`, 'ターゲット規則', ENUMS.mobTargetRule, { tip: [
-        '誰・どこを狙うかの規則:',
-        '• NEAREST_ALIVE: 最寄りの生存プレイヤー',
-        '• LOWEST_HEALTH: 残りHPが最小の生存プレイヤー',
-        '• RANDOM_ALIVE: ランダムな生存プレイヤー',
-        '• NEAREST_OBJECTIVE: 最寄りのゾンビ目標地点',
-        '• LOWEST_HEALTH_OBJECTIVE: 残りHP最小のゾンビ目標地点',
-        '• NEAREST_PLAYER_OR_OBJECTIVE: プレイヤーと目標地点のうち最寄り',
-        '• NONE: 自動ターゲットしない'
-      ].join('\n') })}
-      ${selectInput(`${pfx}.targetTiming`, 'ターゲット更新タイミング', ENUMS.mobTargetTiming, { tip: 'ALWAYS: 常に最適な対象へ切り替えます。\nON_SPAWN: スポーン時点の対象を固定し、倒された/破壊された場合のみ再選定します。' })}
-      ${selectInput(`${pfx}.aiType`, 'AIタイプ', ENUMS.mobAiType, { tip: 'モブの移動・行動AIの種類です。\n・VANILLA: 通常のバニラAI\n・CUSTOM_CHASE: マップのAIノード経路を辿って追跡\n・NO_AI: その場から動かず固定配置\n・BOSS: ボス用AI' })}
+      ${selectInput(`${pfx}.targetRule`, 'ターゲット規則', ENUMS.mobTargetRule, { tip: '誰を狙うかの規則。NONEにすると自動ターゲットしません。' })}
+      ${targetVal !== 'NONE' ? selectInput(`${pfx}.targetTiming`, 'ターゲット更新タイミング', ENUMS.mobTargetTiming, { tip: 'ALWAYS=常に最適対象へ切替 / ON_SPAWN=出現時の対象を固定。' }) : ''}
+      ${selectInput(`${pfx}.aiType`, 'AIタイプ', ENUMS.mobAiType, { tip: 'VANILLA=通常AI / CUSTOM_CHASE=AIノード経路追跡 / NO_AI=不動 / BOSS=ボスAI。' })}
+      ${!isNoAi ? selectInput(`${pfx}.motionStyle`, '基本モーションスタイル', motionStyleChoices(true)) : ''}
+      ${!isNoAi && usesMotionInterval ? numberInput(`${pfx}.motionIntervalTicks`, 'モーション間隔 (tick)', { min: 5 }) : ''}
+      ${!isNoAi && motionVal !== 'STANDARD' ? numberInput(`${pfx}.motionPower`, 'モーション強度倍率', { min: 0.1, max: 4.0, step: 0.1 }) : ''}
+      ${!isNoAi && motionVal === 'STRAFE_RANGED' ? numberInput(`${pfx}.preferredRange`, '適正距離 (STRAFE用)', { min: 2, max: 32, step: 0.5 }) : ''}
       ${numberInput(`${pfx}.despawnTicks`, '自動消滅時間', { min: 0, hint: ticks(m.despawnTicks), tip: '0で無効。正の値で指定tick後に自動消滅。' })}
     </div>
+    ${!isNoAi ? renderMobMotionRulesEditor(pfx, m.motionRules) : ''}
   `)}`;
 
   const flagCount = [m.baby, m.silent, m.glowing, m.persistentFire, hookSet.has('FIRE_IMMUNE'), m.boss, m.ignoreArmorDefense].filter(Boolean).length + (m.immuneWeaponEffectsFrom || []).length + (m.immunePotionEffects || []).length + (m.tags || []).length;
@@ -538,11 +705,11 @@ function renderMobForm(m, i) {
           <button class="tiny-button danger" data-action="toggle-mob-sub" data-mob="${i}" data-field="powerUpDrop">×</button>
         </div>
         <div class="field-grid three">
-          ${numberInput(`${pfx}.powerUpDrop.chance`, 'ドロップ確率 (0.0〜1.0)', { min: 0, max: 1, step: 0.05, tip: '撃破時にパワーアップをドロップする確率（例: 0.15 = 15%、1.0 = 100%確定）。' })}
-          ${arrayInput(`${pfx}.powerUpDrop.powerUpIds`, '落とすパワーアップID (空で全体から抽選)', { mono: true, tip: 'このモブが落とすパワーアップIDをカンマ区切りで指定します。空欄時は有効な全パワーアップから dropWeight で重み付き抽選します。' })}
-          ${arrayInput(`${pfx}.powerUpDrop.allowedWaves`, '落とすウェーブ番号 (空で全ウェーブ)', { mono: true, numeric: true, placeholder: '例: 1, 2', tip: 'ドロップ可能なウェーブ番号をカンマ区切りで指定します。空欄で全ウェーブ対象。' })}
-          ${numberInput(`${pfx}.powerUpDrop.minRound`, '開始ラウンド', { min: 1 })}
-          ${numberInput(`${pfx}.powerUpDrop.maxRound`, '終了ラウンド', { min: 1 })}
+          ${numberInput(`${pfx}.powerUpDrop.chance`, 'ドロップ確率 (0.0〜1.0)', { min: 0, max: 1, step: 0.05, tip: '撃破時にパワーアップをドロップする確率（0でドロップなし、1.0で100%確定）。' })}
+          ${Number(m.powerUpDrop.chance || 0) > 0 ? arrayInput(`${pfx}.powerUpDrop.powerUpIds`, '落とすパワーアップID (空で全体から抽選)', { mono: true, tip: '落とすパワーアップID（カンマ区切り）。空欄時は有効な全種から抽選。' }) : ''}
+          ${Number(m.powerUpDrop.chance || 0) > 0 ? arrayInput(`${pfx}.powerUpDrop.allowedWaves`, '落とすウェーブ番号 (空で全ウェーブ)', { mono: true, numeric: true, placeholder: '例: 1, 2', tip: 'ドロップ可能なウェーブ番号（カンマ区切り）。空欄で全ウェーブ対象。' }) : ''}
+          ${Number(m.powerUpDrop.chance || 0) > 0 ? numberInput(`${pfx}.powerUpDrop.minRound`, '開始ラウンド', { min: 1, tip: 'このラウンド以降のみドロップします。' }) : ''}
+          ${Number(m.powerUpDrop.chance || 0) > 0 ? numberInput(`${pfx}.powerUpDrop.maxRound`, '終了ラウンド', { min: 1, tip: 'このラウンドまでドロップします。' }) : ''}
         </div>
       </div>`);
     }
@@ -555,7 +722,11 @@ function renderMobForm(m, i) {
       ['DISGUISE_PLAYERS_AS_ZOMBIE', 'ゾンビ擬態', '対象プレイヤーを他プレイヤーからゾンビ見た目にします'],
       ['SUMMON_DECOYS', '偽物召喚', 'イリュージョナーのように自身の周囲へ偽物を複数体召喚します'],
       ['SPAWN_MOBS_TICK', '定期召喚', '生存中に一定間隔で周囲に別モブを召喚します'],
-      ['SPAWN_AT_TARGET', '着弾時召喚', '弾命中時や死亡時にターゲットの足元へ別モブを召喚します']
+      ['SPAWN_AT_TARGET', '着弾時召喚', '弾命中時や死亡時にターゲットの足元へ別モブを召喚します'],
+      ['LUNGE', '飛びかかり突進', 'ターゲット方向へ高速で飛びかかります'],
+      ['PULL_TARGET', '引き寄せ', '周囲のプレイヤーを自分の方へ引き寄せます'],
+      ['SHOCKWAVE_JUMP', '跳躍衝撃波', 'ジャンプと同時に周囲へ衝撃波ダメージを与えます'],
+      ['BACKSTEP', '後方ステップ', 'ターゲットから距離を取るため後方へ跳び退きます']
     ].map(([presetKey, label, tipText]) => btn('add-mob-ability-preset', `＋ ${label}`, 'secondary small', `data-mob="${i}" data-preset="${presetKey}" title="${esc(tipText)}"`))
      .join('');
     const addMobModuleButtons = [

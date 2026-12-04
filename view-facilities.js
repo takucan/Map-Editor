@@ -17,7 +17,8 @@ function renderFacilitiesView() {
     ['roundTerrainEvents', 'ラウンド地形イベント', spatialArr('roundTerrainEvents').length],
     ['breachZones', '侵入敗北ゾーン', spatialArr('breachZones').length],
     ['zombieObjectives', 'ゾンビ目標地点', spatialArr('zombieObjectives').length],
-    ['turretAssets', 'タレットアセット', spatialArr('turretAssets').length]
+    ['turretAssets', 'タレットアセット', spatialArr('turretAssets').length],
+    ['mountedTurrets', '固定砲台 (機関銃)', spatialArr('mountedTurrets').length]
   ];
   const tabsHtml = `<div class="subtabs">${tabs.map(([k, l, c]) =>
     `<button class="subtab ${tab === k ? 'active' : ''}" data-action="subtab" data-group="facilities" data-tab="${k}">${l} <span class="chip">${c}</span></button>`
@@ -36,7 +37,8 @@ function renderFacilitiesView() {
     roundTerrainEvents: { key: 'roundTerrainEvents', idKey: 'eventId', nameKey: 'eventId', icon: '◷', desc: '指定ラウンド開始時に地形を自動出現させるイベントを設定します。', render: renderRoundTerrainEventForm },
     breachZones: { key: 'breachZones', idKey: 'zoneId', nameKey: 'displayName', icon: '🚨', desc: '指定した範囲にモブが合計N体進入すると敗北する防衛ラインを設定します。', render: renderBreachZoneForm },
     zombieObjectives: { key: 'zombieObjectives', idKey: 'objectiveId', nameKey: 'displayName', icon: '🎯', desc: '体力の概念を持つゾンビの攻撃目標地点（コア・拠点）を設定します。', render: renderZombieObjectiveForm },
-    turretAssets: { key: 'turretAssets', idKey: 'assetId', nameKey: 'displayName', icon: '🔫', desc: 'Display/ArmorStand群から登録したタレット外観アセットと発砲ポイントを管理します。', render: renderTurretAssetForm }
+    turretAssets: { key: 'turretAssets', idKey: 'assetId', nameKey: 'displayName', icon: '🔫', desc: 'Display/ArmorStand群から登録したタレット外観アセットと発砲ポイントを管理します。', render: renderTurretAssetForm },
+    mountedTurrets: { key: 'mountedTurrets', idKey: 'turretId', nameKey: 'displayName', icon: '🎯', desc: 'プレイヤーが座って視点移動で照準・連射できる固定砲台（機関銃）を設定します。', render: renderMountedTurretForm }
   };
   const cfg = configs[tab] || configs.shops;
   let extraGuide = '';
@@ -87,7 +89,7 @@ function renderShopForm(s, i) {
     ${t === 'REPAIR' ? selectInput(`${pfx}.weaponId`, '対象武器ID限定 (空で全種)', [['', '-- すべての武器/近接を対象 --'], ...weaponChoices(true)], { tip: '特定の銃だけ修理できる専用作業台にしたい場合に指定します。' }) : ''}
   </div>
   ${t === 'ARMOR' && isUpgrade ? '<p class="muted-note" style="margin-top:8px">※購入モードが UPGRADE のため、防具Tier番号の指定は無視され、「パーク・スキル・防具 → 防具Tier」の順番通りに次の段階が販売されます。</p>' : ''}
-  ${t === 'ARMOR' && (!hasArmorTiers || (!isUpgrade && hasDirectArmorPieces)) ? `<div class="subcard" style="margin-top:10px"><div class="subcard-head"><strong>直指定防具パーツ (armorTiers未使用時のみ有効)</strong></div>${hasArmorTiers ? '<p class="muted-note" style="margin-bottom:8px">※現在「防具Tier」定義が存在するため、この直指定パーツは実行時に無視されます（防具Tier側を使用してください）。</p>' : ''}<div class="field-grid four">
+  ${t === 'ARMOR' && !hasArmorTiers ? `<div class="subcard" style="margin-top:10px"><div class="subcard-head"><strong>直指定防具パーツ (armorTiers未使用時のみ有効)</strong></div><div class="field-grid four">
     ${textInput(`${pfx}.armorPieces.helmet`, '頭', { mono: true, datalist: 'dl-materials' })}
     ${textInput(`${pfx}.armorPieces.chestplate`, '胴', { mono: true, datalist: 'dl-materials' })}
     ${textInput(`${pfx}.armorPieces.leggings`, '脚', { mono: true, datalist: 'dl-materials' })}
@@ -97,7 +99,7 @@ function renderShopForm(s, i) {
   ${hologramFields(`${pfx}.hologram`)}
   ${accordion(`sec:shop:cond:${i}`, '購入条件・購入時ストーリーアクション (変数連動)', `
     ${renderConditionEditor(`${pfx}.condition`, s.condition, '購入条件 (変数・役職・ドア等)', '条件一致時のみ購入可能', false)}
-    <div class="field-grid one" style="margin-top:8px">${textInput(`${pfx}.conditionDeniedMessage`, '条件未達メッセージ (空で既定)', { placeholder: '&cまだ購入条件を満たしていません。' })}</div>
+    ${s.condition ? `<div class="field-grid one" style="margin-top:8px">${textInput(`${pfx}.conditionDeniedMessage`, '条件未達メッセージ (空で既定)', { placeholder: '&cまだ購入条件を満たしていません。' })}</div>` : ''}
     ${typeof renderStoryActionList === 'function' ? renderStoryActionList(`${pfx}.onPurchaseActions`, s.onPurchaseActions, '購入成功時の実行アクション') : ''}
   `, {
     compact: true,
@@ -121,7 +123,7 @@ function renderPowerSwitchForm(sw, i) {
   ${hologramFields(`${pfx}.hologram`)}
   ${accordion(`sec:power:cond:${i}`, '起動条件・電源ON時ストーリーアクション (変数連動)', `
     ${renderConditionEditor(`${pfx}.condition`, sw.condition, '起動条件 (変数・役職等)', '条件一致時のみ電源ON可能', false)}
-    <div class="field-grid one" style="margin-top:8px">${textInput(`${pfx}.conditionDeniedMessage`, '条件未達メッセージ (空で既定)', { placeholder: '&cヒューズが足りません。' })}</div>
+    ${sw.condition ? `<div class="field-grid one" style="margin-top:8px">${textInput(`${pfx}.conditionDeniedMessage`, '条件未達メッセージ (空で既定)', { placeholder: '&cヒューズが足りません。' })}</div>` : ''}
     ${typeof renderStoryActionList === 'function' ? renderStoryActionList(`${pfx}.onEnableActions`, sw.onEnableActions, '電源ON時の実行アクション') : ''}
   `, { compact: true, badge: (sw.condition || (sw.onEnableActions || []).length) ? '設定あり' : 'なし', badgeActive: Boolean(sw.condition || (sw.onEnableActions || []).length), defaultOpen: false })}`;
 }
@@ -271,7 +273,7 @@ function renderTeamMachineForm(tm, i) {
     ${renderEffectCuesEditor(`${pfx}.options.${oi}`, o.effectCues, '追加演出キュー')}
     ${accordion(`sec:tm:opt:${i}:${oi}:story`, '使用条件・使用時ストーリーアクション (変数連動)', `
       ${renderConditionEditor(`${pfx}.options.${oi}.condition`, o.condition, '使用条件 (変数・役職等)', '条件一致時のみ購入可能', false)}
-      <div class="field-grid one" style="margin-top:8px">${textInput(`${pfx}.options.${oi}.conditionDeniedMessage`, '条件未達メッセージ (空で既定)')}</div>
+      ${o.condition ? `<div class="field-grid one" style="margin-top:8px">${textInput(`${pfx}.options.${oi}.conditionDeniedMessage`, '条件未達メッセージ (空で既定)')}</div>` : ''}
       ${typeof renderStoryActionList === 'function' ? renderStoryActionList(`${pfx}.options.${oi}.onUseActions`, o.onUseActions, '使用時の実行アクション') : ''}
     `, { compact: true, badge: (o.condition || (o.onUseActions || []).length) ? '設定あり' : 'なし', badgeActive: Boolean(o.condition || (o.onUseActions || []).length), defaultOpen: false })}
   </div>`;
@@ -336,7 +338,7 @@ function renderLuckyChestForm(ch, i) {
   ${hologramFields(`${pfx}.hologram`)}
   ${accordion(`sec:chest:cond:${i}`, '使用条件・抽選時ストーリーアクション (変数連動)', `
     ${renderConditionEditor(`${pfx}.condition`, ch.condition, '使用条件 (変数・役職等)', '条件一致時のみ抽選可能', false)}
-    <div class="field-grid one" style="margin-top:8px">${textInput(`${pfx}.conditionDeniedMessage`, '条件未達メッセージ (空で既定)')}</div>
+    ${ch.condition ? `<div class="field-grid one" style="margin-top:8px">${textInput(`${pfx}.conditionDeniedMessage`, '条件未達メッセージ (空で既定)')}</div>` : ''}
     ${typeof renderStoryActionList === 'function' ? renderStoryActionList(`${pfx}.onRollActions`, ch.onRollActions, '抽選開始時の実行アクション') : ''}
   `, { compact: true, badge: (ch.condition || (ch.onRollActions || []).length) ? '設定あり' : 'なし', badgeActive: Boolean(ch.condition || (ch.onRollActions || []).length), defaultOpen: false })}`;
 }
@@ -373,57 +375,12 @@ function renderLeaderboardForm(lb, i) {
 }
 
 function renderScriptedActionsList(actions, prefix, listKey) {
-  const rows = (actions || []).map((a, ai) => {
-    const t = (a.type || 'MESSAGE').toUpperCase();
-    return `<div class="subcard">
-      <div class="subcard-head"><strong>アクション #${ai + 1}: ${esc(t)}</strong>
-        <button class="tiny-button danger" data-action="del-nested-arr" data-path="${prefix}.${listKey}" data-index="${ai}">×</button>
-      </div>
-      <div class="field-grid three">
-        ${selectInput(`${prefix}.${listKey}.${ai}.type`, 'アクション種別', ENUMS.scriptedActionType, { tip: [
-          'スクリプト発動時に実行するアクション:',
-          '• MESSAGE: チャットメッセージを送信',
-          '• GOLD: 固定額のゴールドを増減（負数で減少）',
-          '• RANDOM_GOLD: 指定範囲のランダムゴールドを付与',
-          '• POTION: ポーション効果を付与',
-          '• TELEPORT: 指定座標へテレポート',
-          '• SOUND: 効果音を再生',
-          '• TITLE: 画面中央にタイトル・サブタイトルを表示',
-          '• TERRAIN_PLACE: 地形（壁・橋・アセット）を設置',
-          '• TERRAIN_TOGGLE: 押すたびに設置/撤去を切替（跳ね橋に最適）',
-          '• TERRAIN_REVERT: 指定IDの地形を強制撤去'
-        ].join('\n') })}
-        ${numberInput(`${prefix}.${listKey}.${ai}.delayTicks`, '遅延時間', { min: 0, hint: ticks(a.delayTicks) })}
-        ${t === 'MESSAGE' ? textInput(`${prefix}.${listKey}.${ai}.message`, 'メッセージ', { span: 2 }) : ''}
-        ${t === 'GOLD' ? numberInput(`${prefix}.${listKey}.${ai}.amount`, 'Gold変化量', {}) : ''}
-        ${t === 'RANDOM_GOLD' ? numberInput(`${prefix}.${listKey}.${ai}.minAmount`, '最小Gold', { min: 0 }) : ''}
-        ${t === 'RANDOM_GOLD' ? numberInput(`${prefix}.${listKey}.${ai}.maxAmount`, '最大Gold', { min: 0 }) : ''}
-        ${t === 'POTION' ? textInput(`${prefix}.${listKey}.${ai}.effect`, 'ポーション', { mono: true, datalist: 'dl-potions' }) : ''}
-        ${t === 'POTION' ? numberInput(`${prefix}.${listKey}.${ai}.durationTicks`, '持続tick', { min: 1 }) : ''}
-        ${t === 'POTION' ? numberInput(`${prefix}.${listKey}.${ai}.amplifier`, 'レベル (0=Lv1)', { min: 0 }) : ''}
-        ${t === 'SOUND' ? textInput(`${prefix}.${listKey}.${ai}.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds' }) : ''}
-        ${t === 'TITLE' ? textInput(`${prefix}.${listKey}.${ai}.title`, 'タイトル') : ''}
-        ${t === 'TITLE' ? textInput(`${prefix}.${listKey}.${ai}.subtitle`, 'サブタイトル') : ''}
-        ${['SET_VAR', 'ADD_VAR', 'SUB_VAR', 'TOGGLE_VAR'].includes(t) ? textInput(`${prefix}.${listKey}.${ai}.variableKey`, '対象変数キー', { mono: true, datalist: 'dl-variables', placeholder: 'flag_switch / count' }) : ''}
-        ${t === 'SET_VAR' ? textInput(`${prefix}.${listKey}.${ai}.variableValue`, '代入する値', { placeholder: '1 / true / route_a' }) : ''}
-        ${t === 'ADD_VAR' || t === 'SUB_VAR' ? numberInput(`${prefix}.${listKey}.${ai}.amount`, t === 'ADD_VAR' ? '加算値' : '減算値', { step: 1 }) : ''}
-        ${['SET_VAR', 'ADD_VAR', 'SUB_VAR', 'TOGGLE_VAR'].includes(t) ? selectInput(`${prefix}.${listKey}.${ai}.variableScope`, 'スコープ (空で既定)', [['', '-- 既定 --'], ['ARENA', 'ARENA (チーム共通)'], ['PLAYER', 'PLAYER (個人別)']]) : ''}
-      </div>
-      ${t === 'TELEPORT' ? locationEditor(`${prefix}.${listKey}.${ai}.destination`, 'テレポート先座標', a.destination) : ''}
-      ${['TERRAIN_PLACE', 'TERRAIN_TOGGLE', 'TERRAIN_REVERT', 'TERRAIN_ACTIVATE'].includes(t) ? (() => {
-        const terrainChoices = [['', '-- 直接設定 (カスタム) --'], ...spatialArr('terrains').map(tr => [tr.specId, `${tr.specId}${tr.displayName ? ` (${tr.displayName})` : ''}`])];
-        const linkedId = String(a.terrainId || '').trim();
-        const linkedObj = linkedId ? spatialArr('terrains').find(tr => tr.specId === linkedId) : null;
-        return `<div class="field-grid two" style="margin-top:8px">
-          ${selectInput(`${prefix}.${listKey}.${ai}.terrainId`, '結びつける地形 (terrainId)', terrainChoices, { tip: '「地形定義」タブ（またはゲーム内エディタの地形スコープ）で登録した地形を選びます。複数のスイッチから同じ地形を操作できます。' })}
-        </div>` + (linkedId
-          ? `<div class="muted-row">✓ 登録済み地形 <strong>${esc(linkedObj?.displayName || linkedId)}</strong> (<code>${esc(linkedId)}</code>) に結び付け中（範囲やブロック等の設定は「地形定義」タブで編集します）</div>`
-          : renderTerrainSpecEditor(`${prefix}.${listKey}.${ai}.terrain`, a.terrain || defaultTerrainSpecObj()));
-      })() : ''}
-    </div>`;
-  }).join('');
-  return `<div class="section-title"><div><h2>${listKey === 'actions' ? '通常/正解アクション' : '不正解アクション'} (${(actions || []).length})</h2></div>${btn('add-nested-arr', '＋ アクション追加', 'secondary small', `data-path="${prefix}.${listKey}" data-kind="scriptedAction"`)}</div>
-  ${rows || '<div class="muted-row">アクションなし。</div>'}`;
+  return renderStoryActionList(
+    `${prefix}.${listKey}`,
+    actions,
+    listKey === 'actions' ? '通常/正解アクション' : '不正解アクション',
+    { allowInlineTerrain: true }
+  );
 }
 
 function renderScriptedForm(sc, i) {
@@ -439,6 +396,8 @@ function renderScriptedForm(sc, i) {
     ${numberInput(`${pfx}.cooldownTicks`, 'クールダウン (tick)', { min: 0, hint: ticks(sc.cooldownTicks) })}
     ${numberInput(`${pfx}.interactionRange`, '反応距離', { min: 0.5, step: 0.5 })}
     ${selectInput(`${pfx}.oneTimeScope`, '1回制限スコープ', ENUMS.oneTimeScope, { tip: '実行回数の制限範囲:\n• NONE: 制限なし（何度でも実行可能・トグルスイッチ向け）\n• ARENA: 1ゲーム中に誰かが1回実行すると終了\n• PLAYER: 各プレイヤーにつき1回まで実行可能' })}
+    ${numberInput(`${pfx}.maxUses`, '最大実行回数 (0=既定/1回)', { min: 0 })}
+    ${(String(sc.oneTimeScope || 'NONE').toUpperCase() !== 'NONE' || Number(sc.maxUses || 0) > 0) ? checkInput(`${pfx}.resetLimitOnRound`, 'ラウンドごとリセット', { text: '毎ラウンド回数をリセット' }) : ''}
     ${textInput(`${pfx}.randomGroup`, 'ランダムグループID (任意)', { mono: true, tip: '複数の選択肢をランダムに切り替えたいときに同じグループIDを入力します。' })}
     ${checkInput(`${pfx}.showHologram`, 'ホログラム表示', { text: 'スイッチ位置に案内表示' })}
     ${sc.showHologram === true ? textInput(`${pfx}.hologramTitle`, 'ホログラムタイトル (任意)') : ''}
@@ -446,7 +405,7 @@ function renderScriptedForm(sc, i) {
   ${locationEditor(`${pfx}.location`, '反応座標', sc.location)}
   ${accordion(`sec:scripted:cond:${i}`, '発動条件 (変数・役職・ドア等)', `
     ${renderConditionEditor(`${pfx}.condition`, sc.condition, 'スイッチ発動条件', '条件一致時のみ起動可能', false)}
-    <div class="field-grid one" style="margin-top:8px">${textInput(`${pfx}.conditionDeniedMessage`, '条件未達メッセージ (空で既定)', { placeholder: '&cこのスイッチはまだ作動しません。' })}</div>
+    ${sc.condition ? `<div class="field-grid one" style="margin-top:8px">${textInput(`${pfx}.conditionDeniedMessage`, '条件未達メッセージ (空で既定)', { placeholder: '&cこのスイッチはまだ作動しません。' })}</div>` : ''}
   `, { compact: true, badge: sc.condition ? '条件あり' : 'なし', badgeActive: Boolean(sc.condition), defaultOpen: Boolean(sc.condition) })}
   ${renderScriptedActionsList(sc.actions, pfx, 'actions')}
   ${accordion(`sec:scripted:wrong:${i}`, '不正解アクション', renderScriptedActionsList(sc.wrongActions, pfx, 'wrongActions'), {
@@ -620,7 +579,8 @@ function renderTerrainSpecEditor(pfx, spec, opts = {}) {
         ${textInput(`${pfx}.damageStages.${si}.blockData`, 'BlockData (任意)', { mono: true })}
       </div>
     </div>`).join('');
-    return `<div class="section-title"><div><h2>損傷見た目段階 (${stages.length})</h2></div>${btn('add-nested-arr', '＋ 損傷段階追加', 'secondary small', `data-path="${pfx}.damageStages" data-kind="terrainDamageStage"`)}</div>${rows}`;
+    return `<div class="field-grid two" style="margin-bottom:8px">${checkInput(`${pfx}.showCrackOverlay`, 'ひび割れ演出', { default: true, text: '耐久値減少に合わせてブロックにひび割れを表示' })}</div>
+    <div class="section-title"><div><h2>損傷見た目段階 (${stages.length})</h2></div>${btn('add-nested-arr', '＋ 損傷段階追加', 'secondary small', `data-path="${pfx}.damageStages" data-kind="terrainDamageStage"`)}</div>${rows}`;
   })() : '';
 
   const buildOrder = String(tf.buildOrder || 'INSTANT').toUpperCase();
@@ -637,8 +597,8 @@ function renderTerrainSpecEditor(pfx, spec, opts = {}) {
       ${lifeType === 'DURATION' ? numberInput(`${pfx}.durationTicks`, '持続時間 (tick)', { min: 1, hint: ticks(tf.durationTicks) }) : ''}
       ${lifeType === 'ROUND_COUNT' ? numberInput(`${pfx}.durationRounds`, '持続ラウンド数', { min: 1 }) : ''}
       ${lifeType === 'DURABILITY' ? numberInput(`${pfx}.maxDurability`, '最大耐久値 (HP)', { min: 1 }) : ''}
-      ${lifeType === 'DURABILITY' ? numberInput(`${pfx}.repairCost`, '修復コスト (Gold)', { min: 0 }) : ''}
-      ${lifeType === 'DURABILITY' ? numberInput(`${pfx}.repairAmount`, '修復量 (HP)', { min: 0 }) : ''}
+      ${lifeType === 'DURABILITY' ? numberInput(`${pfx}.repairAmount`, '修復量 (HP / 0=修復不可)', { min: 0 }) : ''}
+      ${lifeType === 'DURABILITY' && Number(tf.repairAmount || 0) > 0 ? numberInput(`${pfx}.repairCost`, '修復コスト (Gold)', { min: 0 }) : ''}
       ${lifeType === 'DURABILITY' ? checkInput(`${pfx}.ai.zombieTargetable`, 'ゾンビの攻撃対象', { text: '耐久壁をゾンビが破壊' }) : ''}
       ${lifeType === 'DURABILITY' && tf.ai?.zombieTargetable ? numberInput(`${pfx}.ai.zombieAttackRange`, 'ゾンビ攻撃距離', { min: 0.5, step: 0.5 }) : ''}
       ${lifeType === 'DURABILITY' && tf.ai?.zombieTargetable ? numberInput(`${pfx}.ai.zombieAttackDamage`, 'ゾンビ攻撃ダメージ', { min: 1 }) : ''}
@@ -689,7 +649,6 @@ function renderWeaponTerrainTriggersEditor(listPath, triggers = []) {
     return `<div class="subcard">
     <div class="subcard-head"><strong>射撃時地形発動 #${ti + 1}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${listPath}" data-index="${ti}">×</button></div>
     <div class="field-grid four">
-      ${checkInput(`${listPath}.${ti}.enabled`, '有効', { text: '有効化する', default: true })}
       ${numberInput(`${listPath}.${ti}.chance`, '基本確率 (0.0-1.0)', { min: 0, max: 1, step: 0.05, tip: '射撃時に発動する基本の確率です。例: 0.25 = 25%。' })}
       ${numberInput(`${listPath}.${ti}.chanceRandom`, '確率ランダム幅 (±)', { min: 0, max: 1, step: 0.05, tip: '基本確率に ±この幅 のランダム揺らぎを加えます。例: 基本0.3・幅0.1 → 20%〜40%の間で毎回変動。' })}
       ${selectInput(`${listPath}.${ti}.placementMode`, '配置基準', ENUMS.weaponTerrainPlacementMode, { tip: 'HIT=着弾地点（銃弾が当たった場所） / LOOK_AT=視線の先 / FEET=自分の足元 / AROUND=周囲ランダム / FIXED=固定座標。' })}
@@ -711,7 +670,6 @@ function renderPerkTerrainTriggersEditor(listPath, triggers = []) {
     return `<div class="subcard">
     <div class="subcard-head"><strong>所持中ランダム地形発動 #${ti + 1}</strong><button class="tiny-button danger" data-action="del-nested-arr" data-path="${listPath}" data-index="${ti}">×</button></div>
     <div class="field-grid four">
-      ${checkInput(`${listPath}.${ti}.enabled`, '有効', { text: '有効化する', default: true })}
       ${numberInput(`${listPath}.${ti}.intervalTicks`, '基本発生間隔 (tick)', { min: 1, hint: ticks(tr.intervalTicks), tip: 'パーク所持中に発生する基本間隔（20tick = 1秒）。例: 200 = 10秒ごと。' })}
       ${numberInput(`${listPath}.${ti}.intervalRandomTicks`, '間隔ランダム幅 (±tick)', { min: 0, tip: '基本間隔に ±このtick数 の揺らぎを加えます。例: 基本200・幅60 → 7秒〜13秒のランダム間隔で発生。' })}
       ${numberInput(`${listPath}.${ti}.chance`, '基本確率 (0.0-1.0)', { min: 0, max: 1, step: 0.05, tip: '間隔が来たときに発動する基本確率です。1.0なら毎回発生。' })}
@@ -808,7 +766,43 @@ function renderTurretAssetForm(asset, i) {
       ${numberInput(`${pfx}.firePoint.z`, 'ローカル Z (正面方向)', { step: 0.05 })}
     </div>
   `)}
-  <p class="muted-note" style="margin-top:8px">登録済み構成エンティティ数: <strong>${count}体</strong> / 追加発砲ポイント: <strong>${(asset.extraFirePoints || []).length}個</strong></p>`;
+  <p class="muted-note" style="margin-top:8px">登録済み構成エンティティ数: <strong>${count}体</strong> / 追加発砲ポイント: <strong>${(asset.extraFirePoints || []).length}個</strong></p>
+  ${segment('固定砲台用 座席＆回転設定', `
+    <div class="field-grid four">
+      ${numberInput(`${pfx}.rotateMinY`, '回転する最小Y (rotateMinY)', { step: 0.05 })}
+      ${numberInput(`${pfx}.seatOffset.x`, '座席 X', { step: 0.05 })}
+      ${numberInput(`${pfx}.seatOffset.y`, '座席 Y', { step: 0.05 })}
+      ${numberInput(`${pfx}.seatOffset.z`, '座席 Z (後方=-)', { step: 0.05 })}
+    </div>
+  `)}`;
+}
+
+function renderMountedTurretForm(mt, i) {
+  const pfx = `spatial.mountedTurrets.${i}`;
+  return `<div class="field-grid four">
+    ${textInput(`${pfx}.turretId`, '砲台ID', { mono: true })}
+    ${textInput(`${pfx}.displayName`, '表示名 (&色コード可)')}
+    ${selectInput(`${pfx}.areaId`, '所属エリア (空で常時)', areaChoices(true))}
+    ${checkInput(`${pfx}.enabled`, '有効', { text: '有効化する' })}
+    ${selectInput(`${pfx}.assetId`, '外観アセット', turretAssetChoices())}
+    ${selectInput(`${pfx}.weaponId`, '使用武器 (空で標準機関銃)', weaponChoices(true))}
+    ${numberInput(`${pfx}.damageOverride`, 'ダメージ上書き (0=武器値)', { min: 0, step: 0.5 })}
+    ${numberInput(`${pfx}.fireIntervalTicks`, '連射間隔 (tick)', { min: 1 })}
+    ${numberInput(`${pfx}.range`, '射程距離', { min: 4, step: 1 })}
+    ${numberInput(`${pfx}.maxAmmo`, '最大弾薬 (0=無限)', { min: 0 })}
+    ${Number(mt.maxAmmo || 0) > 0 ? numberInput(`${pfx}.reloadTicks`, 'リロード時間 (tick)', { min: 10 }) : ''}
+    ${numberInput(`${pfx}.overheatMax`, 'オーバーヒート上限 (0=なし)', { min: 0 })}
+    ${Number(mt.overheatMax || 0) > 0 ? numberInput(`${pfx}.heatPerShot`, '1発あたり発熱量', { min: 1 }) : ''}
+    ${Number(mt.overheatMax || 0) > 0 ? numberInput(`${pfx}.coolPerTick`, '毎tick冷却量', { min: 1 }) : ''}
+    ${numberInput(`${pfx}.yawArcDegrees`, '水平旋回角 (度 / 360=全周)', { min: 10, max: 360, step: 5 })}
+    ${numberInput(`${pfx}.minPitch`, '最小仰角 (上向き=-)', { min: -85, max: 0, step: 5 })}
+    ${numberInput(`${pfx}.maxPitch`, '最大俯角 (下向き=+)', { min: 0, max: 85, step: 5 })}
+    ${numberInput(`${pfx}.price`, '搭乗コスト (0=無料)', { min: 0 })}
+    ${checkInput(`${pfx}.requiresPower`, '電源必須', { text: '電源ONが必要' })}
+    ${checkInput(`${pfx}.showHologram`, 'ホログラム表示', { text: '案内ホログラムを表示' })}
+  </div>
+  ${locationEditor(`${pfx}.location`, '設置座標・基準向き', mt.location)}
+  ${typeof renderStoryActionList === 'function' ? accordion(`sec:mg:mount:${i}`, '搭乗時アクション (onMountActions)', renderStoryActionList(`${pfx}.onMountActions`, mt.onMountActions, '搭乗時の実行アクション'), { compact: true, defaultOpen: false }) : ''}`;
 }
 
 // ---------------------------------------------------------------------------

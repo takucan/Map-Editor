@@ -474,8 +474,8 @@ function renderProgressionView() {
             ${textInput(`${pfx}.displayName`, '表示名')}
             ${textInput(`${pfx}.icon`, 'アイコン素材', { mono: true, datalist: 'dl-materials' })}
             ${numberInput(`${pfx}.price`, 'デフォルト価格 (Gold)', { min: 0, tip: 'レベル別設定で価格が0（またはレベル別設定未使用）のときに使われる価格です。' })}
-            ${numberInput(`${pfx}.maxLevel`, '最大レベル', { min: 1, tip: '2以上にすると同じパークを繰り返し購入してレベルアップできるようになります。\nレベル別設定がある場合は、そちらの最大レベル番号と大きい方が上限になります。' })}
-            ${numberInput(`${pfx}.maxUses`, '使用回数上限 (0=無制限 / -1=明示無制限)', { min: -1, tip: '発動時に消費される回数です。1以上でその回数発動後にパークを失います（SELF_REVIVE は 0 でも既定1回）。' })}
+            ${numberInput(`${pfx}.maxLevel`, '最大レベル', { min: 1, tip: '2以上にすると同じパークを繰り返し購入してレベルアップできます。' })}
+            ${!p.consumeOnTrigger ? numberInput(`${pfx}.maxUses`, '使用回数上限 (0=無制限 / -1=明示無制限)', { min: -1, tip: '発動時に消費される回数。1以上でその回数発動後にパークを失います。' }) : ''}
           </div>
         `)}
         ${segment('制限・状態・プリセット', `
@@ -554,7 +554,7 @@ function renderProgressionView() {
           ${skType === 'HEAL' ? numberInput(`${pfx}.healAmount`, '自己回復量 (HEAL)', { min: 0, step: 0.5 }) : ''}
           ${skType === 'HEAL' ? numberInput(`${pfx}.allyHealAmount`, '味方回復量 (HEAL)', { min: 0, step: 0.5 }) : ''}
           ${skType === 'LIGHTNING' ? numberInput(`${pfx}.damage`, 'ダメージ (LIGHTNING)', { min: 0, step: 1 }) : ''}
-          ${numberInput(`${pfx}.maxUses`, '使用回数上限 (0=無制限)', { min: 0, tip: '1以上にすると指定回数使った後にスキルが消滅します。' })}
+          ${!sk.consumeOnUse ? numberInput(`${pfx}.maxUses`, '使用回数上限 (0=無制限)', { min: 0, tip: '1以上にすると指定回数使った後にスキルが消滅します。' }) : ''}
           ${arrayInput(`${pfx}.presetIds`, '効果プリセットID', { mono: true })}
           ${textInput(`${pfx}.sound`, '発動サウンド', { mono: true, datalist: 'dl-sounds' })}
           ${skSoundOn ? numberInput(`${pfx}.soundVolume`, '音量', { min: 0, step: 0.1 }) : ''}
@@ -569,7 +569,7 @@ function renderProgressionView() {
         ${renderSkillEffectList(`${pfx}.effects`, sk.effects, 'skillEffect')}
         ${accordion(`sec:skill:cond:${i}`, '発動条件・発動時ストーリーアクション (変数連動)', `
           ${renderConditionEditor(`${pfx}.condition`, sk.condition, 'スキル発動条件 (変数・ゲージ・役職等)', '条件一致時のみ発動可能', false)}
-          <div class="field-grid one" style="margin-top:8px">${textInput(`${pfx}.conditionDeniedMessage`, '条件未達メッセージ (空で既定)', { placeholder: '&cチャージが足りません！' })}</div>
+          ${sk.condition ? `<div class="field-grid one" style="margin-top:8px">${textInput(`${pfx}.conditionDeniedMessage`, '条件未達メッセージ (空で既定)', { placeholder: '&cチャージが足りません！' })}</div>` : ''}
           ${typeof renderStoryActionList === 'function' ? renderStoryActionList(`${pfx}.onUseActions`, sk.onUseActions, 'スキル使用時の実行アクション') : ''}
         `, { compact: true, badge: (sk.condition || (sk.onUseActions || []).length) ? '設定あり' : 'なし', badgeActive: Boolean(sk.condition || (sk.onUseActions || []).length), defaultOpen: false })}
         ${accordion(`sec:skill:cues:${i}`, '追加演出キュー', renderEffectCuesEditor(pfx, sk.effectCues, '追加演出キュー'), {
@@ -688,7 +688,7 @@ function renderProgressionView() {
       ${hasTimedBase ? numberInput(`content.powerUps.${i}.durationTicks`, '効果持続時間 (0で即時)', { min: 0, hint: ticks(pu.durationTicks) }) : ''}
       ${hasGoldAmount ? numberInput(`content.powerUps.${i}.goldAmount`, 'Gold量', { min: 0 }) : ''}
       ${numberInput(`content.powerUps.${i}.despawnTicks`, 'ドロップ消滅時間', { min: 1, hint: ticks(pu.despawnTicks) })}
-      ${numberInput(`content.powerUps.${i}.flashTicks`, '点滅開始時間', { min: 0, hint: ticks(pu.flashTicks) })}
+      ${Number(pu.despawnTicks || 0) > 0 ? numberInput(`content.powerUps.${i}.flashTicks`, '点滅開始時間', { min: 0, hint: ticks(pu.flashTicks) }) : ''}
       ${hasTimedBase ? selectInput(`content.powerUps.${i}.bossBarColor`, 'ボスバー色 (空で既定)', [['', '-- 既定 --'], ...ENUMS.bossBarColor]) : ''}
       ${arrayInput(`content.powerUps.${i}.presetIds`, '効果プリセットID', { mono: true })}
       ${textInput(`content.powerUps.${i}.sound`, '発動サウンド', { mono: true, datalist: 'dl-sounds' })}

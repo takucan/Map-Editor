@@ -58,6 +58,45 @@ const ENUMS = {
     ['NO_AI', '移動しない固定配置 (NO_AI)'],
     ['BOSS', 'ボス専用AI (BOSS)']
   ],
+  mobMotionStyle: [
+    ['STANDARD', '標準移動 (STANDARD)'],
+    ['LEAP_CHASE', '跳躍追撃 (LEAP_CHASE)'],
+    ['STRAFE_RANGED', '射撃ストレイフ・距離維持 (STRAFE_RANGED)'],
+    ['ZIGZAG', 'ジグザグ回避移動 (ZIGZAG)'],
+    ['CHARGE_DASH', '溜め突進ダッシュ (CHARGE_DASH)'],
+    ['HOPPING', '連続ホッピング (HOPPING)'],
+    ['HOVER_FLOAT', '浮遊ホバリング (HOVER_FLOAT)'],
+    ['BLINK_STEP', '瞬間移動ステップ (BLINK_STEP)']
+  ],
+  motionStepKind: [
+    ['IMPULSE', '瞬間加速 (IMPULSE)'],
+    ['VELOCITY', '継続移動速度 (VELOCITY)'],
+    ['ORBIT', '軌道旋回 (ORBIT)'],
+    ['STOP_TELEGRAPH', '溜め・予兆停止 (STOP_TELEGRAPH)'],
+    ['TELEPORT', '瞬間移動 (TELEPORT)'],
+    ['FORMULA_VELOCITY', '数式速度ベクトル (FORMULA_VELOCITY)']
+  ],
+  motionVelocityMode: [
+    ['SET', '上書き (SET)'],
+    ['ADD', '加算 (ADD)'],
+    ['BLEND', '滑らか補間 (BLEND)']
+  ],
+  roundMidActionTrigger: [
+    ['ELAPSED_TICKS', '経過時間 (ELAPSED_TICKS)'],
+    ['ZOMBIES_LEFT_LTE', '残りゾンビ数以下 (ZOMBIES_LEFT_LTE)'],
+    ['KILLS_IN_ROUND_GTE', 'ラウンド内撃破数以上 (KILLS_IN_ROUND_GTE)'],
+    ['WAVE_CLEARED', '指定ウェーブ全滅時 (WAVE_CLEARED)']
+  ],
+  turretPartRotationMode: [
+    ['AUTO', '自動 (AUTO: rotateMinY以上を回転)'],
+    ['FIXED', '固定・回転しない (FIXED)'],
+    ['YAW', '水平回転のみ (YAW)'],
+    ['YAW_PITCH', '水平＋上下回転 (YAW_PITCH)']
+  ],
+  formulaSpace: [
+    ['RELATIVE', '基準点からの相対座標 (RELATIVE)'],
+    ['ABSOLUTE', 'ワールド絶対座標 (ABSOLUTE)']
+  ],
   mobAttackDamageMode: [
     ['CONFIGURED_ONLY', '設定attackDamageのみ (CONFIGURED_ONLY)'],
     ['INCLUDE_EQUIPMENT', '手持ち装備攻撃力を含む (INCLUDE_EQUIPMENT)']
@@ -78,7 +117,7 @@ const ENUMS = {
     ['SEGMENTED_12', '12分割 (SEGMENTED_12)'],
     ['SEGMENTED_20', '20分割 (SEGMENTED_20)']
   ],
-  abilityType: ['EXPLOSION', 'DAMAGE_AREA', 'SPAWN_MOBS', 'SPAWN_AT_TARGET', 'SUMMON_DECOYS', 'IGNITE_TARGET', 'POTION_EFFECT', 'BEAM', 'GUN_SHOT', 'PROJECTILE_BURST', 'TELEPORT_TO_TARGET', 'FIRE_TRAIL', 'ACCELERATE', 'DISGUISE_PLAYERS_AS_ZOMBIE'],
+  abilityType: ['EXPLOSION', 'DAMAGE_AREA', 'SPAWN_MOBS', 'SPAWN_AT_TARGET', 'SUMMON_DECOYS', 'IGNITE_TARGET', 'POTION_EFFECT', 'BEAM', 'GUN_SHOT', 'PROJECTILE_BURST', 'TELEPORT_TO_TARGET', 'FIRE_TRAIL', 'ACCELERATE', 'DISGUISE_PLAYERS_AS_ZOMBIE', 'LUNGE', 'PULL_TARGET', 'SHOCKWAVE_JUMP', 'BACKSTEP'],
   abilityTrigger: ['DEATH', 'TICK', 'ATTACK', 'DAMAGE', 'PROJECTILE_HIT'],
   legacyMobHooks: ['FIRE_IMMUNE', 'EXPLODE_ON_DEATH', 'IGNITE_TARGET'],
   shopType: [

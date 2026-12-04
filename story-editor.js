@@ -44,7 +44,10 @@ const EVENT_LISTENER_TYPE_CHOICES = [
   ['PLAYER_DEAD', 'プレイヤーが完全死亡したとき (PLAYER_DEAD)'],
   ['PLAYER_REVIVE', '味方を蘇生したとき (PLAYER_REVIVE)'],
   ['PLAYER_ENTER_AREA', 'プレイヤーがエリアに入ったとき (PLAYER_ENTER_AREA)'],
+  ['PLAYER_LEAVE_AREA', 'プレイヤーがエリアから出たとき (PLAYER_LEAVE_AREA)'],
   ['MOB_KILL', 'モブを倒したとき (MOB_KILL)'],
+  ['MOB_DAMAGED', 'モブがダメージを受けたとき (MOB_DAMAGED)'],
+  ['MOB_HEALTH_BELOW', 'モブHPが指定%以下になったとき (MOB_HEALTH_BELOW)'],
   ['HEADSHOT', 'ヘッドショットを当てたとき (HEADSHOT)'],
   ['WEAPON_FIRE', '銃を発射したとき (WEAPON_FIRE)'],
   ['SKILL_USE', 'スキルを使用したとき (SKILL_USE)'],
@@ -56,16 +59,26 @@ const EVENT_LISTENER_TYPE_CHOICES = [
   ['BARRICADE_REPAIR', 'バリケードを修理したとき (BARRICADE_REPAIR)'],
   ['MOB_BREACH', 'モブが侵入敗北ゾーンに入ったとき (MOB_BREACH)'],
   ['OBJECTIVE_DAMAGED', 'ゾンビ目標地点が被弾したとき (OBJECTIVE_DAMAGED)'],
-  ['OBJECTIVE_DESTROYED', 'ゾンビ目標地点が破壊されたとき (OBJECTIVE_DESTROYED)']
+  ['OBJECTIVE_DESTROYED', 'ゾンビ目標地点が破壊されたとき (OBJECTIVE_DESTROYED)'],
+  ['NPC_INTERACT', 'NPCに話しかけたとき (NPC_INTERACT)'],
+  ['NPC_ATTACKED', 'NPCが攻撃されたとき (NPC_ATTACKED)'],
+  ['NPC_DEFEATED', 'NPCが倒されたとき (NPC_DEFEATED)'],
+  ['WAVE_SPAWN', 'ウェーブが出現したとき (WAVE_SPAWN)'],
+  ['WAVE_CLEAR', 'ウェーブを全滅させたとき (WAVE_CLEAR)'],
+  ['TURRET_MOUNT', '固定砲台に搭乗したとき (TURRET_MOUNT)'],
+  ['CUSTOM_EVENT', 'カスタムイベントが発火したとき (CUSTOM_EVENT)']
 ];
 
 const EVENT_LISTENER_FILTER_META = {
   ROUND_START: { label: '対象ラウンド番号 (空で全R)', placeholder: '1, 5, 10' },
   ROUND_CLEAR: { label: '対象ラウンド番号 (空で全R)', placeholder: '1, 5, 10' },
   PLAYER_ENTER_AREA: { label: '対象エリアID (空で全エリア)', placeholder: 'boss_room, alley' },
+  PLAYER_LEAVE_AREA: { label: '対象エリアID (空で全エリア)', placeholder: 'boss_room, alley' },
   AREA_UNLOCKED: { label: '対象エリアID (空で全エリア)', placeholder: 'office, rooftop' },
   DOOR_OPENED: { label: '対象ドアID (空で全ドア)', placeholder: 'door_1' },
   MOB_KILL: { label: '対象モブID (空で全モブ)', placeholder: 'boss_zombie, normal_zombie' },
+  MOB_DAMAGED: { label: '対象モブID (空で全モブ)', placeholder: 'boss_zombie' },
+  MOB_HEALTH_BELOW: { label: '対象モブID (空で全モブ)', placeholder: 'boss_zombie' },
   HEADSHOT: { label: '対象モブID (空で全モブ)', placeholder: 'normal_zombie' },
   WEAPON_FIRE: { label: '対象武器ID (空で全武器)', placeholder: 'pistol, sniper' },
   SKILL_USE: { label: '対象スキルID (空で全スキル)', placeholder: 'heal, turret_skill' },
@@ -74,7 +87,12 @@ const EVENT_LISTENER_FILTER_META = {
   BARRICADE_REPAIR: { label: '対象窓ID (空で全窓)', placeholder: 'window_1' },
   MOB_BREACH: { label: '対象侵入ゾーンID (空で全ゾーン)', placeholder: 'breach_1' },
   OBJECTIVE_DAMAGED: { label: '対象目標地点ID (空で全目標)', placeholder: 'objective_1' },
-  OBJECTIVE_DESTROYED: { label: '対象目標地点ID (空で全目標)', placeholder: 'objective_1' }
+  OBJECTIVE_DESTROYED: { label: '対象目標地点ID (空で全目標)', placeholder: 'objective_1' },
+  NPC_INTERACT: { label: '対象NPC ID (空で全NPC)', placeholder: 'npc_1' },
+  NPC_ATTACKED: { label: '対象NPC ID (空で全NPC)', placeholder: 'npc_1' },
+  NPC_DEFEATED: { label: '対象NPC ID (空で全NPC)', placeholder: 'npc_1' },
+  TURRET_MOUNT: { label: '対象固定砲台ID (空で全砲台)', placeholder: 'mg_1' },
+  CUSTOM_EVENT: { label: 'イベント名 (DISPATCH_EVENTのID)', placeholder: 'phase_2' }
 };
 
 function eventTypeShortLabel(type) {
@@ -87,6 +105,11 @@ const STORY_ACTION_TYPE_CHOICES = [
   ['ADD_VAR', '数値変数に加算 (ADD_VAR)'],
   ['SUB_VAR', '数値変数から減算 (SUB_VAR)'],
   ['MUL_VAR', '数値変数に乗算 (MUL_VAR)'],
+  ['DIV_VAR', '数値変数を除算 (DIV_VAR)'],
+  ['MOD_VAR', '数値変数の剰余 (MOD_VAR)'],
+  ['RANDOM_VAR', '変数に乱数を代入 (RANDOM_VAR)'],
+  ['CLAMP_VAR', '変数を範囲内に制限 (CLAMP_VAR)'],
+  ['COPY_VAR', '変数を別変数へコピー (COPY_VAR)'],
   ['TOGGLE_VAR', 'フラグ変数を反転 (TOGGLE_VAR)'],
   ['RESET_VAR', '変数を初期値に戻す (RESET_VAR)'],
   ['MESSAGE', '対象者へチャット送信 (MESSAGE)'],
@@ -94,12 +117,28 @@ const STORY_ACTION_TYPE_CHOICES = [
   ['ACTIONBAR', 'アクションバー表示 (ACTIONBAR)'],
   ['TITLE', 'タイトル演出表示 (TITLE)'],
   ['SOUND', '効果音を再生 (SOUND)'],
+  ['PLAY_PARTICLE', 'パーティクル演出 (PLAY_PARTICLE / 数式可)'],
+  ['SHOW_BOSSBAR', 'ボスバー表示 (SHOW_BOSSBAR)'],
+  ['HIDE_BOSSBAR', 'ボスバー非表示 (HIDE_BOSSBAR)'],
   ['GIVE_GOLD', 'ゴールド付与 (GIVE_GOLD)'],
+  ['RANDOM_GOLD', 'ランダムゴールド付与 (RANDOM_GOLD)'],
   ['TAKE_GOLD', 'ゴールド消費 (TAKE_GOLD)'],
   ['GIVE_WEAPON', '武器を付与 (GIVE_WEAPON)'],
+  ['TAKE_WEAPON', '武器を没収 (TAKE_WEAPON)'],
   ['GIVE_SKILL', 'スキルを付与 (GIVE_SKILL)'],
   ['GIVE_PERK', 'パークを付与 (GIVE_PERK)'],
+  ['REFILL_AMMO', '弾薬全補充 (REFILL_AMMO)'],
+  ['SET_ROLE', '役職を変更 (SET_ROLE)'],
   ['POTION', 'ポーション効果付与 (POTION)'],
+  ['CLEAR_POTION', 'ポーション効果解除 (CLEAR_POTION)'],
+  ['HEAL_PLAYER', 'プレイヤーHP回復 (HEAL_PLAYER)'],
+  ['DAMAGE_PLAYER', 'プレイヤーにダメージ (DAMAGE_PLAYER)'],
+  ['REVIVE_PLAYER', 'ダウン中プレイヤーを蘇生 (REVIVE_PLAYER)'],
+  ['LIGHTNING', '落雷演出＆ダメージ (LIGHTNING)'],
+  ['EXPLOSION', '爆発演出＆ダメージ (EXPLOSION)'],
+  ['AOE_DAMAGE', '周囲モブへ範囲ダメージ (AOE_DAMAGE)'],
+  ['KNOCKBACK', '周囲モブを吹き飛ばす (KNOCKBACK)'],
+  ['DASH', '前方へダッシュ移動 (DASH)'],
   ['RUN_EFFECT_PRESET', '効果プリセット発動 (RUN_EFFECT_PRESET)'],
   ['TELEPORT', 'テレポート (TELEPORT)'],
   ['OPEN_DOOR', 'ドアを強制開放 (OPEN_DOOR)'],
@@ -108,9 +147,19 @@ const STORY_ACTION_TYPE_CHOICES = [
   ['PLACE_TERRAIN', '地形を設置・発動 (PLACE_TERRAIN)'],
   ['TOGGLE_TERRAIN', '地形の設置/撤去を切替 (TOGGLE_TERRAIN)'],
   ['REVERT_TERRAIN', '地形を撤去・復元 (REVERT_TERRAIN)'],
+  ['PLACE_TURRET', '自動タレットを設置 (PLACE_TURRET)'],
   ['SPAWN_MOB', 'モブを召喚 (SPAWN_MOB)'],
+  ['KILL_MOBS', 'モブを強制撃破 (KILL_MOBS)'],
+  ['BUFF_MOBS', 'モブにポーション付与 (BUFF_MOBS)'],
   ['HEAL_OBJECTIVE', '目標地点HPを回復 (HEAL_OBJECTIVE)'],
   ['DAMAGE_OBJECTIVE', '目標地点にダメージ (DAMAGE_OBJECTIVE)'],
+  ['SET_TIME', 'ワールド時刻を変更 (SET_TIME)'],
+  ['SET_WEATHER', '天候を変更 (SET_WEATHER)'],
+  ['SET_NPC_SKIN', 'NPCのスキンを変更 (SET_NPC_SKIN)'],
+  ['SET_NPC_NAME', 'NPCの表示名を変更 (SET_NPC_NAME)'],
+  ['TELEPORT_NPC', 'NPCをテレポート (TELEPORT_NPC)'],
+  ['NPC_SAY', 'NPCとしてセリフ発言 (NPC_SAY)'],
+  ['DISPATCH_EVENT', 'カスタムイベントを発火 (DISPATCH_EVENT)'],
   ['TRIGGER_VICTORY', 'ゲーム勝利を発動 (TRIGGER_VICTORY)'],
   ['TRIGGER_DEFEAT', 'ゲーム敗北を発動 (TRIGGER_DEFEAT)']
 ];
@@ -239,21 +288,26 @@ function defaultRoundBranch() {
   };
 }
 
-function renderStoryActionList(listPath, actions, title = '実行アクション') {
+function renderStoryActionList(listPath, actions, title = '実行アクション', opts = {}) {
   const list = actions || [];
   const rows = list.map((act, ai) => {
     const pfx = `${listPath}.${ai}`;
     const t = String(act.type || 'SET_VAR').toUpperCase();
-    const isVar = ['SET_VAR', 'ADD_VAR', 'SUB_VAR', 'MUL_VAR', 'TOGGLE_VAR', 'RESET_VAR'].includes(t);
+    const isVar = ['SET_VAR', 'ADD_VAR', 'SUB_VAR', 'MUL_VAR', 'DIV_VAR', 'MOD_VAR', 'RANDOM_VAR', 'CLAMP_VAR', 'COPY_VAR', 'TOGGLE_VAR', 'RESET_VAR'].includes(t);
     const fields = [selectInput(`${pfx}.type`, 'アクション種別', STORY_ACTION_TYPE_CHOICES)];
 
     if (isVar) {
       fields.push(textInput(`${pfx}.targetId`, '対象変数キー', { mono: true, datalist: 'dl-variables', placeholder: 'route / trust' }));
       if (t === 'SET_VAR') {
         fields.push(textInput(`${pfx}.value`, '代入する値', { placeholder: '1 / true / route_b' }));
-      } else if (t === 'ADD_VAR' || t === 'SUB_VAR' || t === 'MUL_VAR') {
-        const lbl = t === 'ADD_VAR' ? '加算値' : t === 'SUB_VAR' ? '減算値' : '乗算倍率';
-        fields.push(numberInput(`${pfx}.amount`, lbl, { step: t === 'MUL_VAR' ? 0.1 : 1 }));
+      } else if (['ADD_VAR', 'SUB_VAR', 'MUL_VAR', 'DIV_VAR', 'MOD_VAR'].includes(t)) {
+        const lbl = t === 'ADD_VAR' ? '加算値' : t === 'SUB_VAR' ? '減算値' : t === 'MUL_VAR' ? '乗算倍率' : t === 'DIV_VAR' ? '除算値' : '剰余の法';
+        fields.push(numberInput(`${pfx}.amount`, lbl, { step: t === 'MUL_VAR' || t === 'DIV_VAR' ? 0.1 : 1 }));
+      } else if (t === 'RANDOM_VAR' || t === 'CLAMP_VAR') {
+        fields.push(numberInput(`${pfx}.minAmount`, '最小値', { step: 1 }));
+        fields.push(numberInput(`${pfx}.maxAmount`, '最大値', { step: 1 }));
+      } else if (t === 'COPY_VAR') {
+        fields.push(textInput(`${pfx}.value`, 'コピー先変数キー', { mono: true, datalist: 'dl-variables', placeholder: 'dest_var' }));
       }
       fields.push(selectInput(`${pfx}.extra`, '変数の範囲 (空で定義に従う)', [['', '-- 既定 --'], ...STORY_VAR_SCOPE_CHOICES]));
     } else if (t === 'MESSAGE' || t === 'BROADCAST' || t === 'ACTIONBAR') {
@@ -263,24 +317,52 @@ function renderStoryActionList(listPath, actions, title = '実行アクション
       fields.push(textInput(`${pfx}.extra`, 'サブタイトル'));
     } else if (t === 'SOUND') {
       fields.push(textInput(`${pfx}.value`, '効果音', { mono: true, datalist: 'dl-sounds', placeholder: 'ENTITY_PLAYER_LEVELUP' }));
+    } else if (t === 'PLAY_PARTICLE') {
+      fields.push(textInput(`${pfx}.value`, 'パーティクル (effectCue未設定時)', { mono: true, datalist: 'dl-particles', placeholder: 'FLAME' }));
+      fields.push(numberInput(`${pfx}.amount`, '粒子数', { min: 1 }));
+      fields.push(numberInput(`${pfx}.durationTicks`, '継続時間 (tick)', { min: 0 }));
+    } else if (t === 'SHOW_BOSSBAR') {
+      fields.push(textInput(`${pfx}.targetId`, 'ボスバーID', { mono: true, placeholder: 'story_bar' }));
+      fields.push(textInput(`${pfx}.value`, 'タイトル (&色コード可)', { placeholder: '&cボスの怒り' }));
+      fields.push(selectInput(`${pfx}.extra`, '色', ENUMS.bossBarColor));
+      fields.push(numberInput(`${pfx}.amount`, '進捗 (0.0〜1.0)', { min: 0, max: 1, step: 0.05 }));
+    } else if (t === 'HIDE_BOSSBAR') {
+      fields.push(textInput(`${pfx}.targetId`, 'ボスバーID', { mono: true, placeholder: 'story_bar' }));
     } else if (t === 'GIVE_GOLD' || t === 'TAKE_GOLD') {
       fields.push(numberInput(`${pfx}.amount`, 'ゴールド量', { min: 1 }));
-    } else if (t === 'GIVE_WEAPON') {
-      fields.push(selectInput(`${pfx}.targetId`, '付与する武器', weaponChoices(true)));
+    } else if (t === 'RANDOM_GOLD') {
+      fields.push(numberInput(`${pfx}.minAmount`, '最小ゴールド', { min: 0 }));
+      fields.push(numberInput(`${pfx}.maxAmount`, '最大ゴールド', { min: 1 }));
+    } else if (t === 'GIVE_WEAPON' || t === 'TAKE_WEAPON') {
+      fields.push(selectInput(`${pfx}.targetId`, '対象武器', weaponChoices(true)));
     } else if (t === 'GIVE_SKILL') {
       fields.push(selectInput(`${pfx}.targetId`, '付与するスキル', skillChoices()));
     } else if (t === 'GIVE_PERK') {
       fields.push(selectInput(`${pfx}.targetId`, '付与するパーク', perkChoices()));
-    } else if (t === 'POTION') {
-      fields.push(textInput(`${pfx}.value`, 'ポーション種別', { mono: true, datalist: 'dl-potions', placeholder: 'SPEED' }));
-      fields.push(numberInput(`${pfx}.durationTicks`, '持続時間 (tick)', { min: 1, hint: ticks(act.durationTicks) }));
-      fields.push(numberInput(`${pfx}.amplifier`, '強さ (0=Lv1)', { min: 0 }));
+    } else if (t === 'SET_ROLE') {
+      fields.push(selectInput(`${pfx}.targetId`, '変更先の役職', roleChoices('-- 役職を選択 --')));
+    } else if (t === 'POTION' || t === 'CLEAR_POTION') {
+      fields.push(textInput(`${pfx}.value`, t === 'CLEAR_POTION' ? '解除ポーション (空で全解除)' : 'ポーション種別', { mono: true, datalist: 'dl-potions', placeholder: 'SPEED' }));
+      if (t === 'POTION') {
+        fields.push(numberInput(`${pfx}.durationTicks`, '持続時間 (tick)', { min: 1, hint: ticks(act.durationTicks) }));
+        fields.push(numberInput(`${pfx}.amplifier`, '強さ (0=Lv1)', { min: 0 }));
+      }
+    } else if (t === 'HEAL_PLAYER' || t === 'DAMAGE_PLAYER') {
+      fields.push(numberInput(`${pfx}.amount`, t === 'HEAL_PLAYER' ? '回復量 (0で全回復)' : 'ダメージ量', { min: 0, step: 0.5 }));
+    } else if (t === 'LIGHTNING' || t === 'EXPLOSION' || t === 'AOE_DAMAGE' || t === 'KNOCKBACK' || t === 'DASH') {
+      if (t !== 'DASH') fields.push(numberInput(`${pfx}.range`, '効果半径', { min: 0.5, step: 0.5 }));
+      fields.push(numberInput(`${pfx}.amount`, t === 'KNOCKBACK' || t === 'DASH' ? '強さ/速度' : 'ダメージ量', { min: 0, step: 0.5 }));
     } else if (t === 'RUN_EFFECT_PRESET') {
       const presetChoices = [['', '-- プリセット選択 --'], ...[...contentArr('effectPresets'), ...(state.shared.effectPresets || [])].filter(p => p && p.presetId).map(p => [p.presetId, p.presetId])];
       fields.push(selectInput(`${pfx}.targetId`, '発動する効果プリセット', presetChoices));
     } else if (t === 'PLACE_TERRAIN' || t === 'TOGGLE_TERRAIN' || t === 'REVERT_TERRAIN') {
-      const trChoices = [['', '-- 地形定義を選択 --'], ...spatialArr('terrains').filter(tr => tr && tr.specId).map(tr => [tr.specId, `${tr.displayName || tr.specId} (${tr.specId})`])];
+      const allowInline = Boolean(opts.allowInlineTerrain || act.terrain);
+      const trChoices = [[ '', allowInline ? '-- 直接設定 (カスタム) --' : '-- 地形定義を選択 --' ], ...spatialArr('terrains').filter(tr => tr && tr.specId).map(tr => [tr.specId, `${tr.displayName || tr.specId} (${tr.specId})`])];
       fields.push(selectInput(`${pfx}.targetId`, '操作する地形定義', trChoices));
+    } else if (t === 'PLACE_TURRET') {
+      fields.push(selectInput(`${pfx}.targetId`, '設置するタレット', turretChoices()));
+      fields.push(selectInput(`${pfx}.extra`, '設置位置', [['LOOK_AT', '視線の先 (LOOK_AT)'], ['FEET', '足元 (FEET)']]));
+      fields.push(numberInput(`${pfx}.range`, '最大距離', { min: 1, max: 24, step: 0.5 }));
     } else if (t === 'OPEN_DOOR') {
       fields.push(selectInput(`${pfx}.targetId`, '開放するドア', conditionDoorChoices(act.targetId)));
     } else if (t === 'UNLOCK_AREA') {
@@ -288,14 +370,36 @@ function renderStoryActionList(listPath, actions, title = '実行アクション
     } else if (t === 'SPAWN_MOB') {
       fields.push(selectInput(`${pfx}.targetId`, '召喚するモブ', mobChoices(true)));
       fields.push(numberInput(`${pfx}.amount`, '体数', { min: 1, max: 50 }));
+    } else if (t === 'KILL_MOBS') {
+      fields.push(textInput(`${pfx}.targetId`, '対象モブID (空で全モブ)', { mono: true, placeholder: 'normal_zombie' }));
+    } else if (t === 'BUFF_MOBS') {
+      fields.push(textInput(`${pfx}.targetId`, '対象モブID (空で全モブ)', { mono: true }));
+      fields.push(textInput(`${pfx}.value`, 'ポーション種別', { mono: true, datalist: 'dl-potions', placeholder: 'SPEED' }));
+      fields.push(numberInput(`${pfx}.durationTicks`, '持続時間 (tick)', { min: 1 }));
+      fields.push(numberInput(`${pfx}.amplifier`, '強さ (0=Lv1)', { min: 0 }));
+    } else if (t === 'SET_TIME') {
+      fields.push(numberInput(`${pfx}.amount`, 'ワールド時刻 (0〜24000)', { min: 0, max: 24000, step: 500 }));
+    } else if (t === 'SET_WEATHER') {
+      fields.push(selectInput(`${pfx}.value`, '天候', [['CLEAR', '晴れ (CLEAR)'], ['RAIN', '雨 (RAIN)'], ['THUNDER', '雷雨 (THUNDER)']]));
+    } else if (t === 'SET_NPC_SKIN' || t === 'SET_NPC_NAME' || t === 'TELEPORT_NPC' || t === 'NPC_SAY') {
+      const npcChoices = [['', '-- NPC選択 --'], ...spatialArr('npcs').filter(n => n && n.npcId).map(n => [n.npcId, `${n.displayName || n.npcId} (${n.npcId})`])];
+      fields.push(selectInput(`${pfx}.targetId`, '対象NPC', npcChoices));
+      if (t !== 'TELEPORT_NPC') {
+        fields.push(textInput(`${pfx}.value`, t === 'SET_NPC_SKIN' ? '新スキン (名前/UUID/URL/@random)' : t === 'SET_NPC_NAME' ? '新表示名' : '発言セリフ'));
+      }
+    } else if (t === 'DISPATCH_EVENT') {
+      fields.push(textInput(`${pfx}.targetId`, '発火するカスタムイベントID', { mono: true, placeholder: 'phase_2' }));
     } else if (t === 'HEAL_OBJECTIVE' || t === 'DAMAGE_OBJECTIVE') {
       fields.push(selectInput(`${pfx}.targetId`, '対象目標地点', objectiveChoices()));
       fields.push(numberInput(`${pfx}.amount`, 'HP量', { min: 1 }));
     }
     fields.push(numberInput(`${pfx}.delayTicks`, '遅延 (tick)', { min: 0, hint: ticks(act.delayTicks) }));
 
-    const teleportHtml = t === 'TELEPORT'
-      ? locationEditor(`${pfx}.destination`, 'テレポート先座標', act.destination || defaultLocation(state.project?.spatial?.world || 'world'))
+    const teleportHtml = (t === 'TELEPORT' || t === 'TELEPORT_NPC')
+      ? locationEditor(`${pfx}.destination`, t === 'TELEPORT_NPC' ? 'NPC移動先座標' : 'テレポート先座標', act.destination || defaultLocation(state.project?.spatial?.world || 'world'))
+      : '';
+    const inlineTerrainHtml = ((t === 'PLACE_TERRAIN' || t === 'TOGGLE_TERRAIN' || t === 'REVERT_TERRAIN') && (opts.allowInlineTerrain || act.terrain) && !String(act.targetId || '').trim())
+      ? renderTerrainSpecEditor(`${pfx}.terrain`, act.terrain || defaultTerrainSpecObj())
       : '';
 
     return `<div class="subcard" style="background:rgba(255,255,255,0.02)">
@@ -305,6 +409,7 @@ function renderStoryActionList(listPath, actions, title = '実行アクション
       </div>
       <div class="field-grid four">${fields.join('')}</div>
       ${teleportHtml}
+      ${inlineTerrainHtml}
       ${renderConditionEditor(`${pfx}.condition`, act.condition, 'このアクションの追加条件', '条件一致時のみ実行', false)}
     </div>`;
   }).join('');
@@ -362,8 +467,11 @@ function renderStoryView() {
           ${isVar ? arrayInput(`${pfx}.watchKeys`, '監視する変数キー (カンマ区切り・空で全変数)', { mono: true, placeholder: 'trust, route' }) : ''}
           ${isVar ? selectInput(`${pfx}.triggerMode`, '発火タイミング', STORY_LISTENER_MODE_CHOICES) : ''}
           ${isTimer ? numberInput(`${pfx}.intervalTicks`, '実行間隔 (tick / 最小5)', { min: 5, step: 5, hint: ticks(l.intervalTicks || 20) }) : ''}
+          ${evType === 'MOB_HEALTH_BELOW' ? numberInput(`${pfx}.healthThresholdPercent`, 'HP閾値 (%)', { min: 1, max: 100, step: 5 }) : ''}
           ${filterMeta ? arrayInput(`${pfx}.filterIds`, filterMeta.label, { mono: true, placeholder: filterMeta.placeholder }) : ''}
-          ${selectInput(`${pfx}.oneTimeScope`, '実行回数制限', STORY_ONE_TIME_CHOICES)}
+          ${selectInput(`${pfx}.oneTimeScope`, '実行回数制限スコープ', STORY_ONE_TIME_CHOICES)}
+          ${numberInput(`${pfx}.maxTriggers`, '最大発動回数 (0=無制限/1回)', { min: 0 })}
+          ${(String(l.oneTimeScope || 'NONE').toUpperCase() !== 'NONE' || Number(l.maxTriggers || 0) > 0) ? checkInput(`${pfx}.resetLimitOnRound`, 'ラウンドごとリセット', { text: '毎ラウンド回数をリセット' }) : ''}
           ${numberInput(`${pfx}.cooldownTicks`, 'クールダウン (tick)', { min: 0, hint: ticks(l.cooldownTicks) })}
         </div>
         ${renderConditionEditor(`${pfx}.condition`, l.condition, '追加の発動条件 (空欄ならイベント発生時に即発動)', '条件一致時に下のアクションを実行', false)}
@@ -452,19 +560,21 @@ function renderNpcForm(npc, i) {
       `sec:npc:${i}:rule:${ri}`,
       `会話ルール #${ri + 1}: ${rule.label || rule.ruleId || '無題'}`,
       `<div class="field-grid four">
-        ${textInput(`${rpfx}.label`, 'ルール名 (管理用)', { placeholder: 'ラウンド1初回会話 / 裏ルート分岐' })}
-        ${arrayInput(`${rpfx}.rounds`, '対象ラウンド (カンマ区切り・空で全R)', { mono: true, numeric: true, placeholder: '1, 2' })}
-        ${numberInput(`${rpfx}.minRound`, '開始ラウンド以上 (0で無制限)', { min: 0 })}
-        ${numberInput(`${rpfx}.maxRound`, '終了ラウンド以下 (0で無制限)', { min: 0 })}
+        ${textInput(`${rpfx}.label`, 'ルール名 (管理用)', { placeholder: 'ラウンド1初回会話 / 裏ルート分岐', tip: 'エディタ上で見分けるための管理名。' })}
+        ${arrayInput(`${rpfx}.rounds`, '対象ラウンド (カンマ区切り・空で全R)', { mono: true, numeric: true, placeholder: '1, 2', tip: '指定したラウンド番号でのみ会話が発生します。' })}
+        ${!(rule.rounds && rule.rounds.length) ? numberInput(`${rpfx}.minRound`, '開始ラウンド以上 (0で無制限)', { min: 0, tip: 'このラウンド以降で会話が発生します。' }) : ''}
+        ${!(rule.rounds && rule.rounds.length) ? numberInput(`${rpfx}.maxRound`, '終了ラウンド以下 (0で無制限)', { min: 0, tip: 'このラウンド以前で会話が発生します。' }) : ''}
         ${selectInput(`${rpfx}.oneTimeScope`, '実行回数制限', STORY_ONE_TIME_CHOICES)}
+        ${numberInput(`${rpfx}.maxTriggers`, '最大発動回数 (0=無制限/1回)', { min: 0 })}
+        ${(String(rule.oneTimeScope || 'NONE').toUpperCase() !== 'NONE' || Number(rule.maxTriggers || 0) > 0) ? checkInput(`${rpfx}.resetLimitOnRound`, 'ラウンドごとリセット', { text: '毎ラウンド回数をリセット' }) : ''}
         ${numberInput(`${rpfx}.cooldownTicks`, 'クールダウン (tick)', { min: 0, hint: ticks(rule.cooldownTicks) })}
-        ${checkInput(`${rpfx}.broadcastDialogue`, '全体発言', { text: '全員のチャットに表示する' })}
+        ${checkInput(`${rpfx}.broadcastDialogue`, '全体発言', { text: '全員のチャットに表示する', tip: 'ONにすると話しかけた本人だけでなく全員のチャットにセリフを表示します。' })}
       </div>
-      ${renderConditionEditor(`${rpfx}.condition`, rule.condition, 'この会話が発動する条件 (変数・役職・ドア等)', '条件一致時にこの会話を実行', false)}
+      ${renderConditionEditor(`${rpfx}.condition`, rule.condition, 'この会話が発動する条件 (変数・役職等)', '条件一致時にこの会話を実行', false)}
       <div class="field-grid three" style="margin-top:8px">
-        ${selectInput(`${rpfx}.dialogueMode`, 'セリフ表示方式', [['QUEUE', 'キュー式 ([1/3] クリックor待機で次へ)'], ['ALL', '一括表示 (全行を同時に表示)']])}
-        ${numberInput(`${rpfx}.autoAdvanceTicks`, '自動進行 (tick / 0でクリックのみ)', { min: 0, hint: (rule.autoAdvanceTicks ?? 60) > 0 ? ticks(rule.autoAdvanceTicks ?? 60) : 'クリックのみで進行' })}
-        ${checkInput(`${rpfx}.showQueueProgress`, '進行番号表示', { text: '[1/3] のようにページ番号を付ける' })}
+        ${selectInput(`${rpfx}.dialogueMode`, 'セリフ表示方式', [['QUEUE', 'キュー式 ([1/3] クリックor待機で次へ)'], ['ALL', '一括表示 (全行を同時に表示)']], { key: 'dialogueMode' })}
+        ${String(rule.dialogueMode || 'QUEUE').toUpperCase() === 'QUEUE' ? numberInput(`${rpfx}.autoAdvanceTicks`, '自動進行 (tick / 0でクリックのみ)', { min: 0, hint: (rule.autoAdvanceTicks ?? 60) > 0 ? ticks(rule.autoAdvanceTicks ?? 60) : 'クリックのみで進行', key: 'autoAdvanceTicks' }) : ''}
+        ${String(rule.dialogueMode || 'QUEUE').toUpperCase() === 'QUEUE' ? checkInput(`${rpfx}.showQueueProgress`, '進行番号表示', { text: '[1/3] のようにページ番号を付ける', key: 'showQueueProgress' }) : ''}
       </div>
       <div style="margin-top:8px">
         ${textareaLinesInput(`${rpfx}.lines`, 'NPCの発言セリフ (1行=1発言・&色コード / {var:キー}可)')}
@@ -489,7 +599,7 @@ function renderNpcForm(npc, i) {
       ${textInput(`${pfx}.displayName`, '表示名 (&色コード可)')}
       ${textInput(`${pfx}.subtitle`, 'サブタイトル (頭上2行目)', { placeholder: '&7[右クリックで会話]' })}
       ${textInput(`${pfx}.entityType`, 'エンティティ種別 (PLAYER で人型NPC)', { mono: true, datalist: 'dl-entities', placeholder: 'PLAYER / VILLAGER / IRON_GOLEM' })}
-      ${isPlayerType ? textInput(`${pfx}.skinName`, 'プレイヤースキン名 / UUID', { mono: true, placeholder: 'Notch / Steve' }) : ''}
+      ${isPlayerType ? textInput(`${pfx}.skinName`, 'スキン (名前 / UUID / URL / Base64 / @random)', { mono: true, placeholder: 'Notch / UUID / https://... / Base64 / @random' }) : ''}
       ${selectInput(`${pfx}.areaId`, '出現エリア (空で常時)', areaChoices(true))}
       ${arrayInput(`${pfx}.visibleRounds`, '出現ラウンド (空で全R)', { mono: true, numeric: true, placeholder: '1, 2, 3' })}
       ${checkInput(`${pfx}.lookAtNearestPlayer`, '視線追従', { text: '近くのプレイヤーの方を向く' })}
@@ -498,11 +608,21 @@ function renderNpcForm(npc, i) {
     ${renderConditionEditor(`${pfx}.visibleCondition`, npc.visibleCondition, 'NPC出現条件 (変数等)', '条件一致時のみこのNPCを出現させる', false)}
   `)}
   ${locationEditor(`${pfx}.location`, 'NPC設置座標', npc.location)}
+  ${accordion(`sec:npc:combat:${npc.npcId}`, '⚔ 攻撃可能NPC設定 (Attackable NPC)', `
+    <div class="field-grid four">
+      ${checkInput(`${pfx}.attackable`, '攻撃可能', { text: '銃や近接攻撃が当たるようにする' })}
+      ${npc.attackable ? numberInput(`${pfx}.maxHealth`, '最大HP (0=不死身/無限)', { min: 0, step: 5, tip: '0にすると倒されない無限HPのサンドバッグになります。1以上で撃破可能。' }) : ''}
+      ${npc.attackable && Number(npc.maxHealth || 0) > 0 ? numberInput(`${pfx}.respawnTicks`, '撃破後リスポーン (tick / 0=なし)', { min: 0 }) : ''}
+      ${npc.attackable ? textInput(`${pfx}.hitSound`, '被弾サウンド', { mono: true, datalist: 'dl-sounds', placeholder: 'ENTITY_PLAYER_HURT' }) : ''}
+    </div>
+    ${npc.attackable ? renderStoryActionList(`${pfx}.onAttackActions`, npc.onAttackActions, '被弾時の実行アクション') : ''}
+    ${npc.attackable && Number(npc.maxHealth || 0) > 0 ? renderStoryActionList(`${pfx}.onDefeatActions`, npc.onDefeatActions, '撃破時の実行アクション') : ''}
+  `, { compact: true, badge: npc.attackable ? '攻撃可' : '無敵', badgeActive: Boolean(npc.attackable), defaultOpen: Boolean(npc.attackable) })}
   ${segment('通常時のセリフ (どの会話ルールにも一致しない時)', `
     <div class="field-grid three">
-      ${selectInput(`${pfx}.defaultDialogueMode`, 'セリフ表示方式', [['QUEUE', 'キュー式 ([1/3] クリックor待機で次へ)'], ['ALL', '一括表示 (全行を同時に表示)']])}
-      ${numberInput(`${pfx}.defaultAutoAdvanceTicks`, '自動進行 (tick / 0でクリックのみ)', { min: 0, hint: (npc.defaultAutoAdvanceTicks ?? 60) > 0 ? ticks(npc.defaultAutoAdvanceTicks ?? 60) : 'クリックのみで進行' })}
-      ${checkInput(`${pfx}.defaultShowQueueProgress`, '進行番号表示', { text: '[1/3] のようにページ番号を付ける' })}
+      ${selectInput(`${pfx}.defaultDialogueMode`, 'セリフ表示方式', [['QUEUE', 'キュー式 ([1/3] クリックor待機で次へ)'], ['ALL', '一括表示 (全行を同時に表示)']], { key: 'dialogueMode' })}
+      ${String(npc.defaultDialogueMode || 'QUEUE').toUpperCase() === 'QUEUE' ? numberInput(`${pfx}.defaultAutoAdvanceTicks`, '自動進行 (tick / 0でクリックのみ)', { min: 0, hint: (npc.defaultAutoAdvanceTicks ?? 60) > 0 ? ticks(npc.defaultAutoAdvanceTicks ?? 60) : 'クリックのみで進行', key: 'autoAdvanceTicks' }) : ''}
+      ${String(npc.defaultDialogueMode || 'QUEUE').toUpperCase() === 'QUEUE' ? checkInput(`${pfx}.defaultShowQueueProgress`, '進行番号表示', { text: '[1/3] のようにページ番号を付ける', key: 'showQueueProgress' }) : ''}
     </div>
     <div style="margin-top:8px">
       ${textareaLinesInput(`${pfx}.defaultLines`, '通常時のセリフ (1行=1発言・&色コード / {var:キー}可)')}
@@ -574,5 +694,33 @@ function renderRoundBranchesSection(roundIdx, round) {
     ${branchesHtml || '<div class="muted-row">分岐なし（通常ウェーブがそのまま実行されます）。</div>'}
     ${accordion(`sec:round:${roundIdx}:startActions`, `ラウンド開始時ストーリーアクション (${(round.onStartActions || []).length})`, renderStoryActionList(`${pfx}.onStartActions`, round.onStartActions, 'ラウンド開始時アクション'), { defaultOpen: false })}
     ${accordion(`sec:round:${roundIdx}:clearActions`, `ラウンドクリア時ストーリーアクション (${(round.onClearActions || []).length})`, renderStoryActionList(`${pfx}.onClearActions`, round.onClearActions, 'ラウンドクリア時アクション'), { defaultOpen: false })}
+    ${renderRoundMidActionsSection(roundIdx, round)}
   </div>`;
+}
+
+function renderRoundMidActionsSection(roundIdx, round) {
+  const list = round.midRoundActions || [];
+  const pfx = `content.rounds.${roundIdx}.midRoundActions`;
+  const rows = list.map((m, mi) => {
+    const mpfx = `${pfx}.${mi}`;
+    const trig = String(m.triggerType || 'ELAPSED_TICKS').toUpperCase();
+    return `<div class="subcard">
+      <div class="subcard-head">
+        <strong>⏱ ラウンド中アクション #${mi + 1}: ${esc(trig)}</strong>
+        <button type="button" class="tiny-button danger" data-action="del-nested-arr" data-path="${pfx}" data-index="${mi}">×</button>
+      </div>
+      <div class="field-grid three">
+        ${selectInput(`${mpfx}.triggerType`, '発動タイミング', ENUMS.roundMidActionTrigger)}
+        ${trig === 'ELAPSED_TICKS' ? numberInput(`${mpfx}.atTick`, '経過時間 (tick)', { min: 1, hint: ticks(m.atTick) }) : numberInput(`${mpfx}.threshold`, trig === 'WAVE_CLEARED' ? '対象ウェーブ番号' : '閾値 (体数)', { min: 0 })}
+      </div>
+      ${renderConditionEditor(`${mpfx}.condition`, m.condition, '追加条件 (任意)', '条件一致時のみ実行', false)}
+      ${renderStoryActionList(`${mpfx}.actions`, m.actions, '実行アクション')}
+    </div>`;
+  }).join('');
+  return accordion(
+    `sec:round:${roundIdx}:midActions`,
+    `⏱ ラウンド中アクション (${list.length})`,
+    `<div class="section-title"><div><h2>ラウンド進行中のイベント</h2></div>${btn('add-nested-arr', '＋ ラウンド中アクション追加', 'secondary small', `data-path="${pfx}" data-kind="roundMidAction"`)}</div>${rows || '<div class="muted-row">なし（経過時間・残りゾンビ数・撃破数・ウェーブ全滅で発動可能）。</div>'}`,
+    { defaultOpen: list.length > 0 }
+  );
 }

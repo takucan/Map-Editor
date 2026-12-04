@@ -145,6 +145,7 @@ function createEmptyProject(mapId = 'new_map', displayName = '新しいマップ
       rounds: [{ roundNumber: 1, waves: [{ spawnAtTick: 40, entries: [{ mobId: 'normal_zombie', count: 5, fixedSpawn: null }] }] }],
       weapons: [defaultWeapon('pistol')],
       mobs: [defaultMob('normal_zombie')],
+      motionStyles: [],
       progression: { maxPerks: 3, skillSlot: 5, maxSkills: 1, skillSlots: [5], perkSlots: [7, 8, 9], extraGunSlot: 4, autoOverflowToInventory: true, activatePerksInInventory: true, allowSlotSwapWithoutOverflow: true },
       armorTiers: [], perks: [], skills: [], ultimates: [], turrets: [], variables: [], eventListeners: [], variableListeners: [], onGameStartActions: [], onPlayerDownActions: [], onPlayerReviveActions: [], powerUps: [], powerUpRoundPatterns: [],
       powerUpDropRules: { patternWaves: [], maxDropsPerWave: 0, maxDropsPerRound: 0, enableMobDrops: true, allowInBossRounds: false, dropCooldownTicks: 0, maxActiveDropsOnGround: 0 },
@@ -161,7 +162,7 @@ function createEmptyProject(mapId = 'new_map', displayName = '新しいマップ
       playerSpawnFallbackToWorldSpawn: false, spectatorLocation: { ...defaultLocation(world), y: 70 },
       areas: [{ areaId: 'spawn', displayName: 'Spawn', bounds: [] }],
       doors: [], windows: [], mobSpawns: [], shops: [], powerSwitches: [],
-      teamMachines: [], ultimateMachines: [], luckyChests: [], leaderboardHolograms: [], scriptedInteractions: [], terrains: [], terrainTemplates: [], roundTerrainEvents: [], breachZones: [], zombieObjectives: [], turretAssets: [], npcs: [],
+      teamMachines: [], ultimateMachines: [], luckyChests: [], leaderboardHolograms: [], scriptedInteractions: [], terrains: [], terrainTemplates: [], roundTerrainEvents: [], breachZones: [], zombieObjectives: [], turretAssets: [], mountedTurrets: [], npcs: [],
       aiGraph: {
         enabled: true,
         settings: { directChaseRange: 16, localPathChaseRange: 20, nodeReachDistance: 1.4, repathIntervalTicks: 30, moveUpdateIntervalTicks: 10, stuckCheckIntervalTicks: 20, stuckDistanceThreshold: 0.4 },
@@ -200,7 +201,7 @@ function normalizeProjectInput(raw) {
   base.content.victoryCondition = { type: 'final_round', ...(base.content.victoryCondition || {}) };
   base.content.defeatCondition = { type: 'all_players_down_or_dead', ...(base.content.defeatCondition || {}) };
   base.content.mapRules = base.content.mapRules || {};
-  ['rounds', 'weapons', 'mobs', 'difficultyProfiles', 'roleProfiles', 'initialAreas', 'initialGunSlots', 'initialWeaponIds', 'initialPerkIds', 'alwaysActivePotionEffects', 'armorTiers', 'perks', 'skills', 'ultimates', 'turrets', 'variables', 'eventListeners', 'variableListeners', 'onGameStartActions', 'onPlayerDownActions', 'onPlayerReviveActions', 'powerUps', 'powerUpRoundPatterns', 'effectPresets', 'terrainEffectPresets'].forEach(k => {
+  ['rounds', 'weapons', 'mobs', 'motionStyles', 'difficultyProfiles', 'roleProfiles', 'initialAreas', 'initialGunSlots', 'initialWeaponIds', 'initialPerkIds', 'alwaysActivePotionEffects', 'armorTiers', 'perks', 'skills', 'ultimates', 'turrets', 'variables', 'eventListeners', 'variableListeners', 'onGameStartActions', 'onPlayerDownActions', 'onPlayerReviveActions', 'powerUps', 'powerUpRoundPatterns', 'effectPresets', 'terrainEffectPresets'].forEach(k => {
     base.content[k] ??= [];
   });
   // Seamlessly fold legacy variableListeners / match-lifecycle action arrays into unified eventListeners
@@ -251,7 +252,7 @@ function normalizeProjectInput(raw) {
   }
   base.content.initialArmorTier ??= 0;
   base.content.initialSkillId ??= '';
-  ['playerSpawns', 'areas', 'doors', 'windows', 'mobSpawns', 'shops', 'powerSwitches', 'teamMachines', 'ultimateMachines', 'luckyChests', 'leaderboardHolograms', 'scriptedInteractions', 'terrains', 'terrainTemplates', 'roundTerrainEvents', 'breachZones', 'zombieObjectives', 'turretAssets', 'npcs'].forEach(k => {
+  ['playerSpawns', 'areas', 'doors', 'windows', 'mobSpawns', 'shops', 'powerSwitches', 'teamMachines', 'ultimateMachines', 'luckyChests', 'leaderboardHolograms', 'scriptedInteractions', 'terrains', 'terrainTemplates', 'roundTerrainEvents', 'breachZones', 'zombieObjectives', 'turretAssets', 'mountedTurrets', 'npcs'].forEach(k => {
     base.spatial[k] ??= [];
   });
   base.spatial.areas.forEach(a => { a.bounds ??= []; });
@@ -264,10 +265,74 @@ function normalizeProjectInput(raw) {
     ...(base.spatial.aiGraph || {})
   };
   base.content.mobs.forEach(promoteLegacyMobFields);
+  base.content.mobs.forEach(m => {
+    m.motionStyle ??= 'STANDARD';
+    m.motionIntervalTicks ??= 40;
+    m.motionPower ??= 1.0;
+    m.preferredRange ??= 8.0;
+    m.motionRules ??= [];
+  });
+  base.content.rounds.forEach(r => {
+    r.midRoundActions ??= [];
+    (r.waves || []).forEach(w => { w.onSpawnActions ??= []; });
+    (r.branches || []).forEach(b => { b.midRoundActions ??= []; });
+  });
+  base.spatial.npcs.forEach(n => {
+    n.attackable ??= false;
+    n.maxHealth ??= 0;
+    n.respawnTicks ??= 0;
+    n.hitSound ??= 'ENTITY_PLAYER_HURT';
+    n.onAttackActions ??= [];
+    n.onDefeatActions ??= [];
+  });
+  base.spatial.turretAssets.forEach(ta => {
+    ta.seatOffset ??= { x: 0, y: 0.2, z: -0.85 };
+    ta.rotateMinY ??= 0;
+  });
+  base.content.eventListeners.forEach(l => {
+    l.maxTriggers ??= 0;
+    l.resetLimitOnRound ??= false;
+    l.healthThresholdPercent ??= 50;
+  });
+  base.spatial.scriptedInteractions.forEach(sc => {
+    sc.maxUses ??= 0;
+    sc.resetLimitOnRound ??= false;
+    [...(sc.actions || []), ...(sc.wrongActions || [])].forEach(migrateLegacyScriptedAction);
+  });
+  base.spatial.terrains.forEach(tr => { tr.showCrackOverlay ??= true; });
   base.content.weapons.forEach(w => normalizeLegacyFireMode(w, false));
   base.content.ultimates.forEach(u => normalizeLegacyFireMode(u, true));
   migrateLegacyWeaponEffectsInContainer(base.content);
   return base;
+}
+
+function migrateLegacyScriptedAction(act) {
+  if (!act || typeof act !== 'object') return;
+  const rawType = String(act.type || '').trim().toUpperCase();
+  if (rawType === 'GOLD') {
+    const amt = Number(act.amount || 0);
+    if (amt < 0) {
+      act.type = 'TAKE_GOLD';
+      act.amount = -amt;
+    } else {
+      act.type = 'GIVE_GOLD';
+    }
+  } else if (rawType === 'TERRAIN_PLACE' || rawType === 'TERRAIN_ACTIVATE') {
+    act.type = 'PLACE_TERRAIN';
+  } else if (rawType === 'TERRAIN_TOGGLE') {
+    act.type = 'TOGGLE_TERRAIN';
+  } else if (rawType === 'TERRAIN_REVERT') {
+    act.type = 'REVERT_TERRAIN';
+  }
+  if (!act.value) {
+    act.value = act.message || act.title || act.sound || act.effect || act.variableValue || '';
+  }
+  if (!act.extra) {
+    act.extra = act.subtitle || act.variableScope || '';
+  }
+  if (!act.targetId) {
+    act.targetId = act.variableKey || act.terrainId || '';
+  }
 }
 
 function migrateLegacyWeaponEffectsInContainer(container) {

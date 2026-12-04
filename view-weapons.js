@@ -78,11 +78,10 @@ function renderMeleeForm(m) {
       </div>
     </div>`);
   }
-  if (activeModules.block) {
+  if (activeModules.block && rcAction === 'BLOCK') {
     moduleCards.push(`<div class="subcard">
       <div class="subcard-head"><strong>ガード軽減（BLOCK） ${helpTip('右クリック動作が BLOCK の時に有効になるシールドガードの軽減率を設定します（近接特化）。')}</strong><button class="tiny-button danger" data-action="toggle-weapon-module" data-path="${pfx}" data-module="block" data-enable="false">×</button></div>
       <div class="field-grid two">
-        ${checkInput(`${pfx}.blockEnabled`, 'ガード有効 (BLOCK時)', { text: '右クリガードを使用可能にする' })}
         ${numberInput(`${pfx}.blockDamageFactor`, 'ガード時被ダメ倍率', { min: 0, max: 1, step: 0.05, tip: '0.5 で被ダメージ半減、0 で完全ガード。' })}
       </div>
     </div>`);
@@ -210,7 +209,6 @@ function renderMeleeForm(m) {
   const basicBody = `
   ${segment('識別・見た目', `
     <div class="field-grid three">
-      ${checkInput(`${pfx}.enabled`, '近接武器を有効化', { default: true, text: '開始時に近接武器を付与（OFFで0個）' })}
       ${textInput(`${pfx}.meleeId`, '近接ID', { mono: true, tip: '近接武器の識別ID（例: knife）。' })}
       ${textInput(`${pfx}.displayName`, '表示名', { tip: '&記号の色コードが使えます（例: &fKnife）。' })}
       ${textInput(`${pfx}.material`, '素材', { mono: true, datalist: 'dl-materials', tip: 'Bukkit Material名（例: IRON_SWORD）。' })}
@@ -494,6 +492,33 @@ function renderEffectCuesEditor(pfx, cues, title = '追加演出キュー（複�
         ${particleActive ? numberInput(`${cuePath}.${ci}.particleOffsetZ`, '拡散 Z', { min: 0, step: 0.1, ...f('particleOffsetZ') }) : ''}
         ${particleActive ? numberInput(`${cuePath}.${ci}.particleSpeed`, '粒子速度', { min: 0, step: 0.02, ...f('particleSpeed') }) : ''}
       </div>
+      ${particleActive ? (() => {
+        const hasFormula = Boolean(c.formulaEnabled || c.formulaX || c.formulaY || c.formulaZ);
+        return accordion(`cue:formula:${cuePath}:${ci}`, '数式パーティクル (方程式で座標指定)', `
+          <div class="header-actions" style="margin-bottom:8px">
+            ${hasFormula
+              ? btn('toggle-particle-formula', '× 数式指定を解除', 'danger small', `data-path="${cuePath}.${ci}" data-enable="false"`)
+              : btn('toggle-particle-formula', '＋ 数式で座標を指定', 'primary small', `data-path="${cuePath}.${ci}" data-enable="true"`)}
+            ${btn('apply-particle-formula-preset', '魔法陣リング', 'secondary small', `data-path="${cuePath}.${ci}" data-preset="ring"`)}
+            ${btn('apply-particle-formula-preset', '螺旋オーラ', 'secondary small', `data-path="${cuePath}.${ci}" data-preset="helix"`)}
+            ${btn('apply-particle-formula-preset', '視点レーザー', 'secondary small', `data-path="${cuePath}.${ci}" data-preset="laser"`)}
+            ${btn('apply-particle-formula-preset', 'プレイヤー→ゾンビ線', 'secondary small', `data-path="${cuePath}.${ci}" data-preset="beam"`)}
+            ${btn('apply-particle-formula-preset', '波紋リング', 'secondary small', `data-path="${cuePath}.${ci}" data-preset="ripple"`)}
+          </div>
+          ${hasFormula ? `
+            <div class="field-grid two">
+              ${selectInput(`${cuePath}.${ci}.formulaSpace`, '座標モード', ENUMS.formulaSpace)}
+              ${numberInput(`${cuePath}.${ci}.formulaSamples`, 'サンプル数 (1〜256)', { min: 1, max: 256 })}
+            </div>
+            <div class="field-grid three">
+              ${textInput(`${cuePath}.${ci}.formulaX`, 'X式 (formulaX)', { mono: true, placeholder: 'cos(angle)*2' })}
+              ${textInput(`${cuePath}.${ci}.formulaY`, 'Y式 (formulaY)', { mono: true, placeholder: '0.2' })}
+              ${textInput(`${cuePath}.${ci}.formulaZ`, 'Z式 (formulaZ)', { mono: true, placeholder: 'sin(angle)*2' })}
+            </div>
+            <p class="muted-note" style="margin-top:6px">変数: <code>ox,oy,oz</code>(基準点) / <code>px,py,pz</code>(プレイヤー足元) / <code>pex,pey,pez</code>(目線) / <code>pdx,pdy,pdz</code>(視線方向) / <code>prx..puz</code>(右・上) / <code>zx,zy,zz,zdx,zdy,zdz</code>(ゾンビ) / <code>t,tick,sec,i,n,u,angle</code></p>
+          ` : '<p class="muted-row">上のボタンまたはプリセットを押すと方程式エディタが開きます。</p>'}
+        `, { compact: true, badge: hasFormula ? 'ON' : 'OFF', badgeActive: hasFormula, defaultOpen: hasFormula });
+      })() : ''}
     </div>`;
   }).join('');
   return `<div class="section-title"><div><h2>${esc(title)} (${list.length})</h2><p>複数の音・パーティクルを同時に、開始遅延・継続時間・間隔・ランダムさ付きで再生できます</p></div><div class="inline-actions">${nestedArrayRestoreBtn(cuePath, list, prevInfo)}${btn('add-nested-arr', '＋ 演出追加', 'secondary small', `data-path="${cuePath}" data-kind="effectCue"`)}</div></div>

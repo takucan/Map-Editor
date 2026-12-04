@@ -319,7 +319,7 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
   const fOpts = key => ({ ...dg(key), ...prevOpt(key) });
   const resolvedMode = (u.fireMode || baseWeapon?.fireMode || 'SINGLE').toUpperCase();
   const resolvedDelivery = (u.deliveryMode || baseWeapon?.deliveryMode || '').toUpperCase();
-  const isProj = resolvedDelivery === 'PROJECTILE' || (!resolvedDelivery && (resolvedMode === 'PROJECTILE_EXPLOSIVE' || resolvedMode === 'PROJECTILE_EFFECT')) || !!u.projectileVisualMaterial || (u.projectileSpeed != null && u.projectileSpeed > 0);
+  const isProj = resolvedDelivery === 'PROJECTILE' || (!resolvedDelivery && (resolvedMode === 'PROJECTILE_EXPLOSIVE' || resolvedMode === 'PROJECTILE_EFFECT'));
 
   const activeModules = {
     shotgun: (u.pelletCount != null && u.pelletCount > 1) || (u.spreadDegrees != null && u.spreadDegrees > 0),
@@ -551,6 +551,7 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
   const prevArrInfo = key => prevSource && Array.isArray(prevSource[key]) ? { label: prevLabel || '前段階', list: prevSource[key] } : null;
 
   const isSpecialDelivery = resolvedDelivery === 'SPECIAL' || (!resolvedDelivery && resolvedMode === 'SPECIAL');
+  const effInfinite = u.infiniteAmmo != null ? u.infiniteAmmo === true : Boolean(baseWeapon?.infiniteAmmo);
   const heldCount = (u.itemAttributes || []).length + (u.heldPotionEffects || []).length + (u.heldSounds || []).length;
   const fxCount = (u.effectCues || []).length + (u.hitEffectCues || []).length + (u.criticalHitEffectCues || []).length;
 
@@ -591,7 +592,7 @@ function renderUltimateForm(u, i, baseWeapon, prevSource, prevLabel, downgrades 
       ${numberInput(`${pfx}.damage`, '基礎ダメージ', { min: 0.1, step: 0.5, tip: '1発（ショットガンは1ペレット）あたりの基礎ダメージ。', ...fOpts('damage') })}
       ${numberInput(`${pfx}.fireCooldownTicks`, '射撃間隔', { min: 0, hint: ticks(u.fireCooldownTicks), tip: '発射ごとのクールダウンtick（20tick=1秒）。', ...fOpts('fireCooldownTicks') })}
       ${numberInput(`${pfx}.magazineSize`, 'マガジン装弾数', { min: 1, tip: '1リロードで撃てる弾数。', ...fOpts('magazineSize') })}
-      ${u.infiniteAmmo !== true ? numberInput(`${pfx}.reserveAmmo`, '予備弾薬数', { min: 0, tip: '所持できる予備弾薬の最大数。', ...fOpts('reserveAmmo') }) : ''}
+      ${effInfinite !== true ? numberInput(`${pfx}.reserveAmmo`, '予備弾薬数', { min: 0, tip: '所持できる予備弾薬の最大数。', ...fOpts('reserveAmmo') }) : ''}
       ${numberInput(`${pfx}.reloadTicks`, 'リロード時間', { min: 1, hint: ticks(u.reloadTicks), tip: 'リロード完了までにかかるtick（20tick=1秒）。', ...fOpts('reloadTicks') })}
       ${!isSpecialDelivery ? numberInput(`${pfx}.range`, '射程距離', { min: 1, step: 1, tip: '弾が届く最大距離（ブロック）。', ...fOpts('range') }) : ''}
       ${!isSpecialDelivery ? numberInput(`${pfx}.pierceCount`, '貫通数 (-2で継承/-1無制限)', { min: -2, tip: '1発の弾が敵を貫通できる回数です。\n・-2: 元武器から継承\n・0: 貫通しない\n・1以上: 指定回数貫通\n・-1: 無制限に貫通', ...fOpts('pierceCount') }) : ''}

@@ -32,7 +32,9 @@ const CONDITION_TYPE_CHOICES = [
   ['TEAM_ROLE_COUNT', '条件: チーム内の役職人数'],
   ['VAR_NUMBER', '条件: 変数 (数値比較)'],
   ['VAR_FLAG', '条件: 変数 (フラグ ON/OFF)'],
-  ['VAR_STRING', '条件: 変数 (文字列一致)']
+  ['VAR_STRING', '条件: 変数 (文字列一致)'],
+  ['VAR_COMPARE', '条件: 変数同士を比較 (数値)'],
+  ['PLAYER_IN_AREA', '条件: 指定エリア内にいる']
 ];
 
 const CONDITION_OP_CHOICES = [
@@ -145,6 +147,12 @@ function renderConditionNode(condPath, node, depth = 0, deleteBtnHtml = '', allo
       fields.push(textInput(`${condPath}.targetId`, '変数キー', { mono: true, datalist: 'dl-variables', placeholder: 'route' }));
       fields.push(selectInput(`${condPath}.op`, '比較', [['==', '等しい (==)'], ['!=', '等しくない (!=)']]));
       fields.push(textInput(`${condPath}.stringValue`, '比較する文字列', { placeholder: 'route_b' }));
+    } else if (t === 'VAR_COMPARE') {
+      fields.push(textInput(`${condPath}.targetId`, '変数A キー', { mono: true, datalist: 'dl-variables', placeholder: 'score' }));
+      fields.push(selectInput(`${condPath}.op`, '比較', [['>=', '>= (以上)'], ['<=', '<= (以下)'], ['>', '> (より大)'], ['<', '< (未満)'], ['==', '== (等しい)'], ['!=', '!= (等しくない)']]));
+      fields.push(textInput(`${condPath}.stringValue`, '変数B キー', { mono: true, datalist: 'dl-variables', placeholder: 'target_score' }));
+    } else if (t === 'PLAYER_IN_AREA') {
+      fields.push(selectInput(`${condPath}.targetId`, '対象エリア', areaChoices(true)));
     }
 
     if (isNumeric) {
@@ -265,6 +273,8 @@ function summarizeConditionNode(node, isRoot = true, skipOverrides = false) {
     case 'VAR_NUMBER': base = `変数${tid || '未選択'}が ${opStr}`; break;
     case 'VAR_FLAG': base = `変数${tid || '未選択'}が${node.flag === false ? 'OFF(false)' : 'ON(true)'}`; break;
     case 'VAR_STRING': base = `変数${tid || '未選択'}が「${node.stringValue || ''}」${node.op === '!=' ? '以外' : 'と一致'}`; break;
+    case 'VAR_COMPARE': base = `変数${tid || 'A'} ${node.op || '>='} 変数${node.stringValue || 'B'}`; break;
+    case 'PLAYER_IN_AREA': base = `エリア「${tid || '未選択'}」内にいる`; break;
   }
   return ov ? `(${base}${ovSuffix})` : base;
 }

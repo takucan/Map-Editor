@@ -227,9 +227,9 @@ document.addEventListener('click', e => {
       container[key] ??= [];
       container[key].push(obj);
     });
-    const idKey = ['areas', 'doors', 'windows', 'mobSpawns', 'shops', 'powerSwitches', 'teamMachines', 'ultimateMachines', 'luckyChests', 'leaderboardHolograms', 'scriptedInteractions', 'roundTerrainEvents', 'terrains', 'terrainTemplates', 'mobs', 'weapons', 'perks', 'skills', 'powerUps', 'armorTiers', 'effectPresets', 'terrainEffectPresets'].find(x => x === key);
+    const idKey = ['areas', 'doors', 'windows', 'mobSpawns', 'shops', 'powerSwitches', 'teamMachines', 'ultimateMachines', 'luckyChests', 'leaderboardHolograms', 'scriptedInteractions', 'roundTerrainEvents', 'terrains', 'terrainTemplates', 'mobs', 'motionStyles', 'weapons', 'perks', 'skills', 'powerUps', 'armorTiers', 'effectPresets', 'terrainEffectPresets'].find(x => x === key);
     if (idKey) {
-      const fieldMap = { areas: 'areaId', doors: 'doorId', windows: 'windowId', mobSpawns: 'spawnId', shops: 'shopId', powerSwitches: 'switchId', teamMachines: 'machineId', ultimateMachines: 'machineId', luckyChests: 'chestId', leaderboardHolograms: 'hologramId', scriptedInteractions: 'interactionId', roundTerrainEvents: 'eventId', terrains: 'specId', terrainTemplates: 'templateId', mobs: 'mobId', weapons: 'weaponId', perks: 'perkId', skills: 'skillId', powerUps: 'powerUpId', armorTiers: 'tier', effectPresets: 'presetId', terrainEffectPresets: 'presetId' };
+      const fieldMap = { areas: 'areaId', doors: 'doorId', windows: 'windowId', mobSpawns: 'spawnId', shops: 'shopId', powerSwitches: 'switchId', teamMachines: 'machineId', ultimateMachines: 'machineId', luckyChests: 'chestId', leaderboardHolograms: 'hologramId', scriptedInteractions: 'interactionId', roundTerrainEvents: 'eventId', terrains: 'specId', terrainTemplates: 'templateId', mobs: 'mobId', motionStyles: 'styleId', weapons: 'weaponId', perks: 'perkId', skills: 'skillId', powerUps: 'powerUpId', armorTiers: 'tier', effectPresets: 'presetId', terrainEffectPresets: 'presetId' };
       state.selected[`${root}.${key}`] = obj[fieldMap[key]];
       render();
     }
@@ -331,6 +331,102 @@ document.addEventListener('click', e => {
   }
   if (act === 'del-nested-arr') {
     mutate(() => { pathGet(state.project, el.dataset.path).splice(Number(el.dataset.index), 1); });
+    return;
+  }
+  if (act === 'apply-motion-style-preset') {
+    const path = el.dataset.path, preset = el.dataset.preset;
+    const baseStep = (over = {}) => ({
+      kind: 'IMPULSE', durationTicks: 1, mode: 'SET', blendFactor: 0.35,
+      forward: 0.7, right: 0.0, up: 0.35, alternateRight: false, flipIntervalTicks: 30,
+      keepVelocityY: false, faceTarget: true, safeCheck: true,
+      forwardExpr: '', rightExpr: '', upExpr: '',
+      sound: '', soundVolume: 0.8, soundPitch: 1.0,
+      particle: '', particleCount: 6, particleColor: '', particleSize: 1.0,
+      ...over
+    });
+    const presets = {
+      telegraph_dash: {
+        displayName: '溜め→高速突進', loop: false, defaultIntervalTicks: 50, defaultPower: 1.0,
+        steps: [
+          baseStep({ kind: 'STOP_TELEGRAPH', durationTicks: 14, sound: 'ENTITY_RAVAGER_ROAR', soundPitch: 1.6, particle: 'FLAME', particleCount: 6 }),
+          baseStep({ kind: 'IMPULSE', durationTicks: 1, forward: 1.4, right: 0.0, up: 0.25, sound: 'ENTITY_RAVAGER_ROAR', soundPitch: 1.2, particle: 'CLOUD', particleCount: 10 })
+        ]
+      },
+      orbit_strafe: {
+        displayName: '軌道旋回ストレイフ', loop: true, defaultIntervalTicks: 20, defaultPower: 1.0,
+        steps: [
+          baseStep({ kind: 'ORBIT', durationTicks: 60, mode: 'BLEND', blendFactor: 0.45, forward: 0.08, right: 0.32, up: 0.0, alternateRight: true, flipIntervalTicks: 30, keepVelocityY: true })
+        ]
+      },
+      behind_blink: {
+        displayName: '背後ワープ強襲', loop: false, defaultIntervalTicks: 60, defaultPower: 1.0,
+        steps: [
+          baseStep({ kind: 'TELEPORT', durationTicks: 1, forward: 4.5, right: 1.2, up: 0.0, alternateRight: true, safeCheck: true, sound: 'ENTITY_ENDERMAN_TELEPORT', particle: 'PORTAL', particleCount: 14 }),
+          baseStep({ kind: 'IMPULSE', durationTicks: 1, forward: 0.65, right: 0.0, up: 0.25 })
+        ]
+      },
+      hover_wave: {
+        displayName: '空中ホバー波状', loop: true, defaultIntervalTicks: 20, defaultPower: 1.0,
+        steps: [
+          baseStep({ kind: 'FORMULA_VELOCITY', durationTicks: 40, mode: 'SET', forwardExpr: '0.24', rightExpr: 'sin(step_sec*4)*0.28', upExpr: '0.04 + cos(step_sec*5)*0.06', particle: 'SOUL_FIRE_FLAME', particleCount: 2 })
+        ]
+      },
+      feint_zigzag: {
+        displayName: 'フェイント切り返し2連', loop: false, defaultIntervalTicks: 45, defaultPower: 1.0,
+        steps: [
+          baseStep({ kind: 'IMPULSE', durationTicks: 8, mode: 'ADD', forward: 0.2, right: 0.55, up: 0.15, alternateRight: true }),
+          baseStep({ kind: 'IMPULSE', durationTicks: 1, mode: 'ADD', forward: 0.5, right: -0.55, up: 0.2, alternateRight: true })
+        ]
+      }
+    };
+    const p = presets[preset];
+    if (p) {
+      mutate(() => {
+        const obj = pathGet(state.project, path);
+        if (obj && typeof obj === 'object') Object.assign(obj, p);
+      });
+    }
+    return;
+  }
+  if (act === 'toggle-particle-formula') {
+    const path = el.dataset.path;
+    const enable = el.dataset.enable === 'true';
+    mutate(() => {
+      const obj = pathGet(state.project, path);
+      if (!obj || typeof obj !== 'object') return;
+      obj.formulaEnabled = enable;
+      if (enable) {
+        if (!obj.formulaX && !obj.formulaY && !obj.formulaZ) {
+          obj.formulaSpace = obj.formulaSpace || 'RELATIVE';
+          obj.formulaSamples = obj.formulaSamples || 24;
+          obj.formulaX = 'cos(angle)*2.0';
+          obj.formulaY = '0.2';
+          obj.formulaZ = 'sin(angle)*2.0';
+        }
+      } else {
+        obj.formulaX = '';
+        obj.formulaY = '';
+        obj.formulaZ = '';
+      }
+    });
+    return;
+  }
+  if (act === 'apply-particle-formula-preset') {
+    const path = el.dataset.path, preset = el.dataset.preset;
+    const presets = {
+      ring: { formulaEnabled: true, formulaSpace: 'RELATIVE', formulaSamples: 24, formulaX: 'cos(angle)*2.2', formulaY: '0.15', formulaZ: 'sin(angle)*2.2' },
+      helix: { formulaEnabled: true, formulaSpace: 'RELATIVE', formulaSamples: 16, formulaX: 'cos(angle + sec*4)*1.2', formulaY: 'u*2.4', formulaZ: 'sin(angle + sec*4)*1.2' },
+      laser: { formulaEnabled: true, formulaSpace: 'ABSOLUTE', formulaSamples: 20, formulaX: 'pex + pdx*(u*12)', formulaY: 'pey + pdy*(u*12)', formulaZ: 'pez + pdz*(u*12)' },
+      beam: { formulaEnabled: true, formulaSpace: 'ABSOLUTE', formulaSamples: 20, formulaX: 'lerp(pex, zx, u)', formulaY: 'lerp(pey, zy+1.0, u)', formulaZ: 'lerp(pez, zz, u)' },
+      ripple: { formulaEnabled: true, formulaSpace: 'RELATIVE', formulaSamples: 28, formulaX: 'cos(angle)*(0.5 + t*4)', formulaY: '0.1', formulaZ: 'sin(angle)*(0.5 + t*4)' }
+    };
+    const p = presets[preset];
+    if (p) {
+      mutate(() => {
+        const obj = pathGet(state.project, path);
+        if (obj && typeof obj === 'object') Object.assign(obj, p);
+      });
+    }
     return;
   }
   if (act === 'toggle-weapon-module') {
@@ -760,7 +856,11 @@ document.addEventListener('click', e => {
       DISGUISE_PLAYERS_AS_ZOMBIE: { type: 'DISGUISE_PLAYERS_AS_ZOMBIE', trigger: 'TICK', targetMode: 'ALL', radius: 8, durationTicks: 100, cooldownTicks: 40, persistAfterDeath: true },
       SUMMON_DECOYS: { type: 'SUMMON_DECOYS', trigger: 'TICK', mobId: '', radius: 4, count: 3, durationTicks: 200, cooldownTicks: 160, particle: 'CLOUD' },
       SPAWN_MOBS_TICK: { type: 'SPAWN_MOBS', trigger: 'TICK', count: 1, cooldownTicks: 200 },
-      SPAWN_AT_TARGET: { type: 'SPAWN_AT_TARGET', trigger: 'PROJECTILE_HIT', count: 1 }
+      SPAWN_AT_TARGET: { type: 'SPAWN_AT_TARGET', trigger: 'PROJECTILE_HIT', count: 1 },
+      LUNGE: { type: 'LUNGE', trigger: 'TICK', amount: 1.1, distance: 10, cooldownTicks: 80 },
+      PULL_TARGET: { type: 'PULL_TARGET', trigger: 'TICK', radius: 10, amount: 1.0, cooldownTicks: 100 },
+      SHOCKWAVE_JUMP: { type: 'SHOCKWAVE_JUMP', trigger: 'TICK', radius: 5, damage: 4, amount: 0.9, cooldownTicks: 100 },
+      BACKSTEP: { type: 'BACKSTEP', trigger: 'DAMAGE', amount: 0.9, distance: 6, cooldownTicks: 60 }
     };
     const overrides = act === 'add-mob-ability-preset' ? (presets[el.dataset.preset] || {}) : {};
     mutate(p => { p.content.mobs[Number(el.dataset.mob)].abilityConfigs.push(baseAbility(overrides)); });

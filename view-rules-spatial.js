@@ -94,7 +94,7 @@ function renderDefeatConditionFields(p) {
     const objChoices = [['', '-- 全目標地点（または指定個数） --'], ...spatialArr('zombieObjectives').filter(o => o.objectiveId).map(o => [o.objectiveId, `${o.displayName || o.objectiveId} (${o.objectiveId})`])];
     return `
       ${selectInput('content.defeatCondition.objectiveId', '対象目標地点 (空で全体判定)', objChoices, { tip: '特定の目標地点が破壊されたら敗北、空欄時は破壊個数/全破壊で敗北します。' })}
-      ${numberInput('content.defeatCondition.amount', '破壊個数上限 (0で全破壊)', { min: 0, tip: '空欄時のみ有効。0で全目標地点破壊、1以上で指定数破壊で敗北。' })}
+      ${!dc.objectiveId ? numberInput('content.defeatCondition.amount', '破壊個数上限 (0で全破壊)', { min: 0, tip: '0で全目標地点破壊、1以上で指定数破壊で敗北。' }) : ''}
     `;
   }
   if (t === 'variable') {
@@ -352,20 +352,24 @@ function renderHeadshotFields(prefix, hs, isOverride = false, fixedEntityType = 
   const modeVal = hs?.mode || (isOverride ? '' : 'RELATIVE_Y');
   const numOpts = (placeholder, extra = {}) => isOverride ? { nullable: true, placeholder, ...extra } : extra;
 
-  if (!isOverride && hs?.enabled === false) {
+  if (hs?.enabled === false) {
     return `<div class="field-grid three">
-      ${checkInput(`${prefix}.enabled`, 'ヘッドショット有効', { text: 'ヘッドショット判定を有効化' })}
+      ${isOverride
+        ? triBoolInput(`${prefix}.enabled`, 'ヘッドショット有効', { tip: 'nullでマップ設定を継承。falseにするとこのモブはヘッドショット無効になります。' })
+        : checkInput(`${prefix}.enabled`, 'ヘッドショット有効', { text: 'ヘッドショット判定を有効化', tip: 'OFFにするとヘッドショット判定が無効になります。' })}
     </div>
-    <p class="muted-row" style="margin-top:6px">ヘッドショット判定が無効になっています。有効化すると判定モード・角度・3Dプレビューが表示されます。</p>`;
+    <p class="muted-row" style="margin-top:6px">ヘッドショット判定が無効になっています。有効化（または継承）すると判定モード・角度・3Dプレビューが表示されます。</p>`;
   }
 
-  const showUpwardMinY = hs?.upwardAimAlwaysHeadshot !== false;
-  const showFacingOffset = (hs?.maxFacingAngleDegrees ?? -1) > 0 || (isOverride && hs?.maxFacingAngleDegrees == null);
+  const resolvedSpec = resolveHeadshotSpecForPreview(hs, isOverride);
+  const effMode = resolvedSpec.mode;
+  const showUpwardMinY = resolvedSpec.upwardAimAlwaysHeadshot;
+  const showFacingOffset = resolvedSpec.maxFacingAngleDegrees > 0;
 
   return `<div class="field-grid three">
     ${isOverride
       ? triBoolInput(`${prefix}.enabled`, 'ヘッドショット有効', { tip: 'nullでマップ設定を継承。falseにするとこのモブはヘッドショット無効になります。' })
-      : checkInput(`${prefix}.enabled`, 'ヘッドショット有効', { text: 'ヘッドショット判定を有効化' })}
+      : checkInput(`${prefix}.enabled`, 'ヘッドショット有効', { text: 'ヘッドショット判定を有効化', tip: 'OFFにするとヘッドショット判定が無効になります。' })}
     ${selectInput(`${prefix}.mode`, '判定モード', modeChoices, { tip: [
       'ヘッドショットの判定方法:',
       '• RELATIVE_Y: 足元(0.0)〜頭頂(1.0)の相対高さで判定（標準）',
@@ -376,13 +380,13 @@ function renderHeadshotFields(prefix, hs, isOverride = false, fixedEntityType = 
       ? triBoolInput(`${prefix}.upwardAimAlwaysHeadshot`, '上向き即ヘッドショット', { tip: 'プレイヤーが少しでも上を向いて撃つと無条件でヘッドショットになるHypixel風の緩い判定。falseで位置厳密判定。' })
       : checkInput(`${prefix}.upwardAimAlwaysHeadshot`, '上向き即ヘッドショット', { text: '上向きエイムは無条件HS', tip: 'プレイヤーが上向き（direction.y > 最小角度）で撃つと無条件でヘッドショット扱いにします。' })}
     ${showUpwardMinY ? numberInput(`${prefix}.upwardAimMinDirectionY`, '上向き判定の最小Y方向', numOpts('継承', { step: 0.05, min: -1, max: 1, tip: 'プレイヤーの視点direction.yがこの値より大きいと上向き即HSになります（0.0=水平より上）。' })) : ''}
-    ${(!modeVal || modeVal === 'RELATIVE_Y') ? numberInput(`${prefix}.minRelativeY`, '最小相対高さ (0.0〜1.0)', numOpts('継承 (0.84)', { step: 0.02, min: 0, max: 1.5, tip: 'RELATIVE_Yモード時、足元(0.0)〜頭頂(1.0)のどの高さ以上を頭とみなすか（標準 0.84）。' })) : ''}
-    ${(!modeVal || modeVal === 'EYE_DISTANCE') ? numberInput(`${prefix}.eyeHeightTolerance`, '高さ許容誤差', numOpts('継承 (0.35)', { step: 0.05, min: 0, tip: 'EYE_DISTANCEモード時、基準点Yからの上下許容幅（±ブロック数）。' })) : ''}
-    ${(!modeVal || modeVal === 'EYE_DISTANCE' || modeVal === 'SPHERE') ? selectInput(`${prefix}.anchor`, '基準点 (anchor)', anchorChoices, { tip: 'オフセット計算の基準点:\n• EYE: モブの目の高さ\n• FEET: モブの足元' }) : ''}
-    ${(!modeVal || modeVal === 'EYE_DISTANCE' || modeVal === 'SPHERE') ? numberInput(`${prefix}.offsetUp`, '上下オフセット (Y)', numOpts('継承 (0)', { step: 0.05, tip: '基準点からの上下位置調整（＋で上、−で下）。' })) : ''}
-    ${(!modeVal || modeVal === 'SPHERE') ? numberInput(`${prefix}.offsetForward`, '前方オフセット (向き基準)', numOpts('継承 (0)', { step: 0.05, tip: 'モブの向き（視線方向）を前として弱点球を前後にずらします（＋で前、−で後ろ）。四足歩行・ボス等に便利。' })) : ''}
-    ${(!modeVal || modeVal === 'SPHERE') ? numberInput(`${prefix}.offsetRight`, '右オフセット (向き基準)', numOpts('継承 (0)', { step: 0.05, tip: 'モブの向きを基準に弱点球を左右にずらします（＋で右、−で左）。' })) : ''}
-    ${(!modeVal || modeVal === 'SPHERE') ? numberInput(`${prefix}.radius`, '弱点球の半径', numOpts('継承 (0.45)', { step: 0.05, min: 0, tip: 'SPHEREモード時、弱点中心からこの半径以内にヒットするとヘッドショットになります。' })) : ''}
+    ${effMode === 'RELATIVE_Y' ? numberInput(`${prefix}.minRelativeY`, '最小相対高さ (0.0〜1.0)', numOpts('継承 (0.84)', { step: 0.02, min: 0, max: 1.5, tip: 'RELATIVE_Yモード時、足元(0.0)〜頭頂(1.0)のどの高さ以上を頭とみなすか（標準 0.84）。' })) : ''}
+    ${effMode === 'EYE_DISTANCE' ? numberInput(`${prefix}.eyeHeightTolerance`, '高さ許容誤差', numOpts('継承 (0.35)', { step: 0.05, min: 0, tip: 'EYE_DISTANCEモード時、基準点Yからの上下許容幅（±ブロック数）。' })) : ''}
+    ${(effMode === 'EYE_DISTANCE' || effMode === 'SPHERE') ? selectInput(`${prefix}.anchor`, '基準点 (anchor)', anchorChoices, { tip: 'オフセット計算の基準点:\n• EYE: モブの目の高さ\n• FEET: モブの足元' }) : ''}
+    ${(effMode === 'EYE_DISTANCE' || effMode === 'SPHERE') ? numberInput(`${prefix}.offsetUp`, '上下オフセット (Y)', numOpts('継承 (0)', { step: 0.05, tip: '基準点からの上下位置調整（＋で上、−で下）。' })) : ''}
+    ${effMode === 'SPHERE' ? numberInput(`${prefix}.offsetForward`, '前方オフセット (向き基準)', numOpts('継承 (0)', { step: 0.05, tip: 'モブの向き（視線方向）を前として弱点球を前後にずらします（＋で前、−で後ろ）。四足歩行・ボス等に便利。' })) : ''}
+    ${effMode === 'SPHERE' ? numberInput(`${prefix}.offsetRight`, '右オフセット (向き基準)', numOpts('継承 (0)', { step: 0.05, tip: 'モブの向きを基準に弱点球を左右にずらします（＋で右、−で左）。' })) : ''}
+    ${effMode === 'SPHERE' ? numberInput(`${prefix}.radius`, '弱点球の半径', numOpts('継承 (0.45)', { step: 0.05, min: 0, tip: 'SPHEREモード時、弱点中心からこの半径以内にヒットするとヘッドショットになります。' })) : ''}
     ${numberInput(`${prefix}.maxFacingAngleDegrees`, '許容角度 (度, <=0で全方位)', numOpts('継承 (-1)', { step: 5, min: -1, max: 180, tip: 'モブの向き（＋相対角度オフセット）からこの角度以内の攻撃だけヘッドショットを許可します。0以下または-1で360度全方位有効。' }))}
     ${showFacingOffset ? numberInput(`${prefix}.facingAngleOffsetDegrees`, '許容角度オフセット', numOpts('継承 (0)', { step: 15, min: -180, max: 180, tip: 'モブの正面(0度)からの相対角度。例: 180にすると「背後からの攻撃のみヘッドショット」、90で右側面。' })) : ''}
   </div>
@@ -608,7 +612,7 @@ function renderSpatialView() {
         ${hologramFields(`${pfx}.hologram`)}
         ${accordion(`sec:door:cond:${i}`, '開放条件・開放時ストーリーアクション (変数連動)', `
           ${renderConditionEditor(`${pfx}.condition`, d.condition, 'ドア開放条件 (変数・役職等)', '条件一致時のみ購入・開放可能', false)}
-          <div class="field-grid one" style="margin-top:8px">${textInput(`${pfx}.conditionDeniedMessage`, '条件未達メッセージ (空で既定)', { placeholder: '&c鍵となる条件を満たしていません。' })}</div>
+          ${d.condition ? `<div class="field-grid one" style="margin-top:8px">${textInput(`${pfx}.conditionDeniedMessage`, '条件未達メッセージ (空で既定)', { placeholder: '&c鍵となる条件を満たしていません。' })}</div>` : ''}
           ${typeof renderStoryActionList === 'function' ? renderStoryActionList(`${pfx}.onOpenActions`, d.onOpenActions, 'ドア開放時の実行アクション') : ''}
         `, {
           compact: true,

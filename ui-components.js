@@ -46,6 +46,7 @@ function valuesDifferForBase(baseVal, curVal, opts = {}) {
 const REF_ARRAY_KEY_EXTRACTORS = {
   'content.weapons': item => item?.weaponId ? String(item.weaponId) : null,
   'content.mobs': item => item?.mobId ? String(item.mobId) : null,
+  'content.motionStyles': item => item?.styleId ? String(item.styleId) : null,
   'content.ultimates': item => item?.weaponId ? `${item.weaponId}::${Number(item.level) || 1}` : null,
   'content.armorTiers': item => item?.tier != null && item.tier !== '' ? String(item.tier) : null,
   'content.perks': item => item?.perkId ? String(item.perkId) : null,
@@ -210,8 +211,155 @@ const DEFAULT_TIPS_BY_KEY = {
   autoOverflowToInventory: 'ONでアクティブスロット（ホットバー）に空きがない場合、自動的にインベントリ側（9〜35）の空き枠へ入れます。',
   activatePerksInInventory: 'ONでインベントリ（ホットバー外）に入っているパークの効果も発動します。OFFでホットバー内のパークのみ有効になります。',
   allowSlotSwapWithoutOverflow: 'ONでアクティブスロットからはみ出していない時でも、インベントリクリックによるスロット入れ替えを許可します。',
-  exclusionGroup: '排他グループ名。同じグループ名を持つ武器・パーク・スキルは同時に1つしか所持できません。',
-  incompatibleIds: '同時所持できない他の武器ID・パークID・スキルIDのリスト（カンマ区切り）。双方向でブロックされます。'
+  exclusionGroup: '同じグループ名の武器・パーク・スキルは同時に1つしか所持できません。',
+  incompatibleIds: '同時所持できない他の武器・パーク・スキルID（カンマ区切り）。双方向でブロックされます。',
+  areaId: 'このエリアが開いている間だけ有効になります（空欄なら常時有効）。',
+  requiresPower: 'ONにすると電源スイッチがONになるまで使用・表示されません。',
+  oneTime: 'ONにすると1試合につき1回だけ起動でき、以降は操作不可になります。',
+  oneTimeScope: '実行回数の制限範囲。NONE=無制限 / ARENA=試合全体で制限 / PLAYER=プレイヤーごとに制限。',
+  maxTriggers: '発動できる最大回数。0ならスコープに応じて無制限または1回。',
+  maxUses: '使用できる最大回数。0なら無制限（または既定1回）。',
+  resetLimitOnRound: 'ONにすると新しいラウンドが始まるたびに使用回数がリセットされます。',
+  showHologram: 'ONにすると設置座標に案内ホログラムを表示します。',
+  hologramTitle: 'ホログラムに表示する見出し文字（空欄で自動表示）。',
+  conditionDeniedMessage: '条件を満たしていない時にプレイヤーへ送る拒否メッセージ（空欄で既定文）。',
+  entityType: '召喚されるMinecraftのエンティティ種別。見た目と当たり判定が変わります。',
+  skinUuid: 'MANNEQUINに適用するスキンのプレイヤーUUIDまたは名前。',
+  skinName: 'NPCに適用するスキンのプレイヤー名・UUID・URL（@randomでランダム）。',
+  mimicRandomPlayer: 'ONにすると参加中のランダムなプレイヤーの見た目・名前をコピーします。',
+  belowName: 'MANNEQUINの頭上ネームタグの下段に表示されるサブ文字。',
+  motionStyle: '移動・追跡時のモーション挙動。STANDARD=通常歩行 / LEAP_CHASE=跳躍追跡 / ZIGZAG=ジグザグ接近 等。',
+  motionIntervalTicks: '特殊モーション（跳躍・ダッシュ等）を発動する間隔（20tick=1秒）。',
+  motionPower: '特殊モーションの移動速度・跳躍力の倍率。大きいほど激しく動きます。',
+  preferredRange: 'STRAFE_RANGED時にターゲットと保とうとする理想距離（ブロック）。',
+  attackable: 'ONにするとプレイヤーがNPCを殴ったり撃ったりしてダメージを与えられるようになります。',
+  respawnTicks: 'NPCが倒された後に再出現するまでの時間（0で再出現しない）。',
+  hitSound: 'NPCが攻撃された時に鳴る効果音。',
+  dialogueMode: 'QUEUE=クリックごとに1行ずつ順番に表示 / ALL=全行を一度に表示。',
+  autoAdvanceTicks: 'QUEUEモード時に自動で次のセリフへ進む待機時間（0で手動クリックのみ）。',
+  showQueueProgress: 'ONにするとセリフ末尾に (1/3) のような進行度を表示します。',
+  formulaEnabled: 'ONにすると数式(X/Y/Z)で計算した座標列に沿ってパーティクルを配置します。',
+  formulaSpace: 'RELATIVE=発生点からの相対座標 / ABSOLUTE=ワールド絶対座標で数式を評価します。',
+  formulaSamples: '1回の発生で数式を評価して配置する点の数（1〜256）。多いほど線が滑らかになります。',
+  formulaX: 'X座標の数式。変数 ox,px,pex,pdx,zx,t,u,angle などが使えます。',
+  formulaY: 'Y座標の数式。変数 oy,py,pey,pdy,zy,t,u,angle などが使えます。',
+  formulaZ: 'Z座標の数式。変数 oz,pz,pez,pdz,zz,t,u,angle などが使えます。',
+  showCrackOverlay: 'ONにすると耐久値の減少に合わせてブロックにひび割れエフェクトを表示します。',
+  repairCost: '耐久値を修復するのに必要なゴールド。',
+  repairAmount: '1回の修復で回復する耐久値（0で修復不可）。',
+  overheatMax: 'オーバーヒートするまでの蓄積熱量上限（0でオーバーヒートなし）。',
+  heatPerShot: '1発撃つごとに増える熱量。',
+  coolPerTick: '撃っていない間に1tickあたり冷える熱量。',
+  yawArcDegrees: '砲台が左右に旋回できる角度幅（度）。360で全周囲。',
+  minPitch: '砲台が上を向ける角度限界（負の値ほど真上を向ける）。',
+  maxPitch: '砲台が下を向ける角度限界（正の値ほど真下を向ける）。',
+  fireIntervalTicks: '次の射撃までの間隔（tick、小さいほど連射が速い）。',
+  damageOverride: '使用する銃のダメージをこの値で上書きします（0で銃側の設定を使用）。',
+  rotateMinY: 'この高さ(Y)以上のパーツだけが照準に合わせて回転し、未満は台座として固定されます。',
+  seatOffset: '砲台に乗ったプレイヤーの座席位置オフセット。',
+  firePoint: '弾が発射される砲口の相対座標。',
+  maxActivePerPlayer: '1人のプレイヤーが同時に設置できる上限数（0で無制限）。',
+  targetMode: 'ターゲットを選ぶ優先基準（最寄り・HP最小・HP最大など）。',
+  rotateTowardTarget: 'ONにするとタレットの見た目が狙っている敵の方向へ回転します。',
+  requireLineOfSight: 'ONにすると壁越しに敵を狙わなくなります。',
+  placeSound: '設置した瞬間に鳴る効果音。',
+  expireSound: '時間切れや弾切れで消滅する瞬間に鳴る効果音。',
+  consumeOnUse: 'ONにすると1回使った瞬間に消費されて消滅します。',
+  consumeOnTrigger: 'ONにすると効果が1回発動した時点で消費されて消滅します。',
+  despawnTicks: '誰にも拾われずに地面から消えるまでの時間（20tick=1秒）。',
+  flashTicks: '消滅直前に点滅して警告を始める残り時間（tick）。',
+  teamWide: 'ONにすると拾った人だけでなくチーム全員に効果が適用されます。',
+  bossBarColor: '画面上部のボスバーの色。',
+  bossBarEnabled: 'ONにすると画面上部に残りHPや進行度のボスバーを表示します。',
+  defeatOnDestroy: 'ONにするとこの目標地点が破壊された瞬間にゲーム敗北になります。',
+  despawnOnEnter: 'ONにすると侵入ゾーンに入ったモブを即座に消滅させます。',
+  priceIncreasePerUse: '1回使うごとに次回価格へ上乗せされるゴールド量。',
+  rollTicks: 'ラッキーチェストの抽選演出にかかる時間（20tick=1秒）。',
+  claimTicks: '抽選結果が出た後、武器を受け取れる猶予時間（時間切れで消滅）。',
+  moveEnabled: 'ONにすると一定回数使った後に別のチェスト位置へ移動します。',
+  moveAfterUses: '別のチェストへ移動するまでの使用回数目安（0で移動なし）。',
+  interactionRange: 'プレイヤーがスイッチ等に反応できる最大距離（ブロック）。',
+  guiTitle: '開いたインベントリGUIの上部に表示されるタイトル文字。',
+  guiRows: '開いたインベントリGUIの行数（1〜6行）。',
+  subtitle: 'タイトルやホログラムの下段に表示されるサブ文字。',
+  lore: 'アイテムの説明欄（Lore）に表示されるテキスト（1行ずつ、&色コード可）。',
+  particleOffsetX: '発生位置からのX方向のランダム拡散幅（ブロック）。',
+  particleOffsetY: '発生位置からのY方向のランダム拡散幅（ブロック）。',
+  particleOffsetZ: '発生位置からのZ方向のランダム拡散幅（ブロック）。',
+  particleSpeed: 'パーティクルの移動速度（種類によっては色や広がり方に影響）。',
+  particleSize: 'DUST系パーティクルの粒の大きさ（0.1〜4.0）。',
+  particleColor: '色付きパーティクルの表示色（#RRGGBB / 色名 / RANDOM）。',
+  aiType: 'モブの基本AI挙動。ZOMBIE=通常追跡 / NO_AI=その場から動かず攻撃もしない。',
+  targetRule: 'モブが誰を狙うかのルール。NONEにすると誰も狙わなくなります。',
+  targetTiming: 'ターゲットを再検索して切り替える頻度。',
+  baby: 'ONにすると子供サイズ（小さく高速）のモブとして出現します。',
+  slimeSize: 'スライム/マグマキューブ/ファントムの大きさ（大きいほどHPや当たり判定も変化）。',
+  burnInSun: 'OFFにすると昼間の日光でも燃えなくなります。',
+  knockbackResistance: 'ノックバック耐性（0.0=通常、1.0=一切ノックバックしない）。',
+  boss: 'ONにするとボス扱いとなり、専用ボスバーやボスラウンド制限の対象になります。',
+  bossBarTitle: 'ボスバーに表示する名前（空欄でモブ表示名）。',
+  bossBarStyle: 'ボスバーの区切りスタイル（SOLID=一本線 / SEGMENTED_6〜20=目盛り付き）。',
+  headshotDamageMultiplier: '頭部に命中した時のダメージ倍率（1.0で通常と同じ）。',
+  headshotKnockbackMultiplier: '頭部に命中した時のノックバック倍率。',
+  headshotGold: 'ヘッドショット時に獲得するゴールド（-1で通常の命中Goldと同額）。',
+  goldPerHit: 'モブに1回命中するごとに獲得するゴールド。',
+  recoilYaw: '発射ごとの横方向の視点跳ね角度（正で右、負で左）。',
+  recoilPitch: '発射ごとの縦方向の視点跳ね角度（正で上向き）。',
+  recoilYawSpread: '横方向リコイルに加えるランダムブレ幅（度）。',
+  recoilPitchSpread: '縦方向リコイルに加えるランダムブレ幅（度）。',
+  recoilPushForward: '発射時にプレイヤー自身を前後へ加速させる力（正で前進、負で後退）。',
+  recoilPushRight: '発射時にプレイヤー自身を左右へ加速させる力（正で右、負で左）。',
+  recoilPushUp: '発射時にプレイヤー自身を上下へ加速させる力（正で上昇）。',
+  durabilityCostPerShot: '1発撃つごとに消費する耐久値。',
+  durabilityCostPerHit: '1回命中するごとに消費する耐久値。',
+  durabilityCostPerRightClick: '右クリックアクションを1回使うごとに消費する耐久値。',
+  breakOnZeroDurability: 'ONにすると耐久0で武器が消滅します。OFFなら修理するまで使用不可になります。',
+  repairable: 'ONにすると修理ショップで耐久値を回復できるようになります。',
+  suppressNaturalMobSpawns: 'ONにするとバニラの自然な敵モブ湧きを禁止します。',
+  commandDeniedMessage: '許可されていないコマンドを実行しようとした時に表示するメッセージ。',
+  boundaryMessage: 'マップ境界から外に出ようとした時に表示する警告メッセージ。',
+  losePerks: 'ONにすると死亡して次ラウンドへ復帰した時にパークをすべて失います。',
+  loseSkills: 'ONにすると死亡して次ラウンドへ復帰した時にスキルを失います。',
+  loseArmor: 'ONにすると死亡して次ラウンドへ復帰した時に防具を失います。',
+  keepExtraWeaponSlot: 'ONにすると死亡復帰後も追加銃スロット（スロット4）を維持します。',
+  ammoRefillFraction: 'PARTIAL_REFILL時に補充される弾薬の割合（0.5で最大弾数の50%）。',
+  roundSubtitle: 'ラウンド開始タイトルの下に表示されるサブタイトル文字。',
+  victoryTitle: '全ラウンドクリア（勝利）時に画面中央へ大きく表示されるタイトル。',
+  victorySubtitle: '勝利タイトルの下に表示されるサブタイトル文字。',
+  directChaseRange: 'AIノードを経由せずプレイヤーへ直線で向かう距離（ブロック）。',
+  localPathChaseRange: 'ローカル経路探索を使ってプレイヤーを追う最大距離（ブロック）。',
+  nodeReachDistance: 'ゾンビがAIノードに到達したとみなす判定半径（ブロック）。',
+  repathIntervalTicks: 'AIルートを再計算する間隔（20tick=1秒）。',
+  moveUpdateIntervalTicks: 'AIの移動目標を更新する間隔（tick）。',
+  stuckCheckIntervalTicks: 'ゾンビが引っかかっていないか判定する間隔（tick）。',
+  stuckDistanceThreshold: 'この距離未満しか動けていない場合にスタックしたとみなします。',
+  priority: '数値が大きいルールほど先に評価されます。排他ルールが発動するとそれより低い優先度のルールは止まります。',
+  exclusive: 'ONにすると、このルールが発動したtickは後続のモーションルールをすべてスキップします。OFFなら他ルールと同時重ね掛けされます。',
+  minDistance: 'ターゲットとの距離がこの値(ブロック)以上の時だけ発動します（0で下限なし）。',
+  maxDistance: 'ターゲットとの距離がこの値(ブロック)以下の時だけ発動します（0で上限なし）。',
+  minHealthPercent: 'モブの残りHP割合がこの%(0〜100)以上の時だけ発動します。',
+  maxHealthPercent: 'モブの残りHP割合がこの%(0〜100)以下の時だけ発動します。',
+  requireOnGround: 'true=地面に足がついている時のみ / false=空中にいる時のみ / null=問わない。',
+  targetLookingAtMob: 'true=ターゲットがモブの方を見ている時のみ / false=目を背けている時のみ / null=問わない。',
+  minAliveTicks: 'スポーンしてからこのtick以上経過した後に発動します（0で制限なし）。',
+  maxAliveTicks: 'スポーンしてからこのtick以内の間だけ発動します（0で上限なし）。',
+  styleId: 'モブのモーション設定から参照する一意のスタイルID。',
+  loop: 'ONにすると全ステップ終了後に待機時間なしで先頭から繰り返します。',
+  defaultIntervalTicks: 'ループOFF時に次の行動シーケンスを開始するまでの基本待機時間（20tick=1秒）。',
+  defaultPower: 'ルール側で強さ上書きがない場合に使われる基本倍率。',
+  kind: 'このステップで行う動きの種類（加速・継続移動・軌道旋回・溜め停止・瞬間移動・数式速度）。',
+  blendFactor: 'BLENDモード時に現在速度へどれだけ近づけるかの補間率（0.05〜1.0）。',
+  forward: 'ターゲット方向への前進量（負の値で後退）。',
+  right: 'ターゲット方向を正面とした右方向への移動量（負の値で左）。',
+  up: '上方向への移動量（負の値で落下）。',
+  alternateRight: 'ONにすると発動ごと・または一定間隔ごとに左右方向(right)を自動で反転します。',
+  flipIntervalTicks: '継続移動中に左右方向を反転する間隔（20tick=1秒）。',
+  keepVelocityY: 'ONにすると現在の落下・上昇速度(Y)を壊さずに水平移動だけを上書きします。',
+  faceTarget: 'ONにすると毎tickターゲットの最新方向を基準に動きます。OFFで開始時の向きに固定します。',
+  safeCheck: 'ONにすると壁の手前で止まり、足元と頭上が通れる場所だけへテレポートします。',
+  forwardExpr: '前進速度の数式。dist, hp_ratio, power, sign, step_tick, step_sec, sin(), cos() 等が使えます。',
+  rightExpr: '右方向速度の数式。',
+  upExpr: '上方向速度の数式。'
 };
 
 function resolveFieldTip(key, title, opts = {}) {
@@ -474,10 +622,9 @@ function isParticleSet(val) {
   return Boolean(v && v !== 'NONE');
 }
 
-function isColorableParticle(particleVal, existingColorVal = '') {
-  if (existingColorVal) return true;
+function isColorableParticle(particleVal, _existingColorVal = '') {
   const p = String(particleVal || '').trim().toUpperCase();
-  if (!p) return false;
+  if (!p || p === 'NONE') return false;
   return ['DUST', 'DUST_COLOR_TRANSITION', 'REDSTONE', 'ENTITY_EFFECT', 'SPELL_MOB', 'TINTED_LEAVES', 'FLASH'].includes(p) || p.includes('DUST');
 }
 
@@ -487,9 +634,9 @@ function isDustSizedParticle(particleVal) {
   return ['DUST', 'DUST_COLOR_TRANSITION', 'REDSTONE'].includes(p) || p.includes('DUST');
 }
 
-function isSlimeSizedEntity(entityType, currentSize) {
+function isSlimeSizedEntity(entityType, _currentSize) {
   const e = String(entityType || '').trim().toUpperCase();
-  return ['SLIME', 'MAGMA_CUBE', 'PHANTOM'].includes(e) || (currentSize != null && Number(currentSize) >= 0);
+  return ['SLIME', 'MAGMA_CUBE', 'PHANTOM'].includes(e);
 }
 
 // ---------------------------------------------------------------------------
@@ -534,6 +681,12 @@ function weaponChoices(includeBlank = true) {
   const localIds = new Set(contentArr('weapons').map(w => w.weaponId));
   const list = allWeapons().map(w => [w.weaponId, `${w.displayName || w.weaponId} (${w.weaponId})${localIds.has(w.weaponId) ? '' : ' [共有]'}`]);
   return includeBlank ? [['', '-- 選択 --'], ...list] : list;
+}
+
+function motionStyleChoices(includeStandard = true) {
+  const builtin = includeStandard ? ENUMS.mobMotionStyle : ENUMS.mobMotionStyle.filter(([v]) => v !== 'STANDARD');
+  const custom = contentArr('motionStyles').filter(s => s && s.styleId).map(s => [s.styleId, `★ ${s.displayName || s.styleId} (${s.styleId})`]);
+  return [...builtin, ...custom];
 }
 
 function mobChoices(includeBlank = true) {

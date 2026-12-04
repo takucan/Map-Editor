@@ -337,10 +337,10 @@
           err(`Scripted interaction ${sid} action[${idx}] has invalid random Gold range.`, 'facilities');
         }
         if (atype === 'POTION') {
-          if (!String(act.effect || '').trim()) err(`Scripted interaction ${sid} action[${idx}] POTION requires effect.`, 'facilities');
+          if (!String(act.effect || act.value || '').trim()) err(`Scripted interaction ${sid} action[${idx}] POTION requires effect.`, 'facilities');
           if ((act.durationTicks ?? 0) <= 0) err(`Scripted interaction ${sid} action[${idx}] POTION requires durationTicks > 0 (was ${act.durationTicks}).`, 'facilities');
         }
-        if (atype === 'SOUND' && !String(act.sound || '').trim()) {
+        if (atype === 'SOUND' && !String(act.sound || act.value || '').trim()) {
           err(`Scripted interaction ${sid} action[${idx}] SOUND requires sound.`, 'facilities');
         }
         if (atype === 'TELEPORT') {
