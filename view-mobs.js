@@ -90,7 +90,12 @@ function renderMotionStyleForm(st, i) {
         ${textInput(`${spfx}.rightExpr`, '右方向式 (rightExpr)', { mono: true, placeholder: 'sin(step_sec*4)*0.28' })}
         ${textInput(`${spfx}.upExpr`, '上方向式 (upExpr)', { mono: true, placeholder: '0.04 + cos(step_sec*5)*0.06' })}
       </div>
-      <p class="muted-note" style="margin-top:4px">変数: <code>dist</code>(距離), <code>hp_ratio</code>(HP割合), <code>power</code>, <code>sign</code>(±1), <code>step_tick</code>, <code>step_sec</code>, <code>on_ground</code>, <code>los</code>, <code>alive_ticks</code></p>` : ''}
+      <div class="muted-note" style="margin-top:6px;line-height:1.5">
+        <div><strong>モブ自身の値:</strong> <code>hp</code>(現在HP), <code>hp_ratio</code>(HP割合 0〜1), <code>on_ground</code>(接地 1/0), <code>alive_ticks</code>(生存tick), <code>ox..oz</code>/<code>mx..mz</code>/<code>zx..zz</code>(モブ足元), <code>mex..mez</code>/<code>zex..zez</code>(モブ目線), <code>mdx..mdz</code>/<code>zdx..zdz</code>(モブ視線)</div>
+        <div><strong>ターゲットプレイヤーの値:</strong> <code>px..pz</code>(足元), <code>pex..pez</code>(目線), <code>pdx..pdz</code>(視線), <code>prx..puz</code>(右・上) ※プレイヤー不在時はモブ位置にフォールバック</div>
+        <div><strong>距離・時間・倍率:</strong> <code>dist</code>(モブ↔ターゲット距離), <code>los</code>(視線通し 1/0), <code>step_tick</code>/<code>tick</code>, <code>step_sec</code>/<code>sec</code>, <code>t</code>(0〜1) ／ <code>power</code> と <code>sign</code>(rightExprのみ) は式の結果に<strong>自動乗算</strong>されます</div>
+      </div>
+      ${renderFormulaFunctionsDetails()}` : ''}
       <div class="field-grid four" style="margin-top:8px">
         ${textInput(`${spfx}.sound`, '開始サウンド', { mono: true, datalist: 'dl-sounds', placeholder: '空欄でなし' })}
         ${soundOn ? numberInput(`${spfx}.soundVolume`, '音量', { min: 0, step: 0.1 }) : ''}

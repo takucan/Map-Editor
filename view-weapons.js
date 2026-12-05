@@ -457,6 +457,36 @@ function renderWeaponHeldSounds(pfx, sounds, prevInfo = null) {
   ${rows || '<div class="muted-row">所持時サウンドはありません。</div>'}`;
 }
 
+function describeEffectCueFormulaContext(cuePath) {
+  let originDesc = '演出の発生地点';
+  let hasEntityProviders = false;
+  if (cuePath.includes('.hitEffectCues') || cuePath.includes('.criticalHitEffectCues')) {
+    originDesc = '銃弾の着弾・ヒット地点';
+  } else if (cuePath.startsWith('content.weapons.') || cuePath.startsWith('content.ultimates.')) {
+    originDesc = '射撃プレイヤーの目線位置';
+  } else if (cuePath.startsWith('content.meleeWeapon')) {
+    originDesc = '攻撃プレイヤー足元（ヒット時は対象位置+Y1.0）';
+  } else if (cuePath.startsWith('content.skills.')) {
+    originDesc = 'スキル発動プレイヤーの足元';
+  } else if (cuePath.startsWith('content.powerUps.')) {
+    originDesc = 'パワーアップ取得プレイヤーの足元';
+  } else if (cuePath.startsWith('content.teamMachines.')) {
+    originDesc = 'マシン使用プレイヤーの足元';
+  } else if (cuePath.startsWith('content.mobs.')) {
+    originDesc = 'モブの現在位置（アビリティは目線、その他は足元）';
+  } else if (cuePath.includes('effectPresets')) {
+    originDesc = 'ストーリー/地形イベントの指定座標（未指定時は対象NPC/プレイヤー）';
+    hasEntityProviders = true;
+  }
+  const fallbackNote = hasEntityProviders
+    ? '<code>px..puz</code>=プレイヤー、<code>zx..zdz</code>(<code>mx..mdz</code>)=対象NPC（未指定時は <code>ox,oy,oz</code> にフォールバック）。'
+    : '<strong>注意:</strong> この設定箇所では <code>px..puz</code> や <code>zx..zdz</code>(<code>mx..mdz</code>) に個別対象が渡されないため、すべて <code>ox,oy,oz</code>（基準点）と同値になります。';
+  return `<div class="muted-note" style="margin-top:6px;line-height:1.5">
+    <div><strong>この欄の基準点 (<code>ox,oy,oz</code>):</strong> ${originDesc} ／ ${fallbackNote}</div>
+    <div><strong>時間・サンプル変数:</strong> <code>t</code>(0〜1進行率), <code>tick</code>, <code>sec</code>, <code>i</code>(0〜n-1), <code>n</code>(サンプル数), <code>u</code>(0〜1), <code>angle</code>(<strong>0〜2π ラジアン</strong>: 2π×i/n)</div>
+  </div>${renderFormulaFunctionsDetails()}`;
+}
+
 function renderEffectCuesEditor(pfx, cues, title = '追加演出キュー（複数同時・継続/ランダム）', prevInfo = null, cueKey = 'effectCues') {
   const list = cues || [];
   const prevList = prevInfo?.list || [];
@@ -515,7 +545,7 @@ function renderEffectCuesEditor(pfx, cues, title = '追加演出キュー（複�
               ${textInput(`${cuePath}.${ci}.formulaY`, 'Y式 (formulaY)', { mono: true, placeholder: '0.2' })}
               ${textInput(`${cuePath}.${ci}.formulaZ`, 'Z式 (formulaZ)', { mono: true, placeholder: 'sin(angle)*2' })}
             </div>
-            <p class="muted-note" style="margin-top:6px">変数: <code>ox,oy,oz</code>(基準点) / <code>px,py,pz</code>(プレイヤー足元) / <code>pex,pey,pez</code>(目線) / <code>pdx,pdy,pdz</code>(視線方向) / <code>prx..puz</code>(右・上) / <code>zx,zy,zz,zdx,zdy,zdz</code>(ゾンビ) / <code>t,tick,sec,i,n,u,angle</code></p>
+            ${describeEffectCueFormulaContext(cuePath)}
           ` : '<p class="muted-row">上のボタンまたはプリセットを押すと方程式エディタが開きます。</p>'}
         `, { compact: true, badge: hasFormula ? 'ON' : 'OFF', badgeActive: hasFormula, defaultOpen: hasFormula });
       })() : ''}

@@ -241,9 +241,9 @@ const DEFAULT_TIPS_BY_KEY = {
   formulaEnabled: 'ONにすると数式(X/Y/Z)で計算した座標列に沿ってパーティクルを配置します。',
   formulaSpace: 'RELATIVE=発生点からの相対座標 / ABSOLUTE=ワールド絶対座標で数式を評価します。',
   formulaSamples: '1回の発生で数式を評価して配置する点の数（1〜256）。多いほど線が滑らかになります。',
-  formulaX: 'X座標の数式。変数 ox,px,pex,pdx,zx,t,u,angle などが使えます。',
-  formulaY: 'Y座標の数式。変数 oy,py,pey,pdy,zy,t,u,angle などが使えます。',
-  formulaZ: 'Z座標の数式。変数 oz,pz,pez,pdz,zz,t,u,angle などが使えます。',
+  formulaX: 'X座標の数式。ox,oy,oz(発生基準点), t, u, angle(0〜2πラジアン) 等が使えます。※px../zx..はストーリー演出以外では基準点(ox,oy,oz)と同値になります。',
+  formulaY: 'Y座標の数式。ox,oy,oz(発生基準点), t, u, angle(0〜2πラジアン) 等が使えます。※px../zx..はストーリー演出以外では基準点(ox,oy,oz)と同値になります。',
+  formulaZ: 'Z座標の数式。ox,oy,oz(発生基準点), t, u, angle(0〜2πラジアン) 等が使えます。※px../zx..はストーリー演出以外では基準点(ox,oy,oz)と同値になります。',
   showCrackOverlay: 'ONにすると耐久値の減少に合わせてブロックにひび割れエフェクトを表示します。',
   repairCost: '耐久値を修復するのに必要なゴールド。',
   repairAmount: '1回の修復で回復する耐久値（0で修復不可）。',
@@ -357,10 +357,22 @@ const DEFAULT_TIPS_BY_KEY = {
   keepVelocityY: 'ONにすると現在の落下・上昇速度(Y)を壊さずに水平移動だけを上書きします。',
   faceTarget: 'ONにすると毎tickターゲットの最新方向を基準に動きます。OFFで開始時の向きに固定します。',
   safeCheck: 'ONにすると壁の手前で止まり、足元と頭上が通れる場所だけへテレポートします。',
-  forwardExpr: '前進速度の数式。dist, hp_ratio, power, sign, step_tick, step_sec, sin(), cos() 等が使えます。',
-  rightExpr: '右方向速度の数式。',
-  upExpr: '上方向速度の数式。'
+  forwardExpr: '前進速度の数式。hp, hp_ratio, on_ground, alive_ticks はモブ自身の値、px..puz はターゲットプレイヤーの値です（power が自動で乗算されます）。',
+  rightExpr: '右方向速度の数式。hp, hp_ratio, on_ground はモブ自身の値です（power と sign が自動で乗算されます）。',
+  upExpr: '上方向速度の数式。hp, hp_ratio, on_ground はモブ自身の値です（power が自動で乗算されます）。'
 };
+
+function renderFormulaFunctionsDetails() {
+  return `<details class="muted-note" style="margin-top:4px">
+    <summary style="cursor:pointer">使える関数・定数・演算子一覧（クリックで開閉）</summary>
+    <div style="margin-top:4px;line-height:1.55">
+      <div><strong>定数:</strong> <code>pi</code>(π), <code>tau</code>(2π), <code>e</code> / <strong>演算子:</strong> <code>+ - * / % ^</code>（最大512文字・大小文字区別なし）</div>
+      <div><strong>三角関数(ラジアン):</strong> <code>sin(x)</code>, <code>cos(x)</code>, <code>tan(x)</code>, <code>asin(x)</code>, <code>acos(x)</code>, <code>atan(x)</code>, <code>atan2(y,x)</code></div>
+      <div><strong>指数・対数・丸め:</strong> <code>sqrt(x)</code>, <code>pow(a,b)</code>, <code>exp(x)</code>(-20..20), <code>log(x)</code>(自然対数), <code>abs(x)</code>, <code>sign(x)</code>, <code>floor(x)</code>, <code>ceil(x)</code>, <code>round(x)</code></div>
+      <div><strong>補間・制限・乱数:</strong> <code>min(a,b)</code>, <code>max(a,b)</code>, <code>clamp(x,a,b)</code>, <code>mod(a,b)</code>, <code>lerp(a,b,t)</code>, <code>rand()</code>(0〜1未満)</div>
+    </div>
+  </details>`;
+}
 
 function resolveFieldTip(key, title, opts = {}) {
   if (opts.tip) return opts.tip;
