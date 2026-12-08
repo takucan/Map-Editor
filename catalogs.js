@@ -68,11 +68,19 @@ const ENUMS = {
     ['HOVER_FLOAT', '浮遊ホバリング (HOVER_FLOAT)'],
     ['BLINK_STEP', '瞬間移動ステップ (BLINK_STEP)']
   ],
+  motionRuleTrigger: [
+    ['TICK', '常時 / 間隔判定 (TICK)'],
+    ['DAMAGE', '被ダメージ時 (DAMAGE)'],
+    ['ATTACK', '近接攻撃時 (ATTACK)']
+  ],
   motionStepKind: [
     ['IMPULSE', '瞬間加速 (IMPULSE)'],
     ['VELOCITY', '継続移動速度 (VELOCITY)'],
+    ['NAVIGATE', '経路追従・離脱 (NAVIGATE)'],
+    ['HOLD_RANGE', '間合い維持 (HOLD_RANGE)'],
     ['ORBIT', '軌道旋回 (ORBIT)'],
     ['STOP_TELEGRAPH', '溜め・予兆停止 (STOP_TELEGRAPH)'],
+    ['IDLE', '待機・硬直 (IDLE)'],
     ['TELEPORT', '瞬間移動 (TELEPORT)'],
     ['FORMULA_VELOCITY', '数式速度ベクトル (FORMULA_VELOCITY)']
   ],
@@ -80,6 +88,84 @@ const ENUMS = {
     ['SET', '上書き (SET)'],
     ['ADD', '加算 (ADD)'],
     ['BLEND', '滑らか補間 (BLEND)']
+  ],
+  motionStepTransition: [
+    ['NEXT', '次のステップへ (NEXT)'],
+    ['ABORT', 'モーション中断 (ABORT)'],
+    ['JUMP_STEP', '指定stepIdへジャンプ (JUMP_STEP)'],
+    ['LOOP_STEP', 'このステップを繰り返す (LOOP_STEP)'],
+    ['RESTART', '先頭ステップへ戻る (RESTART)']
+  ],
+  motionActionType: [
+    ['PIPELINE', '★ 自由合成パイプライン (PIPELINE: 基準点→対象選択→任意効果列)'],
+    ['MELEE_STRIKE', '簡易: 近接強攻撃 (MELEE_STRIKE)'],
+    ['CLEAVE_ARC', '簡易: 前方扇状薙ぎ払い (CLEAVE_ARC)'],
+    ['AOE_SLAM', '簡易: 周囲/リング衝撃波 (AOE_SLAM)'],
+    ['LINE_THRUST', '簡易: 直線貫通突き (LINE_THRUST)'],
+    ['PROJECTILE_VOLLEY', '簡易: 弾幕プロジェクタイル (PROJECTILE_VOLLEY)'],
+    ['GUN_SHOT', '簡易: 銃撃 (GUN_SHOT)'],
+    ['TELEGRAPH', '簡易: 攻撃予兆表示 (TELEGRAPH)'],
+    ['SELF_EFFECT', '簡易: 自己回復・バフ (SELF_EFFECT)'],
+    ['TRIGGER_ABILITY', '簡易: 既存アビリティ発動 (TRIGGER_ABILITY)']
+  ],
+  motionActionTrigger: [
+    ['ON_START', 'ステップ開始時 (ON_START)'],
+    ['ON_END', 'ステップ終了時 (ON_END)'],
+    ['ON_CONDITION_MET', '遷移条件達成時 (ON_CONDITION_MET)'],
+    ['ON_TICK', '指定tick時 (ON_TICK)'],
+    ['EVERY_TICK', '毎tick / 間隔反復 (EVERY_TICK)'],
+    ['WHEN_EXPR', '数式条件成立時 (WHEN_EXPR)']
+  ],
+  motionActionAnchor: [
+    ['SELF', 'モブ自身 (SELF)'],
+    ['TARGET', 'ターゲット位置 (TARGET)'],
+    ['LOCKED_POINT', '記憶座標 (LOCKED_POINT)']
+  ],
+  motionActionSelector: [
+    ['ARC', '前方扇状 (ARC)'],
+    ['RING', '円 / ドーナツリング (RING)'],
+    ['LINE', '直線回廊 (LINE)'],
+    ['CURRENT_TARGET', '現在のターゲット単体 (CURRENT_TARGET)'],
+    ['ALL_PLAYERS', '範囲内全プレイヤー (ALL_PLAYERS)'],
+    ['SELF', 'モブ自身のみ (SELF)'],
+    ['NONE', '対象選択なし (NONE: 座標記憶/変数/演出用)']
+  ],
+  motionActionSortBy: [
+    ['NEAREST', '近い順 (NEAREST)'],
+    ['FARTHEST', '遠い順 (FARTHEST)'],
+    ['LOWEST_HP', 'HPが低い順 (LOWEST_HP)'],
+    ['RANDOM', 'ランダム (RANDOM)']
+  ],
+  motionActionEffectKind: [
+    ['DAMAGE', 'ダメージ (DAMAGE)'],
+    ['IMPULSE', '速度・ノックバック・引き寄せ (IMPULSE)'],
+    ['POTION', 'ポーション効果 (POTION)'],
+    ['IGNITE', '炎上付与 (IGNITE)'],
+    ['HEAL', '回復 (HEAL)'],
+    ['LOCK_POINT', '現在Anchor座標を記憶 (LOCK_POINT)'],
+    ['SET_VAR', 'ローカル変数を更新 (SET_VAR)'],
+    ['TELEPORT', 'テレポート (TELEPORT)'],
+    ['SPAWN_PROJECTILE', 'プロジェクタイル発射 (SPAWN_PROJECTILE)'],
+    ['SPAWN_MOB', 'モブ/デコイ召喚 (SPAWN_MOB)'],
+    ['PARTICLE_SHAPE', '形状パーティクル描画 (PARTICLE_SHAPE)'],
+    ['SOUND', 'サウンド再生 (SOUND)'],
+    ['ABILITY', '既存アビリティ実行 (ABILITY)']
+  ],
+  motionParticleShape: [
+    ['RING', 'リング/円 (RING)'],
+    ['ARC', '扇状 (ARC)'],
+    ['LINE', '直線 (LINE)'],
+    ['POINT', '点/バースト (POINT)']
+  ],
+  motionTelegraphShape: [
+    ['CIRCLE', '円形 (CIRCLE)'],
+    ['RING', 'リング/ドーナツ (RING)'],
+    ['ARC', '前方扇状 (ARC)'],
+    ['LINE', '前方直線 (LINE)']
+  ],
+  motionAimMode: [
+    ['TARGET', 'ターゲット狙い (TARGET)'],
+    ['FACING', 'モブの正面/固定方向 (FACING)']
   ],
   roundMidActionTrigger: [
     ['ELAPSED_TICKS', '経過時間 (ELAPSED_TICKS)'],

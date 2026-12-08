@@ -1,0 +1,548 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>モーション・攻撃・能力モジュール ガイド — Zombies Map Editor</title>
+  <style>
+    :root {
+      --bg: #0f131a;
+      --panel: #161c26;
+      --panel2: #1d2533;
+      --border: #2a3447;
+      --text: #e6ecf5;
+      --muted: #9aa7bd;
+      --accent: #6aa8ff;
+      --accent2: #5eead4;
+      --code-bg: #0b0e14;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans JP", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: rgba(15, 19, 26, 0.92);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    header h1 { margin: 0; font-size: 18px; }
+    header a.back {
+      color: var(--accent);
+      text-decoration: none;
+      font-size: 13px;
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      border-radius: 6px;
+      background: var(--panel);
+    }
+    header a.back:hover { border-color: var(--accent); }
+    .layout {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 24px;
+      display: grid;
+      grid-template-columns: 230px 1fr;
+      gap: 24px;
+    }
+    @media (max-width: 860px) {
+      .layout { grid-template-columns: 1fr; }
+      nav.toc { position: static; }
+    }
+    nav.toc {
+      position: sticky;
+      top: 68px;
+      align-self: start;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      font-size: 13px;
+    }
+    nav.toc h2 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+    nav.toc a {
+      display: block;
+      color: var(--text);
+      text-decoration: none;
+      padding: 5px 8px;
+      border-radius: 6px;
+    }
+    nav.toc a:hover { background: var(--panel2); color: var(--accent); }
+    main section {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px 22px;
+      margin-bottom: 20px;
+    }
+    h2 { margin-top: 0; font-size: 20px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+    h3 { margin: 18px 0 8px; font-size: 15px; color: var(--accent2); }
+    p { margin: 8px 0; color: var(--text); }
+    .muted { color: var(--muted); font-size: 13px; }
+    table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 13px; }
+    th, td { border: 1px solid var(--border); padding: 7px 10px; text-align: left; vertical-align: top; }
+    th { background: var(--panel2); color: var(--accent); font-weight: 600; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      background: var(--code-bg);
+      padding: 2px 5px;
+      border-radius: 4px;
+      font-size: 12.5px;
+      color: #c9e2ff;
+    }
+    pre {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+      overflow-x: auto;
+      font-size: 12.5px;
+      line-height: 1.5;
+      margin: 8px 0 14px;
+    }
+    pre code { background: none; padding: 0; }
+    .callout {
+      background: rgba(106, 168, 255, 0.08);
+      border-left: 3px solid var(--accent);
+      padding: 10px 14px;
+      border-radius: 0 8px 8px 0;
+      margin: 10px 0;
+      font-size: 13.5px;
+    }
+    .copy-wrap { position: relative; }
+    .copy-btn {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      background: var(--panel2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 3px 9px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .copy-btn:hover { border-color: var(--accent); color: var(--accent); }
+  </style>
+</head>
+<body>
+<header>
+  <h1>〰 モーション・攻撃・能力モジュール 設計ガイド</h1>
+  <a class="back" href="./index.html">← Map Editor に戻る</a>
+</header>
+
+<div class="layout">
+  <nav class="toc">
+    <h2>目次</h2>
+    <a href="#overview">1. 全体構造</a>
+    <a href="#steps">2. モーションステップ</a>
+    <a href="#transitions">3. 数式ルール遷移・分岐</a>
+    <a href="#pipeline">4. 攻撃パイプライン (PIPELINE)</a>
+    <a href="#formulas">5. 数式・変数リファレンス</a>
+    <a href="#rules-abilities">6. ルール & 能力モジュール条件</a>
+    <a href="#recipes">7. コピペ用 JSON レシピ</a>
+  </nav>
+
+  <main>
+    <section id="overview">
+      <h2>1. 全体構造</h2>
+      <p>モブの行動・攻撃は3つのレイヤーで構成されています。</p>
+      <table>
+        <thead><tr><th>機能</th><th>場所（Web Editor）</th><th>役割</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><strong>カスタムモーション</strong><br><code>motionStyles[]</code></td>
+            <td>モブ →「カスタムモーション」タブ</td>
+            <td>複数の移動ステップ・攻撃パイプライン・分岐遷移を組み合わせた再利用可能な行動テンプレートを作成します。<strong>JSON直書き編集</strong>にも対応しています。</td>
+          </tr>
+          <tr>
+            <td><strong>行動モーションルール</strong><br><code>mobs[].motionRules[]</code></td>
+            <td>モブ →「モブ定義」→ 行動モーションルール</td>
+            <td>作成したカスタムモーション（または既定スタイル）を、<code>TICK</code> / <code>DAMAGE</code> / <code>ATTACK</code> トリガーと条件（距離・HP・被ダメージ量・数式）でモブに割り当てます。</td>
+          </tr>
+          <tr>
+            <td><strong>能力モジュール</strong><br><code>mobs[].abilityConfigs[]</code></td>
+            <td>モブ →「モブ定義」→ 能力モジュール</td>
+            <td>後方ステップ（<code>BACKSTEP</code>）・爆発・銃撃・召喚などの単発アビリティ。全モジュールでクールダウン・被ダメージ量・HP実数値/割合・距離・数式条件を設定できます。</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="callout">
+        <strong>ヒント:</strong> 複雑なコンボ（「接近→予兆→強撃→後退」「ヒット確認分岐」「ターゲット位置ロック遅延爆破」など）は <strong>カスタムモーション</strong> で作成し、モブ側の <strong>行動モーションルール</strong> から参照するのが最も柔軟です。
+      </div>
+    </section>
+
+    <section id="steps">
+      <h2>2. モーションステップ (<code>MotionStepConfig</code>)</h2>
+      <p>カスタムモーションは <code>steps</code> 配列を上から順に実行するステートマシンです。基本設定の <code>suppressVanillaAttack</code> をONにするとモーション中の通常近接割り込みを防げます。</p>
+      <h3>動きの種類 (<code>kind</code>)</h3>
+      <table>
+        <thead><tr><th>kind</th><th>挙動</th><th>主なパラメータ</th></tr></thead>
+        <tbody>
+          <tr><td><code>IMPULSE</code> / <code>VELOCITY</code></td><td>ターゲット（または固定方向）基準の相対ベクトル <code>(forward, right, up)</code> を適用。</td><td><code>mode</code> (SET/ADD/BLEND), <code>forward</code>, <code>right</code>, <code>up</code>, <code>keepVelocityY</code></td></tr>
+          <tr><td><code>NAVIGATE</code></td><td>Paper の経路探索で障害物を避けて接近（<code>forward >= 0</code>）または離脱（<code>forward &lt; 0</code>）。</td><td><code>speedMultiplier</code>, <code>forward</code></td></tr>
+          <tr><td><code>HOLD_RANGE</code></td><td><code>preferredRange</code> を保つように接近・後退＋左右ストレイフ。</td><td><code>preferredRange</code>, <code>forward</code>, <code>right</code></td></tr>
+          <tr><td><code>ORBIT</code></td><td>ターゲット周囲を旋回。<code>alternateRight</code> で左右反転可。</td><td><code>forward</code>, <code>right</code>, <code>alternateRight</code>, <code>flipIntervalTicks</code></td></tr>
+          <tr><td><code>STOP_TELEGRAPH</code></td><td>水平速度を 0 にして停止（溜め・予兆用）。経路追従も自動一時停止。</td><td><code>lockDirectionOnStart</code>, <code>rotateBody</code></td></tr>
+          <tr><td><code>IDLE</code></td><td>速度を上書きせず自然に待機・硬直。</td><td><code>durationTicks</code></td></tr>
+          <tr><td><code>TELEPORT</code></td><td>ステップ開始時に相対位置へ瞬間移動。<code>safeCheck</code> で壁・窒息回避。</td><td><code>forward</code>, <code>right</code>, <code>up</code>, <code>safeCheck</code></td></tr>
+          <tr><td><code>FORMULA_VELOCITY</code></td><td><code>forwardExpr</code> / <code>rightExpr</code> / <code>upExpr</code> の数式で毎tick自由に速度ベクトルを計算。</td><td><code>forwardExpr</code>, <code>rightExpr</code>, <code>upExpr</code>, <code>mode</code></td></tr>
+        </tbody>
+      </table>
+      <h3>姿勢・物理制御フラグ</h3>
+      <ul>
+        <li><code>faceTarget</code>: <code>true</code> で毎tickターゲット方向を追従。<code>false</code> で記憶した <code>lockedDir</code> 方向を維持（避けられる突進攻撃向き）。</li>
+        <li><code>lockDirectionOnStart</code>: このステップ開始瞬間のターゲット方向を <code>lockedDir</code> に保存。</li>
+        <li><code>rotateBody</code>: モブの体の向き（Yaw）を進行/固定方向に同期。</li>
+        <li><code>noGravity</code>: このステップ中だけ無重力化（終了・死亡・アリーナ終了時に自動復元）。</li>
+      </ul>
+    </section>
+
+    <section id="transitions">
+      <h2>3. 数式ルール遷移・分岐 (<code>transitions</code>)</h2>
+      <p>各ステップは <code>durationTicks</code> が最大継続時間（タイムアウト）として働き、それより前に <code>transitions</code> の条件式が真（<code>&gt; 0</code>）になれば即座に遷移します。</p>
+      <table>
+        <thead><tr><th>target</th><th>挙動</th></tr></thead>
+        <tbody>
+          <tr><td><code>NEXT</code></td><td>次のステップへ進む（末尾なら終了、<code>loop: true</code> なら先頭へ）。</td></tr>
+          <tr><td><code>ABORT</code></td><td>モーション全体を即座に中断してクールダウンに入る（例: 接近が時間切れなら空振りせず中断）。</td></tr>
+          <tr><td><code>JUMP_STEP</code></td><td><code>targetStepId</code> と一致する <code>stepId</code> のステップへジャンプ（ヒット確認コンボ分岐など）。</td></tr>
+          <tr><td><code>LOOP_STEP</code></td><td>現在のステップを最初から繰り返す。</td></tr>
+          <tr><td><code>RESTART</code></td><td>先頭ステップ（#1）へ戻る。</td></tr>
+        </tbody>
+      </table>
+      <p class="muted">※ 簡易フィールド <code>stopWhenDistanceLte</code> / <code>stopWhenDistanceGte</code> / <code>stopOnGround</code> も引き続き使用できます。</p>
+    </section>
+
+    <section id="pipeline">
+      <h2>4. 攻撃・アクション合成パイプライン (<code>type: "PIPELINE"</code>)</h2>
+      <p>任意のステップに <code>actions[]</code> を複数組み込めます。<code>type: "PIPELINE"</code> では <strong>① 基準点 → ② 対象選択 → ③ 実行効果列</strong> を自由に組み合わせます。</p>
+
+      <h3>発動タイミング (<code>trigger</code>)</h3>
+      <p><code>ON_START</code>（開始時） / <code>ON_END</code>（終了時） / <code>ON_CONDITION_MET</code>（遷移条件達成時） / <code>ON_TICK</code>（<code>triggerTick</code> 指定） / <code>EVERY_TICK</code>（<code>repeatIntervalTicks</code> 間隔） / <code>WHEN_EXPR</code>（<code>whenExpr</code> が真のtick）。どのタイミングでも <code>whenExpr</code> を追加ガード条件にできます。</p>
+
+      <h3>① 基準点 (<code>anchor</code>)</h3>
+      <ul>
+        <li><code>SELF</code>: モブ自身の足元</li>
+        <li><code>TARGET</code>: 現在のターゲット位置</li>
+        <li><code>LOCKED_POINT</code>: 以前の <code>LOCK_POINT</code> 効果で記憶した座標（回避できる遅延爆破など）</li>
+        <li>さらに <code>offsetForward</code> / <code>offsetRight</code> / <code>offsetUp</code>（および <code>*Expr</code> 数式版）で相対オフセット可能</li>
+      </ul>
+
+      <h3>② 対象選択 (<code>selector</code>)</h3>
+      <table>
+        <thead><tr><th>selector</th><th>判定形状</th><th>参照パラメータ（数式版あり）</th></tr></thead>
+        <tbody>
+          <tr><td><code>ARC</code></td><td>前方扇状</td><td><code>range</code> / <code>rangeExpr</code>, <code>arcDegrees</code> / <code>arcDegreesExpr</code></td></tr>
+          <tr><td><code>RING</code></td><td>円・ドーナツリング</td><td><code>radius</code> / <code>radiusExpr</code>, <code>minRadius</code> / <code>minRadiusExpr</code></td></tr>
+          <tr><td><code>LINE</code></td><td>前方直線回廊</td><td><code>range</code> / <code>rangeExpr</code>, <code>width</code> / <code>widthExpr</code></td></tr>
+          <tr><td><code>CURRENT_TARGET</code></td><td>現在のターゲット単体</td><td><code>range</code> (0で無制限)</td></tr>
+          <tr><td><code>ALL_PLAYERS</code></td><td>範囲内全生存プレイヤー</td><td><code>radius</code> (0でアリーナ全体)</td></tr>
+          <tr><td><code>SELF</code></td><td>モブ自身のみ</td><td>—</td></tr>
+          <tr><td><code>NONE</code></td><td>対象選択なし</td><td>座標記憶・変数更新・予兆パーティクル描画用</td></tr>
+        </tbody>
+      </table>
+      <p class="muted"><code>hitOncePerTarget: true</code> にすると <code>EVERY_TICK</code> の突進・拡大リングでも同一ステップ内で同じプレイヤーに1回しか当たりません。</p>
+
+      <h3>③ 実行効果列 (<code>effects[]</code>)</h3>
+      <table>
+        <thead><tr><th>kind</th><th>効果</th><th>主なパラメータ</th></tr></thead>
+        <tbody>
+          <tr><td><code>DAMAGE</code></td><td>ダメージを与える（通常近接上書きされない独立ダメージ）</td><td><code>amountExpr</code> / <code>amount</code></td></tr>
+          <tr><td><code>IMPULSE</code></td><td>速度適用（ノックバック・引き寄せ・<code>applyToSelf: true</code>で反動移動）</td><td><code>forward</code>, <code>right</code>, <code>up</code>, <code>radial</code>, <code>velocityMode</code></td></tr>
+          <tr><td><code>POTION</code></td><td>ポーション効果付与</td><td><code>effect</code>, <code>durationTicks</code>, <code>amplifier</code></td></tr>
+          <tr><td><code>IGNITE</code></td><td>炎上付与</td><td><code>durationTicks</code></td></tr>
+          <tr><td><code>HEAL</code></td><td>HP回復</td><td><code>amountExpr</code> / <code>amount</code></td></tr>
+          <tr><td><code>LOCK_POINT</code></td><td>現在の Anchor 座標を記憶（後続の <code>anchor: "LOCKED_POINT"</code> で参照）</td><td>—</td></tr>
+          <tr><td><code>SET_VAR</code></td><td>モブのローカル変数を更新（<code>var_&lt;varName&gt;</code> で全数式から参照可）</td><td><code>varName</code>, <code>amountExpr</code> / <code>amount</code></td></tr>
+          <tr><td><code>TELEPORT</code></td><td>Anchor（＋相対オフセット）へテレポート</td><td><code>forward</code>, <code>right</code>, <code>up</code>, <code>applyToSelf</code></td></tr>
+          <tr><td><code>SPAWN_PROJECTILE</code></td><td>プロジェクタイル発射（PDCアリーナID自動付与）</td><td><code>projectileType</code>, <code>count</code>, <code>projectileSpeed</code>, <code>spreadDegrees</code>, <code>aimMode</code></td></tr>
+          <tr><td><code>SPAWN_MOB</code></td><td>モブまたはデコイ召喚</td><td><code>mobId</code>, <code>count</code>, <code>isDecoy</code>, <code>durationTicks</code></td></tr>
+          <tr><td><code>PARTICLE_SHAPE</code></td><td>Anchor 基準で <code>RING</code> / <code>ARC</code> / <code>LINE</code> / <code>POINT</code> 描画</td><td><code>shape</code>, <code>particle</code>, <code>particleCount</code></td></tr>
+          <tr><td><code>SOUND</code></td><td>Anchor 位置でサウンド再生</td><td><code>sound</code>, <code>soundVolume</code>, <code>soundPitch</code></td></tr>
+          <tr><td><code>ABILITY</code></td><td>既存アビリティ呼び出し（<code>EXPLOSION</code>, <code>BEAM</code>, <code>GUN_SHOT</code> 等）</td><td><code>abilityType</code>, <code>weaponId</code>, <code>amountExpr</code></td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="formulas">
+      <h2>5. 数式・変数リファレンス</h2>
+      <p>移動式・遷移式・アクション条件式・形状数式・ダメージ式・能力モジュール <code>whenExpr</code> はすべて共通の数式エンジンで評価されます。</p>
+      <h3>演算子 & 関数</h3>
+      <ul>
+        <li>算術: <code>+</code> <code>-</code> <code>*</code> <code>/</code> <code>%</code> <code>^</code></li>
+        <li>比較（真=<code>1.0</code> / 偽=<code>0.0</code>）: <code>&lt;</code> <code>&lt;=</code> <code>&gt;</code> <code>&gt;=</code> <code>==</code> <code>!=</code></li>
+        <li>論理: <code>&amp;&amp;</code> <code>||</code> <code>!</code></li>
+        <li>条件分岐関数: <code>if(条件, 真の値, 偽の値)</code></li>
+        <li>数学関数: <code>sin</code>, <code>cos</code>, <code>tan</code>, <code>sqrt</code>, <code>abs</code>, <code>min</code>, <code>max</code>, <code>clamp(x, a, b)</code>, <code>lerp(a, b, t)</code>, <code>floor</code>, <code>ceil</code>, <code>round</code>, <code>pow</code>, <code>rand()</code></li>
+      </ul>
+      <h3>主な変数</h3>
+      <table>
+        <thead><tr><th>変数名</th><th>意味</th></tr></thead>
+        <tbody>
+          <tr><td><code>dist</code></td><td>モブとターゲットの距離（ブロック）</td></tr>
+          <tr><td><code>hp</code> / <code>max_hp</code> / <code>hp_ratio</code></td><td>モブの現在HP / 最大HP / HP割合（0.0〜1.0）</td></tr>
+          <tr><td><code>mob_atk</code></td><td>モブ設定の <code>attackDamage</code></td></tr>
+          <tr><td><code>damage_taken</code></td><td>今回受けたダメージ量（<code>DAMAGE</code> トリガー時）</td></tr>
+          <tr><td><code>on_ground</code> / <code>los</code> / <code>target_looking</code></td><td>接地状態 / 視線通過 / ターゲットがモブを見ている（各 1 or 0）</td></tr>
+          <tr><td><code>step_tick</code> / <code>step_sec</code> / <code>t</code></td><td>ステップ経過tick / 秒 / 進行度（0.0〜1.0）</td></tr>
+          <tr><td><code>step_hit_count</code> / <code>last_hit_count</code> / <code>total_hit_count</code></td><td>現ステップの累積ヒット数 / 直近アクションのヒット数 / モーション全体ヒット数</td></tr>
+          <tr><td><code>has_locked_point</code> / <code>var_&lt;name&gt;</code></td><td>座標ロック済みか（1/0） / <code>SET_VAR</code> で保存したモブ共有ローカル変数</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="rules-abilities">
+      <h2>6. 行動モーションルール & 能力モジュールの条件設定</h2>
+      <p>モブ定義側の <strong>行動モーションルール</strong> と <strong>能力モジュール</strong>（<code>BACKSTEP</code> 等すべて）では、同じ条件体系が使えます。</p>
+      <ul>
+        <li><strong>トリガー</strong>: <code>TICK</code>（定期判定） / <code>DAMAGE</code>（被ダメージ時） / <code>ATTACK</code>（近接攻撃時） / <code>DEATH</code>（死亡時、能力モジュールのみ）</li>
+        <li><strong>被ダメージ量条件</strong>: <code>minDamageTaken</code> / <code>maxDamageTaken</code>（例: 4ダメージ以上受けたら <code>BACKSTEP</code>）</li>
+        <li><strong>HP条件</strong>: 実数値 <code>minHealth</code> / <code>maxHealth</code> ＋ 割合 <code>minHealthPercent</code> / <code>maxHealthPercent</code></li>
+        <li><strong>距離・状態・クールダウン</strong>: <code>minDistance</code> / <code>maxDistance</code> / <code>requireOnGround</code> / <code>minAliveTicks</code> / <code>maxAliveTicks</code> / <code>cooldownTicks</code></li>
+        <li><strong>自由条件</strong>: <code>whenExpr</code>（例: <code>damage_taken &gt;= 4 &amp;&amp; hp &lt;= 10 &amp;&amp; dist &lt;= 5</code>）＋ 汎用条件ツリー <code>condition</code></li>
+      </ul>
+    </section>
+
+    <section id="recipes">
+      <h2>7. コピペ用 JSON レシピ（カスタムモーションの JSON直書きエディタにそのまま貼れます）</h2>
+
+      <h3>レシピ①: 接近 → 予兆 → 強攻撃 → 後退（ヒット＆アウェイ）</h3>
+      <div class="copy-wrap"><button class="copy-btn" onclick="copyCode(this)">コピー</button><pre><code>{
+  "styleId": "hit_and_run_heavy",
+  "displayName": "接近→強撃→後退",
+  "loop": false,
+  "defaultIntervalTicks": 60,
+  "defaultPower": 1.0,
+  "suppressVanillaAttack": true,
+  "steps": [
+    {
+      "stepId": "approach",
+      "kind": "NAVIGATE",
+      "durationTicks": 50,
+      "speedMultiplier": 1.35,
+      "forward": 1.0,
+      "transitions": [
+        { "whenExpr": "dist &lt;= 2.8", "target": "NEXT" }
+      ],
+      "onTimeout": "ABORT"
+    },
+    {
+      "stepId": "windup",
+      "kind": "STOP_TELEGRAPH",
+      "durationTicks": 12,
+      "lockDirectionOnStart": true,
+      "rotateBody": true,
+      "sound": "ENTITY_RAVAGER_ROAR",
+      "soundPitch": 1.5,
+      "actions": [
+        {
+          "type": "PIPELINE",
+          "trigger": "EVERY_TICK",
+          "repeatIntervalTicks": 3,
+          "anchor": "SELF",
+          "selector": "NONE",
+          "range": 3.6,
+          "arcDegrees": 120.0,
+          "swingHand": false,
+          "effects": [
+            { "kind": "PARTICLE_SHAPE", "shape": "ARC", "particle": "FLAME", "particleCount": 10 }
+          ]
+        }
+      ]
+    },
+    {
+      "stepId": "strike",
+      "kind": "IMPULSE",
+      "durationTicks": 4,
+      "forward": 0.45,
+      "up": 0.1,
+      "faceTarget": false,
+      "rotateBody": true,
+      "actions": [
+        {
+          "type": "PIPELINE",
+          "trigger": "ON_START",
+          "anchor": "SELF",
+          "selector": "ARC",
+          "range": 3.6,
+          "arcDegrees": 130.0,
+          "swingHand": true,
+          "effects": [
+            { "kind": "DAMAGE", "amountExpr": "mob_atk * 2.5" },
+            { "kind": "IMPULSE", "forward": 1.1, "up": 0.35 },
+            { "kind": "PARTICLE_SHAPE", "shape": "ARC", "particle": "SWEEP_ATTACK", "particleCount": 8 },
+            { "kind": "SOUND", "sound": "ENTITY_PLAYER_ATTACK_CRIT" }
+          ]
+        }
+      ]
+    },
+    {
+      "stepId": "retreat",
+      "kind": "IMPULSE",
+      "durationTicks": 10,
+      "forward": -0.95,
+      "up": 0.35,
+      "faceTarget": true,
+      "sound": "ENTITY_SLIME_JUMP",
+      "particle": "CLOUD",
+      "particleCount": 8
+    }
+  ]
+}</code></pre></div>
+
+      <h3>レシピ②: ヒット確認コンボ分岐（当たったら強派生、外したら撤退）</h3>
+      <div class="copy-wrap"><button class="copy-btn" onclick="copyCode(this)">コピー</button><pre><code>{
+  "styleId": "hit_confirm_combo",
+  "displayName": "ヒット確認2段コンボ",
+  "loop": false,
+  "defaultIntervalTicks": 65,
+  "suppressVanillaAttack": true,
+  "steps": [
+    {
+      "stepId": "jab",
+      "kind": "IMPULSE",
+      "durationTicks": 6,
+      "forward": 0.55,
+      "up": 0.1,
+      "actions": [
+        {
+          "type": "PIPELINE",
+          "trigger": "ON_START",
+          "anchor": "SELF",
+          "selector": "ARC",
+          "range": 3.2,
+          "arcDegrees": 110.0,
+          "effects": [
+            { "kind": "DAMAGE", "amountExpr": "mob_atk * 1.1" },
+            { "kind": "SOUND", "sound": "ENTITY_PLAYER_ATTACK_SWEEP" }
+          ]
+        }
+      ],
+      "transitions": [
+        { "whenExpr": "step_hit_count &gt;= 1", "target": "JUMP_STEP", "targetStepId": "finisher" }
+      ],
+      "onTimeout": "JUMP_STEP",
+      "timeoutStepId": "retreat"
+    },
+    {
+      "stepId": "finisher",
+      "kind": "STOP_TELEGRAPH",
+      "durationTicks": 10,
+      "actions": [
+        {
+          "type": "PIPELINE",
+          "trigger": "ON_END",
+          "anchor": "SELF",
+          "selector": "ARC",
+          "range": 4.0,
+          "arcDegrees": 160.0,
+          "effects": [
+            { "kind": "DAMAGE", "amountExpr": "mob_atk * 2.6" },
+            { "kind": "IMPULSE", "forward": 1.4, "up": 0.45 },
+            { "kind": "PARTICLE_SHAPE", "shape": "ARC", "particle": "CRIT", "particleCount": 14 },
+            { "kind": "SOUND", "sound": "ENTITY_PLAYER_ATTACK_CRIT" }
+          ]
+        }
+      ]
+    },
+    {
+      "stepId": "retreat",
+      "kind": "IMPULSE",
+      "durationTicks": 8,
+      "forward": -0.85,
+      "up": 0.3
+    }
+  ]
+}</code></pre></div>
+
+      <h3>レシピ③: ターゲット位置ロック → 遅延爆破（回避可能AoE）</h3>
+      <div class="copy-wrap"><button class="copy-btn" onclick="copyCode(this)">コピー</button><pre><code>{
+  "styleId": "delayed_locked_aoe",
+  "displayName": "ターゲット位置ロック→遅延爆破",
+  "loop": false,
+  "defaultIntervalTicks": 70,
+  "suppressVanillaAttack": true,
+  "steps": [
+    {
+      "stepId": "mark",
+      "kind": "STOP_TELEGRAPH",
+      "durationTicks": 18,
+      "actions": [
+        {
+          "type": "PIPELINE",
+          "trigger": "ON_START",
+          "anchor": "TARGET",
+          "selector": "NONE",
+          "swingHand": false,
+          "effects": [
+            { "kind": "LOCK_POINT" },
+            { "kind": "SOUND", "sound": "BLOCK_BEACON_ACTIVATE", "soundPitch": 1.4 }
+          ]
+        },
+        {
+          "type": "PIPELINE",
+          "trigger": "EVERY_TICK",
+          "repeatIntervalTicks": 2,
+          "anchor": "LOCKED_POINT",
+          "selector": "NONE",
+          "radius": 3.5,
+          "swingHand": false,
+          "effects": [
+            { "kind": "PARTICLE_SHAPE", "shape": "RING", "particle": "FLAME", "particleCount": 18 }
+          ]
+        }
+      ]
+    },
+    {
+      "stepId": "detonate",
+      "kind": "IDLE",
+      "durationTicks": 4,
+      "actions": [
+        {
+          "type": "PIPELINE",
+          "trigger": "ON_START",
+          "anchor": "LOCKED_POINT",
+          "selector": "RING",
+          "radius": 3.5,
+          "effects": [
+            { "kind": "DAMAGE", "amountExpr": "mob_atk * 2.8" },
+            { "kind": "IMPULSE", "forward": 1.0, "up": 0.5, "radial": true },
+            { "kind": "IGNITE", "durationTicks": 60 },
+            { "kind": "PARTICLE_SHAPE", "shape": "RING", "particle": "EXPLOSION", "particleCount": 14 },
+            { "kind": "SOUND", "sound": "ENTITY_GENERIC_EXPLODE" }
+          ]
+        }
+      ]
+    }
+  ]
+}</code></pre></div>
+    </section>
+  </main>
+</div>
+
+<script>
+function copyCode(btn) {
+  const pre = btn.nextElementSibling;
+  if (!pre) return;
+  navigator.clipboard.writeText(pre.innerText).then(() => {
+    const old = btn.textContent;
+    btn.textContent = 'コピー済 ✓';
+    setTimeout(() => btn.textContent = old, 1400);
+  });
+}
+</script>
+</body>
+</html>

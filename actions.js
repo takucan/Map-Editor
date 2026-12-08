@@ -333,23 +333,171 @@ document.addEventListener('click', e => {
     mutate(() => { pathGet(state.project, el.dataset.path).splice(Number(el.dataset.index), 1); });
     return;
   }
+  if (act === 'apply-raw-json') {
+    const path = el.dataset.path;
+    const area = document.getElementById(el.dataset.area);
+    const errEl = document.getElementById(el.dataset.err);
+    const expectArray = el.dataset.expectArray === '1';
+    if (!area || !path) return;
+    try {
+      const parsed = JSON.parse(area.value);
+      if (expectArray && !Array.isArray(parsed)) {
+        if (errEl) errEl.textContent = '配列 ([ ... ]) 形式のJSONを入力してください。';
+        return;
+      }
+      if (!expectArray && (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed))) {
+        if (errEl) errEl.textContent = 'オブジェクト ({ ... }) 形式のJSONを入力してください。';
+        return;
+      }
+      if (errEl) errEl.textContent = '';
+      mutate(() => {
+        pathSet(state.project, path, parsed);
+      });
+    } catch (e) {
+      if (errEl) errEl.textContent = `JSON構文エラー: ${e.message}`;
+    }
+    return;
+  }
+  if (act === 'format-raw-json') {
+    const area = document.getElementById(el.dataset.area);
+    const errEl = document.getElementById(el.dataset.err);
+    if (!area) return;
+    try {
+      area.value = JSON.stringify(JSON.parse(area.value), null, 2);
+      if (errEl) errEl.textContent = '';
+    } catch (e) {
+      if (errEl) errEl.textContent = `JSON構文エラー: ${e.message}`;
+    }
+    return;
+  }
+  if (act === 'copy-raw-json') {
+    const area = document.getElementById(el.dataset.area);
+    const errEl = document.getElementById(el.dataset.err);
+    if (!area) return;
+    navigator.clipboard?.writeText(area.value).then(() => {
+      if (errEl) { errEl.style.color = '#5eead4'; errEl.textContent = 'クリップボードにコピーしました。'; }
+    }).catch(() => {});
+    return;
+  }
   if (act === 'apply-motion-style-preset') {
     const path = el.dataset.path, preset = el.dataset.preset;
     const baseStep = (over = {}) => ({
-      kind: 'IMPULSE', durationTicks: 1, mode: 'SET', blendFactor: 0.35,
-      forward: 0.7, right: 0.0, up: 0.35, alternateRight: false, flipIntervalTicks: 30,
-      keepVelocityY: false, faceTarget: true, safeCheck: true,
+      stepId: '', kind: 'IMPULSE', durationTicks: 1, mode: 'SET', blendFactor: 0.35,
+      forward: 0.7, right: 0.0, up: 0.35, speedMultiplier: 1.0, preferredRange: 4.0,
+      alternateRight: false, flipIntervalTicks: 30,
+      keepVelocityY: false, faceTarget: true, lockDirectionOnStart: false, rotateBody: false,
+      pausePathfinding: null, suppressVanillaAttack: null, noGravity: false, safeCheck: true,
+      stopWhenDistanceLte: 0.0, stopWhenDistanceGte: 0.0, stopOnGround: false,
+      onConditionMet: 'NEXT', nextStepId: '', onTimeout: 'NEXT', timeoutStepId: '', transitions: [],
       forwardExpr: '', rightExpr: '', upExpr: '',
       sound: '', soundVolume: 0.8, soundPitch: 1.0,
       particle: '', particleCount: 6, particleColor: '', particleSize: 1.0,
+      effectCues: [], actions: [],
+      ...over
+    });
+    const baseEffect = (over = {}) => ({
+      kind: 'DAMAGE', amount: 0.0, amountExpr: '', forward: 0.0, right: 0.0, up: 0.0,
+      radial: false, velocityMode: 'ADD', applyToSelf: false, effect: '', durationTicks: 60, amplifier: 0,
+      count: 1, projectileType: 'SMALL_FIREBALL', projectileSpeed: 1.1, spreadDegrees: 12.0, aimMode: 'TARGET',
+      mobId: '', isDecoy: false, varName: '', shape: 'RING',
+      particle: '', particleCount: 12, particleColor: '', particleSize: 1.0,
+      sound: '', soundVolume: 0.9, soundPitch: 1.0, abilityType: '', weaponId: '',
+      ...over
+    });
+    const baseAction = (over = {}) => ({
+      type: 'PIPELINE', trigger: 'ON_START', triggerTick: 0, repeatIntervalTicks: 1, whenExpr: '',
+      hitOncePerTarget: true, chance: 1.0, anchor: 'SELF', selector: 'ARC', sortBy: 'NEAREST',
+      range: 3.5, rangeExpr: '', radius: 4.0, radiusExpr: '', minRadius: 0.0, minRadiusExpr: '',
+      width: 1.4, widthExpr: '', arcDegrees: 120.0, arcDegreesExpr: '',
+      offsetForward: 0.0, offsetForwardExpr: '', offsetRight: 0.0, offsetRightExpr: '', offsetUp: 0.0, offsetUpExpr: '',
+      maxTargets: 0, requireLineOfSight: false, aimMode: 'TARGET', telegraphShape: 'CIRCLE',
+      damage: 0.0, damageMultiplier: 1.8, knockback: 0.7, knockbackUp: 0.25,
+      fireTicks: 0, healAmount: 0.0, potionEffects: [], count: 1,
+      projectileType: 'SMALL_FIREBALL', projectileSpeed: 1.1, spreadDegrees: 12.0,
+      weaponId: '', abilityType: '', mobId: '', durationTicks: 60, swingHand: true,
+      sound: '', soundVolume: 0.9, soundPitch: 1.0,
+      particle: '', particleCount: 12, particleColor: '', particleSize: 1.0, effectCues: [], effects: [],
       ...over
     });
     const presets = {
-      telegraph_dash: {
-        displayName: '溜め→高速突進', loop: false, defaultIntervalTicks: 50, defaultPower: 1.0,
+      hit_and_run_heavy: {
+        displayName: '接近→強撃→ヒット確認分岐', loop: false, defaultIntervalTicks: 60, defaultPower: 1.0,
+        suppressVanillaAttack: true, pausePathfinding: false,
         steps: [
-          baseStep({ kind: 'STOP_TELEGRAPH', durationTicks: 14, sound: 'ENTITY_RAVAGER_ROAR', soundPitch: 1.6, particle: 'FLAME', particleCount: 6 }),
-          baseStep({ kind: 'IMPULSE', durationTicks: 1, forward: 1.4, right: 0.0, up: 0.25, sound: 'ENTITY_RAVAGER_ROAR', soundPitch: 1.2, particle: 'CLOUD', particleCount: 10 })
+          baseStep({ stepId: 'approach', kind: 'NAVIGATE', durationTicks: 50, speedMultiplier: 1.35, forward: 1.0, transitions: [{ whenExpr: 'dist <= 2.8', condition: null, target: 'NEXT', targetStepId: '' }], onTimeout: 'ABORT' }),
+          baseStep({ stepId: 'windup', kind: 'STOP_TELEGRAPH', durationTicks: 12, lockDirectionOnStart: true, rotateBody: true, sound: 'ENTITY_RAVAGER_ROAR', soundPitch: 1.5, actions: [
+            baseAction({ type: 'PIPELINE', trigger: 'EVERY_TICK', repeatIntervalTicks: 3, anchor: 'SELF', selector: 'NONE', range: 3.6, arcDegrees: 120.0, swingHand: false, effects: [
+              baseEffect({ kind: 'PARTICLE_SHAPE', shape: 'ARC', particle: 'FLAME', particleCount: 10 })
+            ] })
+          ] }),
+          baseStep({ stepId: 'strike', kind: 'IMPULSE', durationTicks: 4, forward: 0.45, up: 0.1, faceTarget: false, rotateBody: true, actions: [
+            baseAction({ type: 'PIPELINE', trigger: 'ON_START', anchor: 'SELF', selector: 'ARC', range: 3.6, arcDegrees: 130.0, swingHand: true, effects: [
+              baseEffect({ kind: 'DAMAGE', amountExpr: 'mob_atk * 2.5' }),
+              baseEffect({ kind: 'IMPULSE', forward: 1.1, up: 0.35 }),
+              baseEffect({ kind: 'PARTICLE_SHAPE', shape: 'ARC', particle: 'SWEEP_ATTACK', particleCount: 8 }),
+              baseEffect({ kind: 'SOUND', sound: 'ENTITY_PLAYER_ATTACK_CRIT' })
+            ] })
+          ] }),
+          baseStep({ stepId: 'retreat', kind: 'IMPULSE', durationTicks: 10, forward: -0.95, up: 0.35, faceTarget: true, sound: 'ENTITY_SLIME_JUMP', particle: 'CLOUD', particleCount: 8 })
+        ]
+      },
+      delayed_locked_aoe: {
+        displayName: 'ターゲット位置ロック→遅延爆破', loop: false, defaultIntervalTicks: 70, defaultPower: 1.0,
+        suppressVanillaAttack: true, pausePathfinding: false,
+        steps: [
+          baseStep({ stepId: 'lock_and_warn', kind: 'STOP_TELEGRAPH', durationTicks: 18, rotateBody: true, actions: [
+            baseAction({ type: 'PIPELINE', trigger: 'ON_START', anchor: 'TARGET', selector: 'NONE', swingHand: false, effects: [
+              baseEffect({ kind: 'LOCK_POINT' }),
+              baseEffect({ kind: 'SOUND', sound: 'BLOCK_BEACON_ACTIVATE', soundPitch: 1.4 })
+            ] }),
+            baseAction({ type: 'PIPELINE', trigger: 'EVERY_TICK', repeatIntervalTicks: 2, anchor: 'LOCKED_POINT', selector: 'NONE', radius: 3.5, swingHand: false, effects: [
+              baseEffect({ kind: 'PARTICLE_SHAPE', shape: 'RING', particle: 'FLAME', particleCount: 18 })
+            ] })
+          ] }),
+          baseStep({ stepId: 'detonate', kind: 'IDLE', durationTicks: 4, actions: [
+            baseAction({ type: 'PIPELINE', trigger: 'ON_START', anchor: 'LOCKED_POINT', selector: 'RING', radius: 3.5, swingHand: true, effects: [
+              baseEffect({ kind: 'DAMAGE', amountExpr: 'mob_atk * 2.8' }),
+              baseEffect({ kind: 'IMPULSE', forward: 1.0, up: 0.5, radial: true }),
+              baseEffect({ kind: 'IGNITE', durationTicks: 60 }),
+              baseEffect({ kind: 'PARTICLE_SHAPE', shape: 'RING', particle: 'EXPLOSION', particleCount: 14 }),
+              baseEffect({ kind: 'SOUND', sound: 'ENTITY_GENERIC_EXPLODE' })
+            ] })
+          ] })
+        ]
+      },
+      expanding_wave: {
+        displayName: '拡大衝撃波リング (数式半径)', loop: false, defaultIntervalTicks: 75, defaultPower: 1.0,
+        suppressVanillaAttack: true, pausePathfinding: true,
+        steps: [
+          baseStep({ stepId: 'wave', kind: 'IDLE', durationTicks: 20, actions: [
+            baseAction({ type: 'PIPELINE', trigger: 'EVERY_TICK', repeatIntervalTicks: 1, hitOncePerTarget: true, anchor: 'SELF', selector: 'RING', minRadiusExpr: 't * 7.0', radiusExpr: 't * 7.0 + 1.5', swingHand: false, effects: [
+              baseEffect({ kind: 'DAMAGE', amountExpr: 'mob_atk * 2.0' }),
+              baseEffect({ kind: 'IMPULSE', forward: 0.9, up: 0.4, radial: true }),
+              baseEffect({ kind: 'PARTICLE_SHAPE', shape: 'RING', particle: 'SOUL_FIRE_FLAME', particleCount: 24 })
+            ] })
+          ] })
+        ]
+      },
+      jump_slam_shockwave: {
+        displayName: '跳躍スタンプ衝撃波', loop: false, defaultIntervalTicks: 70, defaultPower: 1.0,
+        suppressVanillaAttack: true, pausePathfinding: false,
+        steps: [
+          baseStep({ stepId: 'leap', kind: 'IMPULSE', durationTicks: 30, forward: 0.75, up: 0.85, stopOnGround: true, sound: 'ENTITY_SLIME_JUMP', particle: 'CLOUD', particleCount: 10 }),
+          baseStep({ stepId: 'slam', kind: 'STOP_TELEGRAPH', durationTicks: 10, actions: [
+            baseAction({ type: 'AOE_SLAM', trigger: 'ON_START', radius: 4.8, minRadius: 0.0, damageMultiplier: 2.2, knockback: 1.1, knockbackUp: 0.5, sound: 'ENTITY_GENERIC_EXPLODE', particle: 'EXPLOSION', particleCount: 20 })
+          ] })
+        ]
+      },
+      telegraph_dash: {
+        displayName: '溜め→貫通突進', loop: false, defaultIntervalTicks: 55, defaultPower: 1.0,
+        suppressVanillaAttack: true, pausePathfinding: false,
+        steps: [
+          baseStep({ stepId: 'charge', kind: 'STOP_TELEGRAPH', durationTicks: 14, lockDirectionOnStart: true, rotateBody: true, sound: 'ENTITY_RAVAGER_ROAR', soundPitch: 1.6, particle: 'FLAME', particleCount: 6, actions: [
+            baseAction({ type: 'TELEGRAPH', trigger: 'EVERY_TICK', repeatIntervalTicks: 3, telegraphShape: 'LINE', range: 8.0, particle: 'FLAME', particleCount: 14, swingHand: false })
+          ] }),
+          baseStep({ stepId: 'dash', kind: 'VELOCITY', durationTicks: 10, forward: 1.25, right: 0.0, up: 0.05, keepVelocityY: true, faceTarget: false, rotateBody: true, sound: 'ENTITY_RAVAGER_ROAR', soundPitch: 1.2, particle: 'CLOUD', particleCount: 8, actions: [
+            baseAction({ type: 'MELEE_STRIKE', trigger: 'EVERY_TICK', repeatIntervalTicks: 1, hitOncePerTarget: true, range: 2.4, arcDegrees: 360.0, damageMultiplier: 2.0, knockback: 1.2, knockbackUp: 0.35, sound: 'ENTITY_PLAYER_ATTACK_KNOCKBACK', particle: 'CRIT', particleCount: 10 })
+          ] })
         ]
       },
       orbit_strafe: {

@@ -37,6 +37,27 @@ function bindDynamic() {
     });
   });
 
+  document.querySelectorAll('[data-expr-num-path]').forEach(el => {
+    el.addEventListener('change', () => {
+      if (!state.project) return;
+      const numPath = el.dataset.exprNumPath;
+      const exprPath = el.dataset.exprPath;
+      const raw = el.value.trim();
+      const isPlainNum = raw !== '' && /^[+-]?(\d+(\.\d+)?|\.\d+)$/.test(raw);
+      mutate(() => {
+        if (raw === '') {
+          pathSet(state.project, numPath, 0);
+          if (exprPath) pathSet(state.project, exprPath, '');
+        } else if (isPlainNum) {
+          pathSet(state.project, numPath, Number(raw));
+          if (exprPath) pathSet(state.project, exprPath, '');
+        } else {
+          if (exprPath) pathSet(state.project, exprPath, raw);
+        }
+      });
+    });
+  });
+
   document.querySelectorAll('[data-color-picker]').forEach(el => {
     el.addEventListener('change', () => {
       if (!state.project) return;

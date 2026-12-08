@@ -2,11 +2,41 @@
 
 // 3. Mobs
 // ---------------------------------------------------------------------------
+function exprNumInput(numPath, exprPath, label, opts = {}) {
+  const exprVal = String(pathGet(state.project, exprPath) || '').trim();
+  const numVal = pathGet(state.project, numPath);
+  const shown = exprVal !== '' ? exprVal : (numVal ?? opts.default ?? 0);
+  const ph = opts.placeholder ? ` placeholder="${esc(opts.placeholder)}"` : '';
+  return fieldBox(
+    numPath,
+    label,
+    `<input type="text" class="control mono" data-expr-num-path="${esc(numPath)}" data-expr-path="${esc(exprPath)}" value="${esc(shown)}"${ph}>`,
+    opts
+  );
+}
+
+function renderRawJsonEditor(idKey, path, value, label = 'JSON直書き編集', expectArray = false) {
+  const safeJson = esc(JSON.stringify(value ?? (expectArray ? [] : {}), null, 2));
+  const areaId = `raw-json-${idKey.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+  const errId = `${areaId}-err`;
+  return accordion(`rawjson:${idKey}`, `{ } ${label}`, `
+    <div class="muted-note" style="margin-bottom:6px">JSONを直接編集・ペーストして「JSONを適用」を押すとGUIへ即座に反映されます（${expectArray ? '配列 [...] 形式' : 'オブジェクト {...} 形式'}）。</div>
+    <textarea id="${areaId}" class="control mono" rows="12" spellcheck="false" style="width:100%;font-size:12px;line-height:1.45;resize:vertical">${safeJson}</textarea>
+    <div id="${errId}" style="color:#ff7b7b;font-size:12px;margin-top:4px;min-height:16px"></div>
+    <div class="inline-actions" style="margin-top:6px;gap:6px">
+      ${btn('apply-raw-json', '✓ JSONを適用', 'primary small', `data-path="${esc(path)}" data-area="${areaId}" data-err="${errId}" data-expect-array="${expectArray ? '1' : '0'}"`)}
+      ${btn('format-raw-json', '整形', 'secondary small', `data-area="${areaId}" data-err="${errId}"`)}
+      ${btn('copy-raw-json', 'コピー', 'secondary small', `data-area="${areaId}" data-err="${errId}"`)}
+    </div>
+  `, { compact: true, defaultOpen: false });
+}
+
 function renderMobs() {
   const tab = state.subtabs.mobs || 'mobs';
-  const tabsHtml = `<div class="subtabs">
+  const tabsHtml = `<div class="subtabs" style="align-items:center">
     <button class="subtab ${tab === 'mobs' ? 'active' : ''}" data-action="subtab" data-group="mobs" data-tab="mobs">モブ定義 <span class="chip">${contentArr('mobs').length}</span></button>
     <button class="subtab ${tab === 'motionStyles' ? 'active' : ''}" data-action="subtab" data-group="mobs" data-tab="motionStyles">カスタムモーション <span class="chip">${contentArr('motionStyles').length}</span></button>
+    <a class="button secondary small" href="./motion-guide.html" target="_blank" rel="noopener" style="margin-left:auto;text-decoration:none" title="モーション・攻撃パイプライン・数式・能力モジュールの設計ガイドを別タブで開きます">📖 モーション・攻撃ガイド ↗</a>
   </div>`;
   if (tab === 'motionStyles') {
     return renderEntityCollection({
@@ -41,30 +71,175 @@ function renderMotionStyleForm(st, i) {
   const steps = st.steps || [];
   const presetBar = `<div class="subcard" style="padding:8px 10px;margin-bottom:10px">
     <div class="inline-actions" style="flex-wrap:wrap;gap:6px;align-items:center">
-      <span style="font-size:12px;opacity:.8">ワンクリック雛形:</span>
-      ${btn('apply-motion-style-preset', '⚡ 溜め→高速突進', 'secondary small', `data-path="${pfx}" data-preset="telegraph_dash"`)}
+      <span style="font-size:12px;opacity:.8">構築例（雛形）:</span>
+      ${btn('apply-motion-style-preset', '⚔ 接近→強撃→後退', 'secondary small', `data-path="${pfx}" data-preset="hit_and_run_heavy"`)}
+      ${btn('apply-motion-style-preset', '🎯 遅延ロック爆破', 'secondary small', `data-path="${pfx}" data-preset="delayed_locked_aoe"`)}
+      ${btn('apply-motion-style-preset', '🌊 拡大衝撃波リング', 'secondary small', `data-path="${pfx}" data-preset="expanding_wave"`)}
+      ${btn('apply-motion-style-preset', '💥 跳躍スタンプ衝撃波', 'secondary small', `data-path="${pfx}" data-preset="jump_slam_shockwave"`)}
+      ${btn('apply-motion-style-preset', '⚡ 溜め→貫通突進', 'secondary small', `data-path="${pfx}" data-preset="telegraph_dash"`)}
       ${btn('apply-motion-style-preset', '🌀 軌道旋回', 'secondary small', `data-path="${pfx}" data-preset="orbit_strafe"`)}
       ${btn('apply-motion-style-preset', '👻 背後ワープ強襲', 'secondary small', `data-path="${pfx}" data-preset="behind_blink"`)}
       ${btn('apply-motion-style-preset', '🦋 空中ホバー波状', 'secondary small', `data-path="${pfx}" data-preset="hover_wave"`)}
-      ${btn('apply-motion-style-preset', '⚔ フェイント2連', 'secondary small', `data-path="${pfx}" data-preset="feint_zigzag"`)}
+      ${btn('apply-motion-style-preset', '🗡 フェイント2連', 'secondary small', `data-path="${pfx}" data-preset="feint_zigzag"`)}
     </div>
   </div>`;
 
   const stepCards = steps.map((sp, si) => {
     const spfx = `${pfx}.steps.${si}`;
     const kind = String(sp.kind || 'IMPULSE').toUpperCase();
-    const isTelegraph = kind === 'STOP_TELEGRAPH';
+    const isTelegraph = kind === 'STOP_TELEGRAPH' || kind === 'IDLE';
     const isFormula = kind === 'FORMULA_VELOCITY';
     const isTeleport = kind === 'TELEPORT';
-    const isVec = !isTelegraph && !isFormula && !isTeleport;
-    const isBlend = !isTelegraph && !isTeleport && String(sp.mode || 'SET').toUpperCase() === 'BLEND';
+    const isNavigate = kind === 'NAVIGATE';
+    const isHoldRange = kind === 'HOLD_RANGE';
+    const isVec = !isTelegraph && !isFormula && !isTeleport && !isNavigate;
+    const isBlend = !isTelegraph && !isTeleport && !isNavigate && String(sp.mode || 'SET').toUpperCase() === 'BLEND';
     const soundOn = isSoundSet(sp.sound);
     const partOn = isParticleSet(sp.particle);
     const partColor = isColorableParticle(sp.particle, sp.particleColor);
     const partDust = isDustSizedParticle(sp.particle);
+    const actions = sp.actions || [];
+    const hasEarlyExit = Number(sp.stopWhenDistanceLte || 0) > 0 || Number(sp.stopWhenDistanceGte || 0) > 0 || !!sp.stopOnGround;
+    const stepLabel = sp.stepId ? `#${si + 1} [${sp.stepId}]: ${kind}` : `#${si + 1}: ${kind}`;
+
+    const actionCards = actions.map((ac, ai) => {
+      const apfx = `${spfx}.actions.${ai}`;
+      const aType = String(ac.type || 'PIPELINE').toUpperCase();
+      const aTrig = String(ac.trigger || 'ON_START').toUpperCase();
+      const isPipeline = aType === 'PIPELINE' || (ac.effects && ac.effects.length > 0);
+      const aSel = String(ac.selector || 'ARC').toUpperCase();
+      const isMeleeOrCleave = !isPipeline && (aType === 'MELEE_STRIKE' || aType === 'CLEAVE_ARC');
+      const isAoe = !isPipeline && aType === 'AOE_SLAM';
+      const isLine = !isPipeline && aType === 'LINE_THRUST';
+      const isProj = !isPipeline && aType === 'PROJECTILE_VOLLEY';
+      const isGun = !isPipeline && aType === 'GUN_SHOT';
+      const isSelf = !isPipeline && aType === 'SELF_EFFECT';
+      const isTele = !isPipeline && aType === 'TELEGRAPH';
+      const isAb = !isPipeline && aType === 'TRIGGER_ABILITY';
+      const aSoundOn = isSoundSet(ac.sound);
+      const aPartOn = isParticleSet(ac.particle);
+      const aPartColor = isColorableParticle(ac.particle, ac.particleColor);
+      const aPartDust = isDustSizedParticle(ac.particle);
+      const effs = ac.effects || [];
+      const effectCards = isPipeline ? effs.map((ef, ei) => {
+        const epfx = `${apfx}.effects.${ei}`;
+        const ek = String(ef.kind || 'DAMAGE').toUpperCase();
+        return `<div class="subcard" style="margin-top:4px;padding:6px 8px;background:rgba(255,255,255,0.03)">
+          <div class="subcard-head">
+            <strong style="font-size:12px">効果 #${ei + 1}: ${esc(ek)}</strong>
+            <button class="tiny-button danger" data-action="del-nested-arr" data-path="${apfx}.effects" data-index="${ei}">×</button>
+          </div>
+          <div class="field-grid four">
+            ${selectInput(`${epfx}.kind`, '効果種別', ENUMS.motionActionEffectKind, { tip: '選択した対象（またはAnchor）に実行する効果の種類。DAMAGE=ダメージ、IMPULSE=ノックバック/引き寄せ/自機加速、LOCK_POINT=座標記憶、SET_VAR=変数更新など。' })}
+            ${(ek === 'DAMAGE' || ek === 'HEAL' || ek === 'SET_VAR' || ek === 'ABILITY') ? exprNumInput(`${epfx}.amount`, `${epfx}.amountExpr`, '量 / 数式', { placeholder: '例: 8 または mob_atk * 2.0', tip: '数値（例: 8）でも数式（例: mob_atk * 2.5 や var_combo + 1）でもそのまま1欄で入力できます。DAMAGEで0の場合はモブのattackDamageを使用。使える変数: mob_atk, hp, hp_ratio, dist, t, step_hit_count, total_hit_count, var_変数名。' }) : ''}
+            ${ek === 'SET_VAR' ? textInput(`${epfx}.varName`, '変数名 (var_XXX)', { mono: true, placeholder: 'combo', tip: 'モブ固有のローカル変数名。ここで "combo" を設定すると、同じモブ内の移動式・遷移式・ダメージ式から var_combo として参照できます。' }) : ''}
+            ${(ek === 'IMPULSE' || ek === 'TELEPORT') ? numberInput(`${epfx}.forward`, '前後/放射強度 (forward)', { step: 0.1, tip: '前向き（＋）または後ろ向き（－）の速度/距離。IMPULSEで「放射方向」ONの場合はAnchorから外向き（＋＝吹き飛ばし、－＝引き寄せ）の強度になります。' }) : ''}
+            ${(ek === 'IMPULSE' || ek === 'TELEPORT') ? numberInput(`${epfx}.right`, '左右 (right)', { step: 0.1, tip: 'モブ正面から見て右方向（＋）／左方向（－）の速度またはテレポート相対距離（ブロック）。' }) : ''}
+            ${(ek === 'IMPULSE' || ek === 'TELEPORT') ? numberInput(`${epfx}.up`, '上下 (up)', { step: 0.1, tip: '上向き（＋＝打ち上げ/跳躍）／下向き（－）の速度または相対高度。0.35前後で軽く浮きます。' }) : ''}
+            ${ek === 'IMPULSE' ? checkInput(`${epfx}.radial`, '放射方向 (負で引き寄せ)', { text: 'Anchorから外向き', tip: 'ONにすると、Anchor（基準点）から対象へ向かう放射方向に forward の強度を適用します。forward を負にするとAnchorへ引き寄せます。' }) : ''}
+            ${ek === 'IMPULSE' ? selectInput(`${epfx}.velocityMode`, '速度モード', [['ADD', '加算 (ADD)'], ['SET', '上書き (SET)']], { tip: 'ADD=現在の移動速度に加算（自然なノックバック向き）、SET=速度を完全に上書き（強制吹き飛ばし・急停止向き）。' }) : ''}
+            ${ek === 'POTION' ? textInput(`${epfx}.effect`, 'ポーション種別', { mono: true, datalist: 'dl-potions', placeholder: 'SLOWNESS / BLINDNESS', tip: '付与するBukkit PotionEffectType名（例: SLOWNESS, BLINDNESS, POISON, RESISTANCE, SPEED）。' }) : ''}
+            ${(ek === 'POTION' || ek === 'IGNITE' || ek === 'SPAWN_MOB' || ek === 'ABILITY') ? numberInput(`${epfx}.durationTicks`, '継続時間 (tick)', { min: 1, tip: '効果や炎上・デコイの持続時間（20tick = 1秒）。' }) : ''}
+            ${ek === 'POTION' ? numberInput(`${epfx}.amplifier`, '強さ (amplifier)', { min: 0, tip: 'ポーションのレベル（0 = Lv.1、1 = Lv.2、2 = Lv.3）。' }) : ''}
+            ${(ek === 'SPAWN_PROJECTILE' || ek === 'SPAWN_MOB' || ek === 'ABILITY') ? numberInput(`${epfx}.count`, '数 (count)', { min: 1, max: 24, tip: '1回の発動で発射する弾数または召喚するモブ数（1〜24）。' }) : ''}
+            ${ek === 'SPAWN_PROJECTILE' ? textInput(`${epfx}.projectileType`, '飛翔体種別', { mono: true, placeholder: 'SMALL_FIREBALL', tip: '発射するEntityType名（例: SMALL_FIREBALL, ARROW, SNOWBALL, WIND_CHARGE, WITHER_SKULL）。' }) : ''}
+            ${ek === 'SPAWN_PROJECTILE' ? numberInput(`${epfx}.projectileSpeed`, '弾速', { min: 0.1, max: 4.0, step: 0.1, tip: '飛翔体の初速度（1.0が標準、2.0で高速）。' }) : ''}
+            ${ek === 'SPAWN_PROJECTILE' ? numberInput(`${epfx}.spreadDegrees`, '拡散角', { min: 0, max: 180, step: 2, tip: 'countが2以上のとき、この合計角度（度）の扇状に均等拡散して発射します。' }) : ''}
+            ${ek === 'SPAWN_PROJECTILE' ? selectInput(`${epfx}.aimMode`, '照準', ENUMS.motionAimMode, { tip: 'TARGET=ターゲットプレイヤーの目線を狙う、FACING=モブの正面または固定方向へ撃つ。' }) : ''}
+            ${(ek === 'SPAWN_MOB' || ek === 'ABILITY') ? textInput(`${epfx}.mobId`, 'モブID', { mono: true, tip: '召喚するモブ定義のmobId。空欄時は発動元モブと同種を召喚します。' }) : ''}
+            ${ek === 'SPAWN_MOB' ? checkInput(`${epfx}.isDecoy`, 'デコイ扱い', { text: 'ウェーブ数に含めない', tip: 'ONにするとウェーブ撃破数にカウントされず、durationTicks経過後に自動消滅するデコイとして召喚します。' }) : ''}
+            ${ek === 'PARTICLE_SHAPE' ? selectInput(`${epfx}.shape`, '描画形状', ENUMS.motionParticleShape, { tip: 'Anchorを中心に描画するパーティクルの形状。アクションの 射程 / 半径 / 内側半径 / 角度 の値をそのまま反映します。' }) : ''}
+            ${ek === 'PARTICLE_SHAPE' ? textInput(`${epfx}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: '描画するBukkit Particle名（例: FLAME, CRIT, SWEEP_ATTACK, SOUL_FIRE_FLAME, EXPLOSION）。' }) : ''}
+            ${ek === 'PARTICLE_SHAPE' ? numberInput(`${epfx}.particleCount`, '粒子数', { min: 1, max: 64, tip: '形状に沿って配置するパーティクルのサンプル数（多いほど線が滑らかになります）。' }) : ''}
+            ${ek === 'SOUND' ? textInput(`${epfx}.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds', tip: 'Anchor位置で再生するBukkit Sound名（例: ENTITY_PLAYER_ATTACK_CRIT, ENTITY_GENERIC_EXPLODE）。' }) : ''}
+            ${ek === 'SOUND' ? numberInput(`${epfx}.soundPitch`, 'ピッチ', { min: 0.5, max: 2.0, step: 0.1, tip: '音の高さ（0.5=低い、1.0=標準、2.0=高い）。' }) : ''}
+            ${ek === 'ABILITY' ? textInput(`${epfx}.abilityType`, 'アビリティ種別', { mono: true, placeholder: 'EXPLOSION / BEAM / GUN_SHOT', tip: '既存のモブ能力処理を呼び出します（EXPLOSION, BEAM, GUN_SHOT, SPAWN_MOBS, SUMMON_DECOYS, FIRE_TRAIL, DISGUISE_PLAYERS_AS_ZOMBIE）。' }) : ''}
+            ${ek === 'ABILITY' ? textInput(`${epfx}.weaponId`, '武器ID (GUN_SHOT用)', { mono: true, tip: 'abilityTypeがGUN_SHOTのとき参照する武器ID。空欄時はカスタム値で射撃します。' }) : ''}
+            ${(ek === 'DAMAGE' || ek === 'IMPULSE' || ek === 'POTION' || ek === 'IGNITE' || ek === 'HEAL' || ek === 'TELEPORT') ? checkInput(`${epfx}.applyToSelf`, 'モブ自身に適用', { text: '選択対象ではなく自分に適用', tip: 'ONにするとSelectorで選んだプレイヤーではなくモブ自身にこの効果を適用します（例: 攻撃命中時の反動バックステップ、自己回復、自己バフ）。' }) : ''}
+          </div>
+        </div>`;
+      }).join('') : '';
+
+      return `<div class="subcard" style="margin-top:6px;background:rgba(255,255,255,0.02)">
+        <div class="subcard-head">
+          <strong>アクション #${ai + 1}: ${esc(aType)} (${esc(aTrig)}${isPipeline ? ` / ${esc(ac.anchor || 'SELF')}→${esc(aSel)}→効果${effs.length}` : ''})</strong>
+          <div class="inline-actions">
+            <button class="tiny-button danger" data-action="del-nested-arr" data-path="${spfx}.actions" data-index="${ai}">×</button>
+          </div>
+        </div>
+        <div class="field-grid four">
+          ${selectInput(`${apfx}.type`, '構成モード', ENUMS.motionActionType, { tip: 'PIPELINE（推奨）は「基準点→対象選択→任意の効果列」を自由に組み合わせられます。それ以外は素早く設定できる簡易プリセットです。' })}
+          ${selectInput(`${apfx}.trigger`, '発動タイミング', ENUMS.motionActionTrigger, { tip: 'このステップ内のいつ実行するか。ON_START=開始時、ON_END=終了時、ON_CONDITION_MET=遷移条件達成時、ON_TICK=指定tick、EVERY_TICK=一定間隔、WHEN_EXPR=数式条件成立時。' })}
+          ${aTrig === 'ON_TICK' ? numberInput(`${apfx}.triggerTick`, '発動tick', { min: 0, tip: 'ステップ開始から何tick目に実行するか（0が開始直後の最初のtick）。' }) : ''}
+          ${aTrig === 'EVERY_TICK' ? numberInput(`${apfx}.repeatIntervalTicks`, '反復間隔 (tick)', { min: 1, tip: 'EVERY_TICK時に何tickごとに実行するか（1=毎tick、3=3tickごと）。' }) : ''}
+          ${aTrig === 'WHEN_EXPR' ? textInput(`${apfx}.whenExpr`, '発動条件式 (whenExpr)', { mono: true, placeholder: '例: dist <= 4 && var_combo >= 1', tip: '結果が0より大きい（真）時だけアクションを実行します。比較(<=,>=,==,!=)と論理(&&,||,!)対応。変数: dist, hp, hp_ratio, mob_atk, t, step_tick, step_hit_count, total_hit_count, target_looking, var_変数名。' }) : ''}
+          ${numberInput(`${apfx}.chance`, '発動確率 (0〜1)', { min: 0, max: 1, step: 0.05, tip: 'タイミングと条件を満たした際に実際に発動する確率（1.0=100%、0.5=50%）。' })}
+          ${isPipeline ? selectInput(`${apfx}.anchor`, '① 基準点 (Anchor)', ENUMS.motionActionAnchor, { tip: '当たり判定や演出の中心となる座標。SELF=モブ足元、TARGET=ターゲット位置、LOCKED_POINT=前ステップのLOCK_POINTで記憶した座標（回避可能な遅延範囲攻撃に最適）。' }) : ''}
+          ${isPipeline ? selectInput(`${apfx}.selector`, '② 対象選択 (Selector)', ENUMS.motionActionSelector, { tip: 'Anchor周辺から誰を対象に選ぶか。ARC=前方扇状、RING=円/ドーナツ、LINE=直線回廊、CURRENT_TARGET=現ターゲット、ALL_PLAYERS=範囲内全員、SELF=モブ自身、NONE=対象なし（座標記憶/変数/予兆表示用）。' }) : ''}
+          ${(isPipeline && (aSel === 'ARC' || aSel === 'LINE' || aSel === 'CURRENT_TARGET') || isMeleeOrCleave || isLine || isGun || (isTele && (ac.telegraphShape === 'ARC' || ac.telegraphShape === 'LINE')) || isAb) ? exprNumInput(`${apfx}.range`, `${apfx}.rangeExpr`, '射程 / 距離', { placeholder: '例: 3.5 または 2 + t*4', tip: '前方扇状(ARC)・直線(LINE)・射撃の射程（ブロック）。数値でも数式（t: 0〜1 など）でも1欄で入力できます。' }) : ''}
+          ${(isPipeline && (aSel === 'RING' || aSel === 'ALL_PLAYERS' || aSel === 'NONE') || isAoe || (isTele && (ac.telegraphShape === 'CIRCLE' || ac.telegraphShape === 'RING' || !ac.telegraphShape)) || isAb) ? exprNumInput(`${apfx}.radius`, `${apfx}.radiusExpr`, '半径', { placeholder: '例: 4.0 または t*7 + 1.5', tip: '円形/リング判定の外側半径（ブロック）。数値でも数式でも1欄で入力できます。' }) : ''}
+          ${(isPipeline && (aSel === 'RING' || aSel === 'NONE') || isAoe || (isTele && ac.telegraphShape === 'RING')) ? exprNumInput(`${apfx}.minRadius`, `${apfx}.minRadiusExpr`, '内側除外半径', { placeholder: '0（ドーナツ用: 例 t*7）', tip: 'この半径より内側を除外します（0で通常の円、0より大きくするとドーナツ型リング）。数値・数式どちらも入力可。' }) : ''}
+          ${(isPipeline && aSel === 'LINE' || isLine) ? exprNumInput(`${apfx}.width`, `${apfx}.widthExpr`, '判定幅', { placeholder: '例: 1.4', tip: '直線回廊(LINE)の横幅（ブロック）。中心線から左右 width/2 以内が命中範囲。数値・数式どちらも入力可。' }) : ''}
+          ${(isPipeline && (aSel === 'ARC' || aSel === 'NONE') || isMeleeOrCleave || (isTele && ac.telegraphShape === 'ARC')) ? exprNumInput(`${apfx}.arcDegrees`, `${apfx}.arcDegreesExpr`, '前方角度 (度)', { placeholder: '例: 120', tip: '扇状判定(ARC)の合計角度（度）。120なら正面左右60度ずつ、360なら全周囲。数値・数式どちらも入力可。' }) : ''}
+          ${isTele ? selectInput(`${apfx}.telegraphShape`, '予兆形状', ENUMS.motionTelegraphShape, { tip: '地面に表示する攻撃予兆パーティクルの形状。' }) : ''}
+          ${(!isPipeline && !isTele && !isSelf) ? numberInput(`${apfx}.damage`, '固定ダメージ (0で倍率計算)', { min: 0, step: 0.5, tip: '与える固定ダメージ量。0にするとモブのattackDamage × 攻撃力倍率で計算されます。' }) : ''}
+          ${(!isPipeline && !isTele && !isSelf && !isGun && Number(ac.damage || 0) <= 0) ? numberInput(`${apfx}.damageMultiplier`, '攻撃力倍率', { min: 0, step: 0.1, tip: '固定ダメージが0のとき、モブのattackDamageに掛ける倍率（例: 2.5 = 2.5倍の強攻撃）。' }) : ''}
+          ${(isMeleeOrCleave || isAoe || isLine || isGun) ? numberInput(`${apfx}.knockback`, 'ノックバック (負で引き寄せ)', { step: 0.1, tip: '命中時の水平ノックバック強度。負の値にすると自分の方へ引き寄せます。' }) : ''}
+          ${(isMeleeOrCleave || isAoe || isLine) ? numberInput(`${apfx}.knockbackUp`, '打ち上げY', { step: 0.05, tip: '命中時の上方向ノックバック強度（0.3〜0.5で軽く打ち上げ）。' }) : ''}
+          ${(isMeleeOrCleave || isAoe || isLine || isProj || isGun) ? numberInput(`${apfx}.fireTicks`, '炎上時間 (tick)', { min: 0, tip: '命中した対象を燃やす時間（20tick = 1秒、0でなし）。' }) : ''}
+          ${isSelf ? numberInput(`${apfx}.healAmount`, '自己回復量', { min: 0, step: 1, tip: 'モブ自身のHPを回復する量（最大HP上限）。' }) : ''}
+          ${(isProj || isGun || isAb) ? numberInput(`${apfx}.count`, '発射/召喚数', { min: 1, max: 24, tip: '1回の発動で発射または召喚する数。' }) : ''}
+          ${isProj ? textInput(`${apfx}.projectileType`, '飛翔体種別', { mono: true, placeholder: 'SMALL_FIREBALL / ARROW / SNOWBALL', tip: '発射するBukkit EntityType名。' }) : ''}
+          ${isProj ? numberInput(`${apfx}.projectileSpeed`, '弾速', { min: 0.1, max: 4.0, step: 0.1, tip: '飛翔体の速度倍率。' }) : ''}
+          ${(isProj || isGun) ? numberInput(`${apfx}.spreadDegrees`, '拡散角 (度)', { min: 0, max: 180, step: 2, tip: '複数発射時の扇状拡散角度（度）。' }) : ''}
+          ${isProj ? selectInput(`${apfx}.aimMode`, '照準モード', ENUMS.motionAimMode, { tip: 'TARGET=ターゲット狙い、FACING=モブの正面/固定方向。' }) : ''}
+          ${(isGun || isAb) ? textInput(`${apfx}.weaponId`, '参照武器ID', { mono: true, placeholder: '空欄でカスタム値', tip: '武器設定を引き継ぐ場合のweaponId。' }) : ''}
+          ${isAb ? textInput(`${apfx}.abilityType`, 'アビリティ種別', { mono: true, placeholder: 'EXPLOSION / BEAM / SPAWN_MOBS など', tip: '呼び出す既存モブアビリティ種別名。' }) : ''}
+          ${isAb ? textInput(`${apfx}.mobId`, '召喚モブID', { mono: true, placeholder: 'SPAWN_MOBS / SUMMON_DECOYS用', tip: '召喚系アビリティで出現させるmobId。' }) : ''}
+        </div>
+        ${accordion(`mob:mact:adv:${apfx}`, '詳細オプション (オフセット・対象数・視線・追加条件)', `
+          <div class="field-grid four">
+            ${aTrig !== 'WHEN_EXPR' ? textInput(`${apfx}.whenExpr`, '追加発動条件式 (whenExpr)', { mono: true, placeholder: '例: dist <= 4 && var_combo >= 1', tip: '結果が0より大きい（真）時だけ実行する追加ガード条件。' }) : ''}
+            ${(isPipeline || isMeleeOrCleave || isAoe || isLine || isTele) ? exprNumInput(`${apfx}.offsetForward`, `${apfx}.offsetForwardExpr`, '前方オフセット', { placeholder: '0', tip: 'Anchor座標をモブの前方（＋）／後方（－）へずらす距離（数値・数式可）。' }) : ''}
+            ${isPipeline && aSel !== 'NONE' && aSel !== 'SELF' ? selectInput(`${apfx}.sortBy`, 'ソート順', ENUMS.motionActionSortBy, { tip: '最大対象数で絞る前の優先順（近い順/遠い順/低HP順/ランダム）。' }) : ''}
+            ${isPipeline && aSel !== 'NONE' && aSel !== 'SELF' ? numberInput(`${apfx}.maxTargets`, '最大対象数 (0で無制限)', { min: 0, tip: '1回の発動でヒットする最大プレイヤー数。0で無制限。' }) : ''}
+            ${(isPipeline || isMeleeOrCleave || isAoe || isLine) ? checkInput(`${apfx}.hitOncePerTarget`, '同一ステップ1回のみヒット', { default: true, text: '連続多段ヒットを防止', tip: 'ONにするとEVERY_TICKの突進攻撃や拡大リングでも同じプレイヤーにはこのステップ中1回しか当たりません。' }) : ''}
+            ${(isPipeline || isMeleeOrCleave || isAoe || isLine || isGun) ? checkInput(`${apfx}.requireLineOfSight`, '視線(LOS)必須', { text: '壁越しヒットを防止', tip: 'ONにすると壁越しにはヒットしません。' }) : ''}
+            ${(!isTele && !isSelf) ? checkInput(`${apfx}.swingHand`, '腕振りモーション', { default: true, text: '発動時に腕を振る', tip: 'ONにすると実行時にモブが腕を振るアニメーションを再生します。' }) : ''}
+          </div>
+        `, { compact: true, defaultOpen: false })}
+        ${isPipeline ? `<div style="margin-top:8px;padding-top:6px;border-top:1px dashed rgba(255,255,255,0.1)">
+          <div class="inline-actions" style="justify-content:space-between;align-items:center;margin-bottom:4px">
+            <span style="font-size:12px;opacity:.9"><strong>③ 実行効果列 (${effs.length})</strong> — 選択対象/Anchorに上から順適用</span>
+            ${btn('add-nested-arr', '＋ 効果追加', 'secondary small', `data-path="${apfx}.effects" data-kind="motionActionEffect"`)}
+          </div>
+          ${effectCards || '<div class="muted-note" style="font-size:12px">DAMAGE / IMPULSE / POTION / LOCK_POINT / SET_VAR / PARTICLE_SHAPE 等を自由に組み合わせられます。</div>'}
+        </div>` : `<div class="field-grid four" style="margin-top:6px">
+          ${textInput(`${apfx}.sound`, '発動サウンド', { mono: true, datalist: 'dl-sounds', placeholder: '空欄でなし' })}
+          ${aSoundOn ? numberInput(`${apfx}.soundVolume`, '音量', { min: 0, step: 0.1 }) : ''}
+          ${aSoundOn ? numberInput(`${apfx}.soundPitch`, 'ピッチ', { min: 0.5, max: 2.0, step: 0.1 }) : ''}
+          ${textInput(`${apfx}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', placeholder: '空欄で既定/なし' })}
+          ${aPartOn ? numberInput(`${apfx}.particleCount`, '粒子数', { min: 1, max: 64 }) : ''}
+          ${aPartColor ? colorInput(`${apfx}.particleColor`, '粒子色') : ''}
+          ${aPartDust ? numberInput(`${apfx}.particleSize`, '粒子サイズ', { min: 0.05, max: 4.0, step: 0.1 }) : ''}
+        </div>`}
+      </div>`;
+    }).join('');
+
+    const transitions = sp.transitions || [];
+    const transitionCards = transitions.map((tr, ti) => {
+      const tpfx = `${spfx}.transitions.${ti}`;
+      return `<div class="field-grid four" style="margin-top:4px;align-items:end">
+        ${textInput(`${tpfx}.whenExpr`, `遷移条件式 #${ti + 1} (whenExpr)`, { mono: true, placeholder: '例: dist <= 2.8 / step_hit_count >= 1 / hp_ratio < 0.5', tip: '毎tick評価され、結果が0より大きい（真）になった瞬間に即座に指定先へ遷移します。変数: dist, hp, hp_ratio, on_ground, los, target_looking, step_tick, t, step_hit_count, last_hit_count, total_hit_count, var_変数名。' })}
+        ${selectInput(`${tpfx}.target`, '遷移先', ENUMS.motionStepTransition, { tip: '条件成立時の移動先。NEXT=次のステップ、ABORT=モーション全体を中断、JUMP_STEP=指定stepIdへジャンプ、LOOP_STEP=このステップを最初から反復、RESTART=先頭ステップへ戻る。' })}
+        ${tr.target === 'JUMP_STEP' ? textInput(`${tpfx}.targetStepId`, 'ジャンプ先 stepId', { mono: true, tip: '遷移先のステップに設定した「ステップID (stepId)」を入力します。' }) : '<div></div>'}
+        <div><button class="tiny-button danger" data-action="del-nested-arr" data-path="${spfx}.transitions" data-index="${ti}">削除</button></div>
+      </div>`;
+    }).join('');
+
     return `<div class="subcard">
       <div class="subcard-head">
-        <strong>ステップ #${si + 1}: ${esc(kind)} (${Number(sp.durationTicks || 1)}t)</strong>
+        <strong>ステップ ${esc(stepLabel)} (${Number(sp.durationTicks || 1)}t / アクション:${actions.length})</strong>
         <div class="inline-actions">
           <button class="tiny-button" data-action="move-nested-arr" data-path="${pfx}.steps" data-index="${si}" data-dir="-1" title="上へ"${si === 0 ? ' disabled' : ''}>↑</button>
           <button class="tiny-button" data-action="move-nested-arr" data-path="${pfx}.steps" data-index="${si}" data-dir="1" title="下へ"${si === steps.length - 1 ? ' disabled' : ''}>↓</button>
@@ -72,19 +247,33 @@ function renderMotionStyleForm(st, i) {
         </div>
       </div>
       <div class="field-grid four">
-        ${selectInput(`${spfx}.kind`, '動きの種類', ENUMS.motionStepKind)}
-        ${!isTeleport ? numberInput(`${spfx}.durationTicks`, '継続時間 (tick)', { min: 1, hint: ticks(sp.durationTicks) }) : ''}
-        ${!isTelegraph ? checkInput(`${spfx}.faceTarget`, 'ターゲット基準', { default: true, text: '毎tickターゲット方向を追従' }) : ''}
-        ${isTeleport ? checkInput(`${spfx}.safeCheck`, '安全チェック', { default: true, text: '壁・窒息を避けて移動' }) : ''}
-        ${!isTelegraph && !isTeleport ? selectInput(`${spfx}.mode`, '速度適用モード', ENUMS.motionVelocityMode) : ''}
-        ${isBlend ? numberInput(`${spfx}.blendFactor`, '補間率 (0.05〜1.0)', { min: 0.05, max: 1.0, step: 0.05 }) : ''}
-        ${!isTelegraph && !isTeleport ? checkInput(`${spfx}.keepVelocityY`, '落下速度(Y)を維持', { text: '垂直速度を上書きしない' }) : ''}
-        ${(isVec || isTeleport) ? numberInput(`${spfx}.forward`, '前後 (forward)', { step: 0.1 }) : ''}
-        ${(isVec || isTeleport) ? numberInput(`${spfx}.right`, '左右 (right)', { step: 0.1 }) : ''}
-        ${(isVec || isTeleport) ? numberInput(`${spfx}.up`, '上下 (up)', { step: 0.1 }) : ''}
-        ${!isTelegraph ? checkInput(`${spfx}.alternateRight`, '左右交互反転', { text: '左右方向を交互に反転' }) : ''}
-        ${!isTelegraph && !isTeleport && sp.alternateRight && Number(sp.durationTicks || 1) > 1 ? numberInput(`${spfx}.flipIntervalTicks`, '反転間隔 (tick)', { min: 1, hint: ticks(sp.flipIntervalTicks) }) : ''}
+        ${textInput(`${spfx}.stepId`, 'ステップID (分岐先用)', { mono: true, placeholder: '任意 (例: approach)', tip: '遷移ルールの JUMP_STEP からジャンプ先として指定するための識別名（任意）。' })}
+        ${selectInput(`${spfx}.kind`, '動きの種類', ENUMS.motionStepKind, { tip: 'IMPULSE/VELOCITY=指定ベクトル移動、NAVIGATE=障害物を避けて経路追従/離脱、HOLD_RANGE=適正距離を維持、ORBIT=旋回、STOP_TELEGRAPH=停止して溜め、IDLE=自然な待機、TELEPORT=瞬間移動、FORMULA_VELOCITY=数式で自由移動。' })}
+        ${!isTeleport ? numberInput(`${spfx}.durationTicks`, '最大継続時間 (tick)', { min: 1, hint: ticks(sp.durationTicks), tip: 'このステップが続く最大時間（20tick = 1秒）。遷移条件が先に成立した場合はそれより早く次へ進みます。' }) : ''}
+        ${!isTelegraph ? checkInput(`${spfx}.faceTarget`, 'ターゲット基準', { default: true, text: '毎tickターゲット方向を追従', tip: 'ON=毎tickターゲットの現在方向を基準に前進・判定します。OFF=開始時に記憶した固定方向へ直進・攻撃します（避けられる突進攻撃向き）。' }) : ''}
+        ${checkInput(`${spfx}.lockDirectionOnStart`, '開始時に方向固定', { text: 'このステップ開始時の向きを記憶', tip: 'ONにすると、このステップが始まった瞬間のターゲット方向を固定方向として記憶します。次ステップで「ターゲット基準」をOFFにすると、その記憶方向へ突進します。' })}
+        ${checkInput(`${spfx}.rotateBody`, '体の向きを合わせる', { text: '進行/固定方向へモブを回転', tip: 'ONにするとモブの体の向き（Yaw）をターゲットまたは固定方向へ同期させます。' })}
+        ${checkInput(`${spfx}.noGravity`, '無重力 (空中維持)', { text: 'ステップ中のみ重力を無効化', tip: 'ONにするとこのステップ中だけモブの重力を無効化します（ステップ終了・死亡・アリーナ終了時に自動復元）。' })}
+        ${isTeleport ? checkInput(`${spfx}.safeCheck`, '安全チェック', { default: true, text: '壁・窒息を避けて移動', tip: 'ONにするとブロックの壁手前で止まり、移動先が窒息しない空間の場合のみテレポートします。' }) : ''}
+        ${isNavigate ? numberInput(`${spfx}.speedMultiplier`, '移動速度倍率', { min: 0.1, max: 4.0, step: 0.1, tip: 'NAVIGATE時の経路移動速度倍率（1.0=通常速度、1.35=速く接近）。' }) : ''}
+        ${isNavigate ? numberInput(`${spfx}.forward`, '方向 (+接近 / -離脱)', { step: 0.5, tip: '0以上でターゲットへ接近、負の値にするとターゲットと逆方向へ経路探索で離脱します。' }) : ''}
+        ${isHoldRange ? numberInput(`${spfx}.preferredRange`, '維持する距離 (m)', { min: 0.5, step: 0.5, tip: 'HOLD_RANGE時にモブが保とうとするターゲットとの距離（ブロック）。遠ければ接近し、近ければ後退します。' }) : ''}
+        ${!isTelegraph && !isTeleport && !isNavigate ? selectInput(`${spfx}.mode`, '速度適用モード', ENUMS.motionVelocityMode, { tip: 'SET=速度を上書き、ADD=現在速度に加算、BLEND=現在速度から滑らかに補間。' }) : ''}
+        ${isBlend ? numberInput(`${spfx}.blendFactor`, '補間率 (0.05〜1.0)', { min: 0.05, max: 1.0, step: 0.05, tip: 'BLEND時の追従の強さ。小さいほど慣性が強く滑らか、1.0に近いほど即座に目標速度になります。' }) : ''}
+        ${!isTelegraph && !isTeleport && !isNavigate ? checkInput(`${spfx}.keepVelocityY`, '落下速度(Y)を維持', { text: '垂直速度を上書きしない', tip: 'ONにすると上下の速度(Y)を上書きせず、重力やジャンプの自然な軌道を維持します。' }) : ''}
+        ${(isVec || isTeleport) ? numberInput(`${spfx}.forward`, '前後 (forward)', { step: 0.1, tip: 'ターゲット方向への速度（またはテレポート距離）。正で前進、負で後退（例: -0.9でバックステップ）。' }) : ''}
+        ${(isVec || isTeleport) ? numberInput(`${spfx}.right`, '左右 (right)', { step: 0.1, tip: 'ターゲット方向に対して右（＋）／左（－）への速度または距離。' }) : ''}
+        ${(isVec || isTeleport) ? numberInput(`${spfx}.up`, '上下 (up)', { step: 0.1, tip: '上方向（＋）／下方向（－）の速度または距離。0.35で小ジャンプ、0.85で大跳躍。' }) : ''}
+        ${!isTelegraph && !isNavigate ? checkInput(`${spfx}.alternateRight`, '左右交互反転', { text: '左右方向を交互に反転', tip: 'ONにするとステップ開始時や指定間隔ごとに right の左右方向を自動で反転します（ジグザグ・旋回向き）。' }) : ''}
+        ${!isTelegraph && !isTeleport && !isNavigate && sp.alternateRight && Number(sp.durationTicks || 1) > 1 ? numberInput(`${spfx}.flipIntervalTicks`, '反転間隔 (tick)', { min: 1, hint: ticks(sp.flipIntervalTicks), tip: '左右交互反転を切り替える間隔（20tick = 1秒）。' }) : ''}
       </div>
+      ${hasEarlyExit ? `<div class="field-grid four" style="margin-top:8px">
+        ${numberInput(`${spfx}.stopWhenDistanceLte`, '接近終了距離 (<= m, 旧互換)', { min: 0, step: 0.2, tip: 'ターゲットとの距離がこの値以下になったら即遷移（通常は下の「遷移ルール」で dist <= 2.8 と書く方が統一的でおすすめです）。' })}
+        ${numberInput(`${spfx}.stopWhenDistanceGte`, '離脱終了距離 (>= m, 旧互換)', { min: 0, step: 0.2, tip: 'ターゲットとの距離がこの値以上になったら即遷移。' })}
+        ${checkInput(`${spfx}.stopOnGround`, '着地で終了 (旧互換)', { text: '接地したら即次へ遷移', tip: '着地したら即遷移（遷移ルールでは on_ground == 1 で表現できます）。' })}
+        ${selectInput(`${spfx}.onConditionMet`, '旧条件達成時の遷移', ENUMS.motionStepTransition, { tip: '上の旧互換条件を満たした時の遷移先。' })}
+        ${sp.onConditionMet === 'JUMP_STEP' ? textInput(`${spfx}.nextStepId`, 'ジャンプ先 stepId', { mono: true, tip: '条件達成時にジャンプする先ステップの stepId。' }) : ''}
+      </div>` : ''}
       ${isFormula ? `<div class="field-grid three" style="margin-top:8px">
         ${textInput(`${spfx}.forwardExpr`, '前進式 (forwardExpr)', { mono: true, placeholder: '0.24' })}
         ${textInput(`${spfx}.rightExpr`, '右方向式 (rightExpr)', { mono: true, placeholder: 'sin(step_sec*4)*0.28' })}
@@ -105,25 +294,46 @@ function renderMotionStyleForm(st, i) {
         ${partColor ? colorInput(`${spfx}.particleColor`, '粒子色') : ''}
         ${partDust ? numberInput(`${spfx}.particleSize`, '粒子サイズ', { min: 0.05, max: 4.0, step: 0.1 }) : ''}
       </div>
+      <div style="margin-top:8px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.08)">
+        <div class="inline-actions" style="justify-content:space-between;align-items:center;margin-bottom:4px">
+          <strong style="font-size:12px">遷移・終了設定 (ルール:${transitions.length})</strong>
+          ${btn('add-nested-arr', '＋ 遷移ルール追加', 'secondary small', `data-path="${spfx}.transitions" data-kind="motionStepTransition"`)}
+        </div>
+        <div class="field-grid four" style="margin-bottom:4px">
+          ${selectInput(`${spfx}.onTimeout`, '時間切れ時の遷移', ENUMS.motionStepTransition, { tip: '最大継続時間に達した時の遷移先。接近ステップで ABORT にすると、時間内に届かなかった時に空振りせずモーションを中断します。' })}
+          ${sp.onTimeout === 'JUMP_STEP' ? textInput(`${spfx}.timeoutStepId`, '時間切れジャンプ先 stepId', { mono: true, tip: '時間切れ時にジャンプする先ステップの stepId。' }) : ''}
+        </div>
+        ${transitionCards || '<div class="muted-note" style="font-size:12px">早期終了・分岐が必要な場合のみ追加: 例 <code>dist <= 2.8</code>（接近で次へ）、<code>on_ground == 1</code>（着地で次へ）、<code>step_hit_count >= 1</code>（ヒット確認で強派生）。</div>'}
+      </div>
+      <div style="margin-top:10px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.08)">
+        <div class="inline-actions" style="justify-content:space-between;align-items:center;margin-bottom:4px">
+          <strong style="font-size:12px">ステップ内アクション・攻撃 (${actions.length})</strong>
+          ${btn('add-nested-arr', '＋ 攻撃/アクション追加', 'secondary small', `data-path="${spfx}.actions" data-kind="motionStepAction"`)}
+        </div>
+        ${actionCards || '<div class="muted-note" style="font-size:12px">基準点(Anchor)→対象選択(Selector)→効果列(Effects)で攻撃・予兆・変数・座標記憶を自由に構築できます。</div>'}
+      </div>
     </div>`;
   }).join('');
 
   return `${presetBar}
   ${segment('基本設定', `
     <div class="field-grid three">
-      ${textInput(`${pfx}.styleId`, 'スタイルID', { mono: true, tip: 'モブのモーション設定から参照するID。' })}
-      ${textInput(`${pfx}.displayName`, '表示名', { tip: 'エディタ上での分かりやすい名前。' })}
-      ${textInput(`${pfx}.description`, 'メモ・説明', { tip: 'どんな動きかのメモ。' })}
-      ${checkInput(`${pfx}.loop`, 'ループ再生', { text: '終了後に待機せず先頭から繰り返す' })}
-      ${!st.loop ? numberInput(`${pfx}.defaultIntervalTicks`, '既定間隔 (tick)', { min: 5, hint: ticks(st.defaultIntervalTicks) }) : ''}
-      ${numberInput(`${pfx}.defaultPower`, '既定強度倍率', { min: 0.1, max: 4.0, step: 0.1 })}
+      ${textInput(`${pfx}.styleId`, 'スタイルID', { mono: true, tip: 'モブの「行動モーションルール」や「基本モーションスタイル」から参照する識別ID（半角英数字・アンダースコア推奨）。' })}
+      ${textInput(`${pfx}.displayName`, '表示名', { tip: 'エディタ上の一覧や選択肢に表示される分かりやすい名前。' })}
+      ${textInput(`${pfx}.description`, 'メモ・説明', { tip: 'どんな挙動・コンボかの管理用メモ。' })}
+      ${checkInput(`${pfx}.loop`, 'ループ再生', { text: '終了後に待機せず先頭から繰り返す', tip: 'ONにすると最終ステップ完了後、間隔を空けずにすぐステップ#1から繰り返します（常時ホバーや旋回向き）。' })}
+      ${!st.loop ? numberInput(`${pfx}.defaultIntervalTicks`, '既定間隔 (tick)', { min: 5, hint: ticks(st.defaultIntervalTicks), tip: 'モブ側のルールで間隔を未指定（0）にした場合に使われる再発動までのクールダウン（20tick = 1秒）。' }) : ''}
+      ${numberInput(`${pfx}.defaultPower`, '既定強度倍率', { min: 0.1, max: 4.0, step: 0.1, tip: 'モブ側のルールで強度倍率を未指定にした場合に使われる移動・跳躍・テレポートの既定倍率（1.0が標準）。' })}
+      ${checkInput(`${pfx}.suppressVanillaAttack`, '通常近接を抑制', { text: 'このモーション実行中はバニラ通常攻撃を無効化', tip: 'ONにするとこのカスタムモーション実行中のバニラ近接ヒットをキャンセルします。独自の溜め攻撃・強撃モーション中に通常パンチが割り込むのを防ぎます。' })}
+      ${checkInput(`${pfx}.pausePathfinding`, '経路追従を一時停止', { text: 'モーション中の通常AI移動を抑止（NAVIGATEステップ除く）', tip: 'ONにするとモーション実行中は通常AIの経路追従を止めます（NAVIGATEステップのみ移動可能）。溜め・後退・空中移動がAI移動に上書きされるのを防ぎます。' })}
     </div>
   `)}
   <div class="section-title" style="margin-top:12px">
-    <div><h2>ステップ列 (${steps.length})</h2><p>上から順番に実行されます</p></div>
+    <div><h2>ステップ列 (${steps.length})</h2><p>上から順番に実行されます（遷移ルールで早期終了や分岐も可能）</p></div>
     ${btn('add-nested-arr', '＋ ステップ追加', 'secondary small', `data-path="${pfx}.steps" data-kind="motionStep"`)}
   </div>
-  ${stepCards || '<div class="muted-row">ステップがありません。上のボタンか雛形から追加してください。</div>'}`;
+  ${stepCards || '<div class="muted-row">ステップがありません。上のボタンか雛形から追加してください。</div>'}
+  <div style="margin-top:12px">${renderRawJsonEditor(`motion-style-${i}`, pfx, st, 'カスタムモーション JSON直書き編集 / 貼付', false)}</div>`;
 }
 
 function renderMobMotionRulesEditor(pfx, rules) {
@@ -132,13 +342,18 @@ function renderMobMotionRulesEditor(pfx, rules) {
   const rows = list.map((r, ri) => {
     const rpfx = `${pfx}.motionRules.${ri}`;
     const styleVal = String(r.style || 'LEAP_CHASE').toUpperCase();
+    const trigVal = String(r.trigger || 'TICK').toUpperCase();
     const isCustom = customIds.has(styleVal);
     const usesInterval = isCustom || ['LEAP_CHASE', 'ZIGZAG', 'CHARGE_DASH', 'HOPPING', 'BLINK_STEP'].includes(styleVal);
     const condBadges = [
+      trigVal !== 'TICK' ? `トリガー:${trigVal}` : '',
       r.exclusive ? '排他' : '同時',
       `優先:${Number(r.priority || 0)}`,
-      (Number(r.minHealthPercent || 0) > 0 || Number(r.maxHealthPercent ?? 100) < 100) ? `HP:${r.minHealthPercent ?? 0}〜${r.maxHealthPercent ?? 100}%` : '',
-      (Number(r.minDistance || 0) > 0 || Number(r.maxDistance || 0) > 0) ? `距離:${r.minDistance || 0}〜${r.maxDistance || '∞'}m` : ''
+      (Number(r.minDamageTaken || 0) > 0 || Number(r.maxDamageTaken || 0) > 0) ? `被ダメ:${r.minDamageTaken || 0}〜${r.maxDamageTaken || '∞'}` : '',
+      (Number(r.minHealth || 0) > 0 || Number(r.maxHealth || 0) > 0) ? `HP:${r.minHealth || 0}〜${r.maxHealth || '∞'}` : '',
+      (Number(r.minHealthPercent || 0) > 0 || Number(r.maxHealthPercent ?? 100) < 100) ? `HP%:${r.minHealthPercent ?? 0}〜${r.maxHealthPercent ?? 100}%` : '',
+      (Number(r.minDistance || 0) > 0 || Number(r.maxDistance || 0) > 0) ? `距離:${r.minDistance || 0}〜${r.maxDistance || '∞'}m` : '',
+      r.whenExpr ? '数式あり' : ''
     ].filter(Boolean).join(' · ');
     return `<div class="subcard">
       <div class="subcard-head">
@@ -150,36 +365,45 @@ function renderMobMotionRulesEditor(pfx, rules) {
         </div>
       </div>
       <div class="field-grid four">
-        ${selectInput(`${rpfx}.style`, 'モーションスタイル', motionStyleChoices(false))}
-        ${textInput(`${rpfx}.label`, 'ルール名 (任意)', { placeholder: '低HP時ダッシュ / 遠距離ジグザグ' })}
-        ${numberInput(`${rpfx}.priority`, '優先度', { step: 1 })}
-        ${checkInput(`${rpfx}.exclusive`, '排他 (他ルールを止める)', { text: '発動時は後続ルールをスキップ' })}
-        ${usesInterval ? numberInput(`${rpfx}.intervalTicks`, '発動間隔 (tick)', { min: 5, hint: ticks(r.intervalTicks) }) : ''}
-        ${styleVal !== 'STANDARD' ? numberInput(`${rpfx}.power`, '強度倍率', { min: 0.1, max: 4.0, step: 0.1 }) : ''}
-        ${styleVal === 'STRAFE_RANGED' ? numberInput(`${rpfx}.preferredRange`, '適正距離 (m)', { min: 2, max: 32, step: 0.5 }) : ''}
-        ${numberInput(`${rpfx}.chance`, '発動確率 (0〜1)', { min: 0, max: 1, step: 0.05 })}
+        ${selectInput(`${rpfx}.trigger`, '発動トリガー', ENUMS.motionRuleTrigger, { tip: 'このモーションルールをいつ判定・起動するか。TICK=一定間隔ごとに判定、DAMAGE=モブがダメージを受けた瞬間に判定、ATTACK=モブが近接攻撃を当てた瞬間に判定。' })}
+        ${selectInput(`${rpfx}.style`, 'モーションスタイル', motionStyleChoices(false), { tip: '実行する動きのスタイル。上部の「カスタムモーション」タブで自作したテンプレートもここに表示され選択できます。' })}
+        ${textInput(`${rpfx}.label`, 'ルール名 (任意)', { placeholder: '被弾時バックステップ / 接近強撃コンボ', tip: 'エディタ上で見分けやすくするための管理用メモ名（ゲーム挙動には影響しません）。' })}
+        ${numberInput(`${rpfx}.priority`, '優先度', { step: 1, tip: '数値が大きいルールから先に評価されます。「排他」ONのルールが発動すると、より優先度の低いルールはスキップされます。' })}
+        ${checkInput(`${rpfx}.exclusive`, '排他 (他ルールを止める)', { text: '発動時は後続ルールをスキップ', tip: 'ONにすると、このルールが発動したtickでは優先度の低い他のモーションルールを実行しません。' })}
+        ${usesInterval ? numberInput(`${rpfx}.intervalTicks`, '発動間隔 / CD (tick)', { min: 5, hint: ticks(r.intervalTicks), tip: '再発動までのクールダウン時間（20tick = 1秒）。DAMAGE/ATTACKトリガー時の連続発動防止にも使われます。' }) : ''}
+        ${styleVal !== 'STANDARD' ? numberInput(`${rpfx}.power`, '強度倍率', { min: 0.1, max: 4.0, step: 0.1, tip: '移動速度・跳躍力・テレポート距離に掛ける倍率（1.0が標準）。' }) : ''}
+        ${styleVal === 'STRAFE_RANGED' ? numberInput(`${rpfx}.preferredRange`, '適正距離 (m)', { min: 2, max: 32, step: 0.5, tip: 'STRAFE_RANGED時にターゲットと維持しようとする距離（ブロック）。' }) : ''}
+        ${numberInput(`${rpfx}.chance`, '発動確率 (0〜1)', { min: 0, max: 1, step: 0.05, tip: '条件をすべて満たした際に実際に発動する確率（1.0 = 100%、0.3 = 30%）。' })}
       </div>
-      ${accordion(`mob:mrule:cond:${pfx}:${ri}`, '発動条件 (距離・HP%・視線・汎用条件)', `
+      ${accordion(`mob:mrule:cond:${pfx}:${ri}`, '発動条件 (被ダメ・HP・距離・視線・数式・汎用条件)', `
         <div class="field-grid four">
-          ${numberInput(`${rpfx}.minDistance`, '最小距離 (m)', { min: 0, step: 0.5 })}
-          ${numberInput(`${rpfx}.maxDistance`, '最大距離 (m / 0=無制限)', { min: 0, step: 0.5 })}
-          ${numberInput(`${rpfx}.minHealthPercent`, '最小HP (%)', { min: 0, max: 100, step: 5 })}
-          ${numberInput(`${rpfx}.maxHealthPercent`, '最大HP (%)', { min: 0, max: 100, step: 5 })}
-          ${triBoolInput(`${rpfx}.requireOnGround`, '接地状態')}
-          ${triBoolInput(`${rpfx}.requireLineOfSight`, '視線通過')}
-          ${triBoolInput(`${rpfx}.targetLookingAtMob`, '敵がこちらを向いている')}
-          ${numberInput(`${rpfx}.minAliveTicks`, '最小生存時間 (tick)', { min: 0 })}
-          ${numberInput(`${rpfx}.maxAliveTicks`, '最大生存時間 (0=無制限)', { min: 0 })}
+          ${trigVal === 'DAMAGE' ? numberInput(`${rpfx}.minDamageTaken`, '最小被ダメージ量', { min: 0, step: 0.5, tip: '1回の被弾でこのダメージ以上を受けた時のみ発動します（0で下限なし）。例: 4.0 で強い攻撃を受けた時だけ反応。' }) : ''}
+          ${trigVal === 'DAMAGE' ? numberInput(`${rpfx}.maxDamageTaken`, '最大被ダメージ量 (0=無制限)', { min: 0, step: 0.5, tip: '1回の被弾ダメージがこの値以下の時のみ発動します（0で上限なし）。' }) : ''}
+          ${numberInput(`${rpfx}.minHealth`, '最小HP (実数値)', { min: 0, step: 1, tip: 'モブの現在HP（実数値）がこの値以上の時のみ発動します（0で下限なし）。' })}
+          ${numberInput(`${rpfx}.maxHealth`, '最大HP (実数値 / 0=無制限)', { min: 0, step: 1, tip: 'モブの現在HP（実数値）がこの値以下の時のみ発動します（0で上限なし）。例: 10 で残りHP10以下の時だけ発動。' })}
+          ${numberInput(`${rpfx}.minHealthPercent`, '最小HP (%)', { min: 0, max: 100, step: 5, tip: 'モブの現在HP割合（0〜100%）がこの値以上の時のみ発動します。' })}
+          ${numberInput(`${rpfx}.maxHealthPercent`, '最大HP (%)', { min: 0, max: 100, step: 5, tip: 'モブの現在HP割合（0〜100%）がこの値以下の時のみ発動します（例: 50でHP半分以下）。' })}
+          ${numberInput(`${rpfx}.minDistance`, '最小距離 (m)', { min: 0, step: 0.5, tip: 'ターゲットとの距離がこの値（ブロック）以上の時のみ発動します（0で下限なし）。' })}
+          ${numberInput(`${rpfx}.maxDistance`, '最大距離 (m / 0=無制限)', { min: 0, step: 0.5, tip: 'ターゲットとの距離がこの値（ブロック）以下の時のみ発動します（0で上限なし）。' })}
+          ${triBoolInput(`${rpfx}.requireOnGround`, '接地状態', { tip: '自動=問わない、true=地面にいる時のみ発動、false=空中にいる時のみ発動。' })}
+          ${triBoolInput(`${rpfx}.requireLineOfSight`, '視線通過', { tip: '自動=問わない、true=壁を挟まずターゲットが見えている時のみ、false=壁越し・視線外の時のみ。' })}
+          ${triBoolInput(`${rpfx}.targetLookingAtMob`, '敵がこちらを向いている', { tip: '自動=問わない、true=ターゲットプレイヤーがモブの方を見ている時のみ、false=目を逸らしている時のみ。' })}
+          ${numberInput(`${rpfx}.minAliveTicks`, '最小生存時間 (tick)', { min: 0, tip: 'スポーンからこの時間（20tick=1秒）以上経過した後にのみ発動します。' })}
+          ${numberInput(`${rpfx}.maxAliveTicks`, '最大生存時間 (0=無制限)', { min: 0, tip: 'スポーンからこの時間以内のみ発動します（0で無制限）。' })}
+        </div>
+        <div style="margin-top:8px">
+          ${textInput(`${rpfx}.whenExpr`, '数式条件 (whenExpr)', { mono: true, placeholder: '例: damage_taken >= 4 && hp <= 12 && dist <= 6', tip: '結果が0より大きい（真）時のみ発動します。比較(<=,>=,<,>,==,!=)と論理(&&,||,!)対応。使える変数: damage_taken(今回受けたダメージ), hp(現在HP), max_hp, hp_ratio(0〜1), dist(距離), on_ground(1/0), los(1/0), target_looking(1/0), alive_ticks, var_変数名。' })}
         </div>
         ${renderConditionEditor(`${rpfx}.condition`, r.condition, '追加条件 (変数・ラウンド等)', '条件一致時にこのモーションを実行', false)}
       `, { compact: true, defaultOpen: false })}
     </div>`;
   }).join('');
   return `<div class="section-title" style="margin-top:10px">
-    <div><h2>行動モーションルール (${list.length})</h2><p>条件を満たすルールを複数同時に重ね掛けできます（排他ONで優先度順に1つだけ切替）</p></div>
+    <div><h2>行動モーションルール (${list.length})</h2><p>条件を満たすルールを複数重ね掛けできます（排他ONで優先度順に1つだけ切替）。独自の攻撃・移動テンプレートは上部の「カスタムモーション」タブで作成でき、ここから選択できます（<a href="./motion-guide.html" target="_blank" rel="noopener">ガイドを見る ↗</a>）。</p></div>
     ${btn('add-nested-arr', '＋ ルール追加', 'secondary small', `data-path="${pfx}.motionRules" data-kind="mobMotionRule"`)}
   </div>
-  ${rows || '<div class="muted-row">ルールなし（上の基本モーションスタイルのみ使用）。</div>'}`;
+  ${rows || '<div class="muted-row">ルールなし（上の基本モーションスタイルのみ使用）。</div>'}
+  <div style="margin-top:8px">${renderRawJsonEditor(`mob-mrules-${pfx}`, `${pfx}.motionRules`, list, '行動モーションルール JSON直書き編集', true)}</div>`;
 }
 
 function defaultMobGunAttack() {
@@ -351,7 +575,7 @@ function abilityTargetChoices(type, trigger) {
   if (['BEAM', 'GUN_SHOT'].includes(type)) {
     return [['NEAREST', '最寄り1人 (NEAREST)'], ['ALL', '範囲内の全員 (ALL)']];
   }
-  if (['IGNITE_TARGET', 'POTION_EFFECT', 'DISGUISE_PLAYERS_AS_ZOMBIE'].includes(type)) {
+  if (['IGNITE_TARGET', 'POTION_EFFECT', 'DISGUISE_PLAYERS_AS_ZOMBIE', 'BACKSTEP', 'LUNGE'].includes(type)) {
     if (trigger === 'ATTACK') {
       return [['ATTACK_TARGET', '攻撃対象 (殴った相手)'], ['ALL', '範囲内の全員 (ALL)'], ['NEAREST', '最寄り1人 (NEAREST)']];
     }
@@ -381,10 +605,23 @@ function renderAbilityCard(ab, prefix, onDeleteAttr) {
     ? selectInput(`${prefix}.trigger`, '発動タイミング', triggerLabeled, { tip: 'この能力が発動するタイミングです。' })
     : fieldBox(`${prefix}.trigger`, '発動タイミング', `<div class="control" style="background:transparent;border-color:transparent;padding-left:0"><strong>${esc(ABILITY_TRIGGER_LABELS[trig] || trig)}</strong></div>`, { tip: 'この能力の固定発動タイミングです。' });
   const isTick = trig === 'TICK';
+  const showCooldown = trig !== 'DEATH';
   const targetChoices = abilityTargetChoices(t, trig);
   const currentTargetMode = (ab.targetMode || (trig === 'ATTACK' ? 'ATTACK_TARGET' : trig === 'DAMAGE' ? 'ATTACKER' : 'NEAREST')).toUpperCase();
   const showRadius = ['EXPLOSION', 'DAMAGE_AREA', 'SUMMON_DECOYS', 'PULL_TARGET', 'SHOCKWAVE_JUMP'].includes(t) ||
     (['POTION_EFFECT', 'IGNITE_TARGET', 'DISGUISE_PLAYERS_AS_ZOMBIE'].includes(t) && ['ALL', 'NEAREST'].includes(currentTargetMode));
+  const abCondBadges = [
+    (Number(ab.minDamageTaken || 0) > 0 || Number(ab.maxDamageTaken || 0) > 0) ? `被ダメ:${ab.minDamageTaken || 0}〜${ab.maxDamageTaken || '∞'}` : '',
+    (Number(ab.minHealth || 0) > 0 || Number(ab.maxHealth || 0) > 0) ? `HP:${ab.minHealth || 0}〜${ab.maxHealth || '∞'}` : '',
+    (Number(ab.minHealthPercent || 0) > 0 || Number(ab.maxHealthPercent ?? 100) < 100) ? `HP%:${ab.minHealthPercent ?? 0}〜${ab.maxHealthPercent ?? 100}%` : '',
+    (Number(ab.minDistance || 0) > 0 || Number(ab.maxDistance || 0) > 0) ? `距離:${ab.minDistance || 0}〜${ab.maxDistance || '∞'}m` : '',
+    ab.requireOnGround != null ? (ab.requireOnGround ? '接地必須' : '空中必須') : '',
+    ab.whenExpr ? '数式あり' : '',
+    ab.condition ? '追加条件あり' : ''
+  ].filter(Boolean);
+  const abCondTitle = abCondBadges.length
+    ? `発動条件 (${abCondBadges.join(' · ')})`
+    : '発動条件 (被ダメ量・HP・距離・接地・数式・汎用条件)';
 
   return `<div class="subcard">
     <div class="subcard-head">
@@ -394,8 +631,8 @@ function renderAbilityCard(ab, prefix, onDeleteAttr) {
     <div class="field-grid three">
       ${triggerControl}
       ${numberInput(`${prefix}.chance`, '発動確率 (0.0〜1.0)', { min: 0, max: 1, step: 0.05, default: 1.0, tip: 'トリガー発生後に実際に発動する確率（1.0 = 100%、0.25 = 25%）。' })}
-      ${isTick ? numberInput(`${prefix}.cooldownTicks`, '発動間隔 (tick)', { min: 0, hint: ticks(ab.cooldownTicks), tip: '再発動までの基本間隔（20tick=1秒）。' }) : ''}
-      ${isTick && Number(ab.cooldownTicks || 0) > 0 ? numberInput(`${prefix}.cooldownRandomTicks`, '間隔ランダム幅 (tick)', { min: 0, hint: ticks(ab.cooldownRandomTicks), tip: '基本間隔に 0〜指定値 tick のランダムな揺らぎを加えます。' }) : ''}
+      ${showCooldown ? numberInput(`${prefix}.cooldownTicks`, isTick ? '発動間隔 (tick)' : 'クールダウン (tick)', { min: 0, hint: ticks(ab.cooldownTicks), tip: isTick ? '再発動までの基本間隔（20tick=1秒）。' : '発動後の再発動禁止時間（0で連続発動可）。' }) : ''}
+      ${showCooldown && Number(ab.cooldownTicks || 0) > 0 ? numberInput(`${prefix}.cooldownRandomTicks`, '間隔ランダム幅 (tick)', { min: 0, hint: ticks(ab.cooldownRandomTicks), tip: '基本間隔に 0〜指定値 tick のランダムな揺らぎを加えます。' }) : ''}
       ${targetChoices ? selectInput(`${prefix}.targetMode`, '対象プレイヤー', targetChoices, { tip: 'この能力を適用するプレイヤー対象を選びます。' }) : ''}
       ${showRadius ? numberInput(`${prefix}.radius`, t === 'SUMMON_DECOYS' ? '出現半径' : '範囲半径', { min: 0, step: 0.5, tip: t === 'SUMMON_DECOYS' ? '偽物を周囲に散らす半径（ブロック）。' : '効果範囲の半径（ブロック）。' }) : ''}
       ${['EXPLOSION', 'DAMAGE_AREA', 'BEAM', 'GUN_SHOT', 'FIRE_TRAIL', 'PROJECTILE_BURST', 'SHOCKWAVE_JUMP'].includes(t) ? numberInput(`${prefix}.damage`, 'ダメージ', { min: -1, step: 0.5, tip: '与えるダメージ量（GUN_SHOT時は -1 で銃の設定を使用）。' }) : ''}
@@ -433,6 +670,25 @@ function renderAbilityCard(ab, prefix, onDeleteAttr) {
       ${['DAMAGE_AREA', 'BEAM', 'PROJECTILE_BURST'].includes(t) ? checkInput(`${prefix}.setFire`, '炎上付与', { text: '命中時に相手を燃やす', tip: '発動時にターゲットへ炎上を付与します。' }) : ''}
     </div>
     ${t === 'GUN_SHOT' ? renderWeaponPotionEffects(prefix, ab.onHitPotionEffects, '命中時ポーション効果はありません（空欄時は銃の設定を継承）。') : ''}
+    ${accordion(`mob:ab:cond:${prefix}`, abCondTitle, `
+      <div class="field-grid four">
+        ${trig === 'DAMAGE' ? numberInput(`${prefix}.minDamageTaken`, '最小被ダメージ量', { min: 0, step: 0.5, tip: '1回の被弾でこのダメージ以上を受けた時のみ発動します（0で下限なし）。例: 4.0 にすると高火力武器で撃たれた時だけ後方ステップ。' }) : ''}
+        ${trig === 'DAMAGE' ? numberInput(`${prefix}.maxDamageTaken`, '最大被ダメージ量 (0=無制限)', { min: 0, step: 0.5, tip: '1回の被弾ダメージがこの値以下の時のみ発動します（0で上限なし）。' }) : ''}
+        ${numberInput(`${prefix}.minHealth`, '最小HP (実数値)', { min: 0, step: 1, tip: 'モブの現在HP（実数値）がこの値以上の時のみ発動します（0で下限なし）。' })}
+        ${numberInput(`${prefix}.maxHealth`, '最大HP (実数値 / 0=無制限)', { min: 0, step: 1, tip: 'モブの現在HP（実数値）がこの値以下の時のみ発動します（0で上限なし）。例: 10 で残りHP10以下の時だけ発動。' })}
+        ${numberInput(`${prefix}.minHealthPercent`, '最小HP (%)', { min: 0, max: 100, step: 5, tip: 'モブの残りHP割合（0〜100%）がこの値以上の時のみ発動します。' })}
+        ${numberInput(`${prefix}.maxHealthPercent`, '最大HP (%)', { min: 0, max: 100, step: 5, tip: 'モブの残りHP割合（0〜100%）がこの値以下の時のみ発動します（例: 50でHP半分以下）。' })}
+        ${numberInput(`${prefix}.minDistance`, '最小距離 (m)', { min: 0, step: 0.5, tip: '対象プレイヤーとの距離がこの値（ブロック）以上の時のみ発動します（0で下限なし）。' })}
+        ${numberInput(`${prefix}.maxDistance`, '最大距離 (m / 0=無制限)', { min: 0, step: 0.5, tip: '対象プレイヤーとの距離がこの値（ブロック）以下の時のみ発動します（0で上限なし）。' })}
+        ${triBoolInput(`${prefix}.requireOnGround`, '接地状態', { tip: '自動=問わない、true=地面にいる時のみ発動、false=空中にいる時のみ発動。' })}
+        ${numberInput(`${prefix}.minAliveTicks`, '最小生存時間 (tick)', { min: 0, tip: 'モブがスポーンしてからこの時間（20tick=1秒）以上経過している時のみ発動します。' })}
+        ${numberInput(`${prefix}.maxAliveTicks`, '最大生存時間 (0=無制限)', { min: 0, tip: 'モブがスポーンしてからこの時間以内のみ発動します（0で無制限）。' })}
+      </div>
+      <div style="margin-top:8px">
+        ${textInput(`${prefix}.whenExpr`, '数式条件 (whenExpr)', { mono: true, placeholder: '例: damage_taken >= 4 && hp <= 10 && dist <= 5', tip: '結果が0より大きい（真）時のみ発動します。比較(<=,>=,<,>,==,!=)と論理(&&,||,!)対応。使える変数: damage_taken(今回受けたダメージ), hp(現在HP), max_hp, hp_ratio(0〜1), hp_percent(0〜100), dist(距離), on_ground(1/0), los(視線1/0), alive_ticks。' })}
+      </div>
+      ${renderConditionEditor(`${prefix}.condition`, ab.condition, '追加条件 (変数・ラウンド等)', '条件一致時にこの能力を発動', false)}
+    `, { compact: true, defaultOpen: false })}
     ${renderEffectCuesEditor(prefix, ab.effectCues, '追加演出キュー')}
   </div>`;
 }
@@ -753,7 +1009,8 @@ function renderMobForm(m, i) {
       'sec:mob:abilities',
       '能力モジュール',
       `${allCards.length ? allCards.join('') : '<div class="muted-row">能力モジュールはありません（下のボタンから追加できます）。</div>'}
-       <div class="header-actions" style="margin-top:4px">${addMobModuleButtons}</div>`,
+       <div class="header-actions" style="margin-top:4px">${addMobModuleButtons}</div>
+       <div style="margin-top:8px">${renderRawJsonEditor(`mob-abilities-${pfx}`, `${pfx}.abilityConfigs`, m.abilityConfigs || [], '能力モジュール (abilityConfigs) JSON直書き編集', true)}</div>`,
       {
         scope: 'mob',
         subtitle: '必要な能力だけ追加して組み込めます',
