@@ -270,11 +270,12 @@
           <tr><td><code>TELEPORT</code></td><td>Anchor（＋相対オフセット）へテレポート</td><td><code>forward</code>, <code>right</code>, <code>up</code>, <code>applyToSelf</code></td></tr>
           <tr><td><code>SPAWN_PROJECTILE</code></td><td>プロジェクタイル発射（PDCアリーナID自動付与）</td><td><code>projectileType</code>, <code>count</code>, <code>projectileSpeed</code>, <code>spreadDegrees</code>, <code>aimMode</code></td></tr>
           <tr><td><code>SPAWN_MOB</code></td><td>モブまたはデコイ召喚</td><td><code>mobId</code>, <code>count</code>, <code>isDecoy</code>, <code>durationTicks</code></td></tr>
-          <tr><td><code>PARTICLE_SHAPE</code></td><td>Anchor 基準で <code>RING</code> / <code>ARC</code> / <code>LINE</code> / <code>POINT</code> 描画</td><td><code>shape</code>, <code>particle</code>, <code>particleCount</code></td></tr>
+          <tr><td><code>PARTICLE_SHAPE</code></td><td>Anchor 基準で <code>RING</code> / <code>ARC</code> / <code>LINE</code> / <code>POINT</code> 描画</td><td><code>shape</code>, <code>particle</code>, <code>particleCount</code>, <code>particleColor</code>, <code>particleSize</code></td></tr>
           <tr><td><code>SOUND</code></td><td>Anchor 位置でサウンド再生</td><td><code>sound</code>, <code>soundVolume</code>, <code>soundPitch</code></td></tr>
-          <tr><td><code>ABILITY</code></td><td>既存アビリティ呼び出し（<code>EXPLOSION</code>, <code>BEAM</code>, <code>GUN_SHOT</code> 等）</td><td><code>abilityType</code>, <code>weaponId</code>, <code>amountExpr</code></td></tr>
+          <tr><td><code>ABILITY</code></td><td>既存アビリティ呼び出し（<code>EXPLOSION</code>, <code>BEAM</code>, <code>GUN_SHOT</code> 等）</td><td><code>abilityType</code>, <code>weaponId</code>, <code>amountExpr</code>, <code>sound</code>, <code>particle</code></td></tr>
         </tbody>
       </table>
+      <p class="muted">さらに、ステップ直下および各アクション直下に <code>sound</code> / <code>particle</code> のほか <code>effectCues[]</code>（追加演出キュー：遅延・継続・ランダムピッチ/音量・数式パーティクル対応）を設定できます。</p>
     </section>
 
     <section id="formulas">

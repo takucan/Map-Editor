@@ -474,6 +474,11 @@ function describeEffectCueFormulaContext(cuePath) {
     originDesc = 'マシン使用プレイヤーの足元';
   } else if (cuePath.startsWith('content.mobs.')) {
     originDesc = 'モブの現在位置（アビリティは目線、その他は足元）';
+  } else if (cuePath.startsWith('content.motionStyles.')) {
+    originDesc = cuePath.includes('.actions.')
+      ? 'アクションの基準点 Anchor（SELFかつオフセット0時はモブ足元追従、TARGET/LOCKED_POINT/オフセットあり時は基準点固定）'
+      : 'ステップ開始時のモブ足元（継続再生時はモブ追従）';
+    hasEntityProviders = true;
   } else if (cuePath.includes('effectPresets')) {
     originDesc = 'ストーリー/地形イベントの指定座標（未指定時は対象NPC/プレイヤー）';
     hasEntityProviders = true;

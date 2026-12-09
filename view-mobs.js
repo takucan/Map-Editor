@@ -121,9 +121,12 @@ function renderMotionStyleForm(st, i) {
       const aPartColor = isColorableParticle(ac.particle, ac.particleColor);
       const aPartDust = isDustSizedParticle(ac.particle);
       const effs = ac.effects || [];
+      const aCueCount = (ac.effectCues || []).length;
       const effectCards = isPipeline ? effs.map((ef, ei) => {
         const epfx = `${apfx}.effects.${ei}`;
         const ek = String(ef.kind || 'DAMAGE').toUpperCase();
+        const efPartColor = isColorableParticle(ef.particle, ef.particleColor);
+        const efPartDust = isDustSizedParticle(ef.particle);
         return `<div class="subcard" style="margin-top:4px;padding:6px 8px;background:rgba(255,255,255,0.03)">
           <div class="subcard-head">
             <strong style="font-size:12px">効果 #${ei + 1}: ${esc(ek)}</strong>
@@ -149,12 +152,19 @@ function renderMotionStyleForm(st, i) {
             ${(ek === 'SPAWN_MOB' || ek === 'ABILITY') ? textInput(`${epfx}.mobId`, 'モブID', { mono: true, tip: '召喚するモブ定義のmobId。空欄時は発動元モブと同種を召喚します。' }) : ''}
             ${ek === 'SPAWN_MOB' ? checkInput(`${epfx}.isDecoy`, 'デコイ扱い', { text: 'ウェーブ数に含めない', tip: 'ONにするとウェーブ撃破数にカウントされず、durationTicks経過後に自動消滅するデコイとして召喚します。' }) : ''}
             ${ek === 'PARTICLE_SHAPE' ? selectInput(`${epfx}.shape`, '描画形状', ENUMS.motionParticleShape, { tip: 'Anchorを中心に描画するパーティクルの形状。アクションの 射程 / 半径 / 内側半径 / 角度 の値をそのまま反映します。' }) : ''}
-            ${ek === 'PARTICLE_SHAPE' ? textInput(`${epfx}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: '描画するBukkit Particle名（例: FLAME, CRIT, SWEEP_ATTACK, SOUL_FIRE_FLAME, EXPLOSION）。' }) : ''}
+            ${ek === 'PARTICLE_SHAPE' ? textInput(`${epfx}.particle`, 'パーティクル', { mono: true, datalist: 'dl-particles', tip: '描画するBukkit Particle名（例: FLAME, CRIT, SWEEP_ATTACK, SOUL_FIRE_FLAME, EXPLOSION, DUST）。' }) : ''}
             ${ek === 'PARTICLE_SHAPE' ? numberInput(`${epfx}.particleCount`, '粒子数', { min: 1, max: 64, tip: '形状に沿って配置するパーティクルのサンプル数（多いほど線が滑らかになります）。' }) : ''}
+            ${ek === 'PARTICLE_SHAPE' && efPartColor ? colorInput(`${epfx}.particleColor`, '粒子色') : ''}
+            ${ek === 'PARTICLE_SHAPE' && efPartDust ? numberInput(`${epfx}.particleSize`, '粒子サイズ (DUST用)', { min: 0.05, max: 4.0, step: 0.1 }) : ''}
             ${ek === 'SOUND' ? textInput(`${epfx}.sound`, 'サウンド', { mono: true, datalist: 'dl-sounds', tip: 'Anchor位置で再生するBukkit Sound名（例: ENTITY_PLAYER_ATTACK_CRIT, ENTITY_GENERIC_EXPLODE）。' }) : ''}
+            ${ek === 'SOUND' ? numberInput(`${epfx}.soundVolume`, '音量', { min: 0, step: 0.1, tip: '音の大きさ（1.0が標準）。' }) : ''}
             ${ek === 'SOUND' ? numberInput(`${epfx}.soundPitch`, 'ピッチ', { min: 0.5, max: 2.0, step: 0.1, tip: '音の高さ（0.5=低い、1.0=標準、2.0=高い）。' }) : ''}
             ${ek === 'ABILITY' ? textInput(`${epfx}.abilityType`, 'アビリティ種別', { mono: true, placeholder: 'EXPLOSION / BEAM / GUN_SHOT', tip: '既存のモブ能力処理を呼び出します（EXPLOSION, BEAM, GUN_SHOT, SPAWN_MOBS, SUMMON_DECOYS, FIRE_TRAIL, DISGUISE_PLAYERS_AS_ZOMBIE）。' }) : ''}
             ${ek === 'ABILITY' ? textInput(`${epfx}.weaponId`, '武器ID (GUN_SHOT用)', { mono: true, tip: 'abilityTypeがGUN_SHOTのとき参照する武器ID。空欄時はカスタム値で射撃します。' }) : ''}
+            ${ek === 'ABILITY' ? textInput(`${epfx}.sound`, 'サウンド (任意)', { mono: true, datalist: 'dl-sounds', placeholder: '空欄で既定' }) : ''}
+            ${ek === 'ABILITY' ? textInput(`${epfx}.particle`, 'パーティクル (任意)', { mono: true, datalist: 'dl-particles', placeholder: '空欄で既定' }) : ''}
+            ${ek === 'ABILITY' && efPartColor ? colorInput(`${epfx}.particleColor`, '粒子色') : ''}
+            ${ek === 'ABILITY' && efPartDust ? numberInput(`${epfx}.particleSize`, '粒子サイズ (DUST用)', { min: 0.05, max: 4.0, step: 0.1 }) : ''}
             ${(ek === 'DAMAGE' || ek === 'IMPULSE' || ek === 'POTION' || ek === 'IGNITE' || ek === 'HEAL' || ek === 'TELEPORT') ? checkInput(`${epfx}.applyToSelf`, 'モブ自身に適用', { text: '選択対象ではなく自分に適用', tip: 'ONにするとSelectorで選んだプレイヤーではなくモブ自身にこの効果を適用します（例: 攻撃命中時の反動バックステップ、自己回復、自己バフ）。' }) : ''}
           </div>
         </div>`;
@@ -214,7 +224,15 @@ function renderMotionStyleForm(st, i) {
             ${btn('add-nested-arr', '＋ 効果追加', 'secondary small', `data-path="${apfx}.effects" data-kind="motionActionEffect"`)}
           </div>
           ${effectCards || '<div class="muted-note" style="font-size:12px">DAMAGE / IMPULSE / POTION / LOCK_POINT / SET_VAR / PARTICLE_SHAPE 等を自由に組み合わせられます。</div>'}
-        </div>` : `<div class="field-grid four" style="margin-top:6px">
+        </div>
+        ${accordion(`mob:mact:av:${apfx}`, 'アクション演出・サウンド / 追加演出キュー', `
+          <div class="field-grid four" style="margin-bottom:8px">
+            ${textInput(`${apfx}.sound`, '共通発動サウンド', { mono: true, datalist: 'dl-sounds', placeholder: '空欄でなし', tip: '効果列の実行完了時にAnchor位置で鳴らすサウンド（個別タイミングで鳴らす場合は効果列に SOUND を追加）。' })}
+            ${aSoundOn ? numberInput(`${apfx}.soundVolume`, '音量', { min: 0, step: 0.1 }) : ''}
+            ${aSoundOn ? numberInput(`${apfx}.soundPitch`, 'ピッチ (0.5-2.0)', { min: 0.5, max: 2.0, step: 0.1 }) : ''}
+          </div>
+          ${renderEffectCuesEditor(apfx, ac.effectCues, '追加演出キュー（遅延・継続・数式パーティクル対応）')}
+        `, { compact: true, badge: (aCueCount > 0 || aSoundOn) ? `${aCueCount > 0 ? `キュー${aCueCount}` : ''}${aCueCount > 0 && aSoundOn ? ' / ' : ''}${aSoundOn ? '音あり' : ''}` : '未設定', badgeActive: aCueCount > 0 || aSoundOn, defaultOpen: false })}` : `<div class="field-grid four" style="margin-top:6px">
           ${textInput(`${apfx}.sound`, '発動サウンド', { mono: true, datalist: 'dl-sounds', placeholder: '空欄でなし' })}
           ${aSoundOn ? numberInput(`${apfx}.soundVolume`, '音量', { min: 0, step: 0.1 }) : ''}
           ${aSoundOn ? numberInput(`${apfx}.soundPitch`, 'ピッチ', { min: 0.5, max: 2.0, step: 0.1 }) : ''}
@@ -222,7 +240,8 @@ function renderMotionStyleForm(st, i) {
           ${aPartOn ? numberInput(`${apfx}.particleCount`, '粒子数', { min: 1, max: 64 }) : ''}
           ${aPartColor ? colorInput(`${apfx}.particleColor`, '粒子色') : ''}
           ${aPartDust ? numberInput(`${apfx}.particleSize`, '粒子サイズ', { min: 0.05, max: 4.0, step: 0.1 }) : ''}
-        </div>`}
+        </div>
+        ${accordion(`mob:mact:cues:${apfx}`, '追加演出キュー（遅延・継続・数式パーティクル対応）', renderEffectCuesEditor(apfx, ac.effectCues, '追加演出キュー'), { compact: true, badge: aCueCount > 0 ? `${aCueCount}件` : '0件', badgeActive: aCueCount > 0, defaultOpen: false })}`}
       </div>`;
     }).join('');
 
@@ -293,6 +312,9 @@ function renderMotionStyleForm(st, i) {
         ${partOn ? numberInput(`${spfx}.particleCount`, '粒子数', { min: 1, max: 64 }) : ''}
         ${partColor ? colorInput(`${spfx}.particleColor`, '粒子色') : ''}
         ${partDust ? numberInput(`${spfx}.particleSize`, '粒子サイズ', { min: 0.05, max: 4.0, step: 0.1 }) : ''}
+      </div>
+      <div style="margin-top:6px">
+        ${accordion(`mob:mstep:cues:${spfx}`, 'ステップ追加演出キュー（遅延・継続・数式パーティクル対応）', renderEffectCuesEditor(spfx, sp.effectCues, 'ステップ追加演出キュー'), { compact: true, badge: (sp.effectCues || []).length > 0 ? `${(sp.effectCues || []).length}件` : '0件', badgeActive: (sp.effectCues || []).length > 0, defaultOpen: false })}
       </div>
       <div style="margin-top:8px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.08)">
         <div class="inline-actions" style="justify-content:space-between;align-items:center;margin-bottom:4px">
